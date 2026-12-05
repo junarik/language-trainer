@@ -20,6 +20,7 @@
 <button id="testTab" role="tab" aria-selected="false" aria-controls="test">Тестування</button>
 <button id="historyTab" role="tab" aria-selected="false" aria-controls="history">Історія</button>
 <button id="learnedTab" role="tab" aria-selected="false" aria-controls="learned">Прогрес</button>
+<button id="eventsTab" role="tab" aria-selected="false" aria-controls="events">Event creator</button>
 <button id="settingsTab" role="tab" aria-selected="false" aria-controls="settings">Налаштування</button>
 </nav>
 <p id="storageStatus" class="muted" role="status">Відкриваємо локальну базу даних…</p>
@@ -76,6 +77,71 @@
 <p class="muted">Слово потрапляє сюди після першої правильної відповіді. Це показник перевіреного пригадування, а не гарантія довготривалого запам’ятовування.</p>
 <p id="learnedEmpty" class="muted">Поки що немає вивчених слів.</p><div id="learnedTableWrap" class="history-scroll" hidden><table class="history-table learned-table"><thead><tr><th>Слово / теги</th><th>Перша правильна</th><th>Остання перевірка</th><th>Спроби</th><th>Правильно</th><th>Точність</th><th>Деталі</th></tr></thead><tbody id="learnedRows"></tbody></table></div></div>
 </section>
+<section id="events" role="tabpanel" aria-labelledby="eventsTab" hidden>
+  <div id="eventWorkspace">
+    <div class="card event-hero">
+      <div class="event-eyebrow">ТВОЯ ТЕМА · ТВІЙ ТЕМП</div>
+      <div class="event-hero-heading"><div><h2>Event creator</h2><p>Перетвори життєву ситуацію на маленьку навчальну пригоду.</p></div><span class="event-emblem" aria-hidden="true">✦</span></div>
+      <div class="event-facts"><span>1 тематичний розділ</span><span>До 12 юнітів</span><span>4 види вправ</span></div>
+      <ol class="event-steps"><li><b>1</b> Опиши тему</li><li><b>2</b> Отримай урок у ChatGPT</li><li><b>3</b> Імпортуй і навчайся</li></ol>
+    </div>
+    <div class="event-view-switch" role="group" aria-label="Режим Events"><button id="eventShowLibrary" type="button" aria-pressed="false">Мої Events</button><button id="eventShowCreator" type="button" aria-pressed="true">＋ Створити Event</button></div>
+    <div id="eventCreator">
+    <div class="card">
+      <div class="event-heading"><span class="event-step-number">1</span><div><h3>Яку ситуацію хочеш опанувати?</h3><p class="muted">Підготуємо запит для ChatGPT. API та ключі не потрібні.</p></div></div>
+      <form id="eventBriefForm">
+        <label for="eventTopic">Тема розділу</label><input id="eventTopic" required maxlength="160" placeholder="Наприклад, спілкування в школі">
+        <div class="event-form-grid">
+          <div><label for="eventLevel">Рівень</label><select id="eventLevel"><option>A1</option><option selected>A2</option><option>B1</option><option>B2</option><option>C1</option><option>C2</option></select></div>
+          <div><label for="eventUnitCount">Юнітів у розділі</label><input id="eventUnitCount" type="number" min="1" max="12" step="1" value="6" required></div>
+          <div><label for="eventExerciseCount">Вправ у юніті</label><select id="eventExerciseCount"><option>4</option><option selected>6</option><option>8</option><option>10</option></select></div>
+        </div>
+        <label for="eventContext">Для кого та навіщо? <span class="muted optional-label">· необов’язково</span></label><textarea id="eventContext" rows="3" maxlength="1500" placeholder="Я — мама школяра. Хочу поговорити з учителем, повідомити про відсутність і зрозуміти розклад."></textarea>
+        <div class="actions event-actions"><button class="primary" type="submit">Підготувати промпт</button><span id="eventLanguageHint" class="muted"></span></div>
+      </form>
+      <div id="eventPromptPanel" class="event-prompt-panel" hidden>
+        <label for="eventPrompt">Скопіюй запит і надішли його в ChatGPT</label><textarea id="eventPrompt" rows="8" readonly spellcheck="false"></textarea>
+        <div class="actions"><button id="eventCopyPrompt" type="button" class="primary">Копіювати промпт</button><a class="event-link" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Відкрити ChatGPT ↗</a></div>
+        <p class="hint">Промпт містить тему, рівень і формат відповіді. Сайт сам не надсилає дані в ChatGPT. Якщо відповідь обірвалася, попроси готовий JSON-файл або менше юнітів.</p>
+      </div>
+      <p id="eventPromptStatus" class="event-status" role="status"></p>
+    </div>
+    <div class="card">
+      <div class="event-heading"><span class="event-step-number">2</span><div><h3>Додай відповідь ChatGPT</h3><p class="muted">Встав JSON або відкрий файл. Спочатку покажемо попередній перегляд.</p></div></div>
+      <label for="eventImportText">Готовий Event</label><textarea id="eventImportText" rows="6" maxlength="1000000" spellcheck="false" placeholder="Встав сюди JSON із відповіді ChatGPT…"></textarea>
+      <div class="actions event-actions"><button id="eventValidate" class="primary" type="button">Перевірити й переглянути</button><label class="event-file-label" for="eventImportFile">Або JSON-файл<input id="eventImportFile" type="file" accept=".json,application/json"></label><button id="eventDemo" type="button">Спробувати приклад</button></div>
+      <p id="eventImportStatus" class="event-status" role="status"></p>
+      <div id="eventPreview" class="event-preview" hidden><div id="eventPreviewContent"></div><p class="hint">Переглянь формулювання й відповіді: ChatGPT може помилятися. За потреби виправ JSON перед збереженням.</p><button id="eventSave" type="button" class="primary">Зберегти Event</button></div>
+    </div>
+    </div>
+    <div id="eventLibrary" class="card event-library" hidden>
+      <div class="list-head"><h2>Мої Events <span id="eventCount" class="muted"></span></h2><span class="badge" id="eventLibraryLanguage"></span></div>
+      <p class="muted">Проходь юніти послідовно. Збережені уроки працюють без інтернету.</p>
+      <p id="eventLibraryStatus" class="event-status" role="status"></p>
+      <p id="eventEmpty" class="event-empty">Тут почнеться твоя навчальна пригода.<br>Створи перший Event за темою, яка потрібна саме тобі.</p>
+      <div id="eventList" class="event-list"></div>
+      <p class="hint">Events і прогрес зберігаються у цьому браузері, окремо для DE та EN. Експортуй урок, щоб мати копію. Результати Events показуються тут; щоденна ціль стосується тестів словника.</p>
+    </div>
+  </div>
+  <div id="eventPlayer" class="card event-player" hidden>
+    <div class="event-player-top"><button id="eventExit" type="button">← До Events</button><span id="eventPlayerMeta" class="muted"></span></div>
+    <p id="eventPlayerCourse" class="event-eyebrow"></p><h2 id="eventPlayerTitle" tabindex="-1"></h2>
+    <div id="eventLessonIntro"><p id="eventUnitGoal" class="muted"></p><h3>Слова та фрази юніту</h3><dl id="eventVocabulary" class="event-vocabulary"></dl><button id="eventBegin" class="primary" type="button">Почати урок</button></div>
+    <div id="eventExercisePanel" hidden>
+      <label for="eventLessonProgress" id="eventExerciseProgress"></label><progress id="eventLessonProgress" max="1" value="0"></progress>
+      <span id="eventExerciseType" class="badge"></span><h3 id="eventExercisePrompt" tabindex="-1"></h3>
+      <form id="eventAnswerForm">
+        <div id="eventChoices" class="gap-choices" role="group" aria-label="Варіанти відповіді"></div>
+        <div id="eventTextAnswer"><label for="eventAnswer">Твоя відповідь</label><input id="eventAnswer" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1000"><p class="hint">Регістр літер і крапка в кінці не впливають на результат.</p></div>
+        <div id="eventOrderAnswer" hidden><p class="hint">Склади речення. Натисни на вибране слово, щоб повернути його.</p><div id="eventBuilt" class="tile-built" aria-label="Складене речення"></div><div id="eventBank" class="tile-bank" aria-label="Слова для речення"></div><button id="eventClearTiles" type="button">Очистити речення</button></div>
+        <div class="actions event-actions"><button id="eventCheck" type="submit" class="primary">Перевірити</button><button id="eventSkip" type="button">Не знаю</button><button id="eventNext" type="button" class="primary" hidden>Далі</button></div>
+      </form>
+      <div id="eventFeedback" class="event-feedback" role="status" hidden></div>
+    </div>
+    <div id="eventResult" hidden><div class="event-result-mark" aria-hidden="true">✦</div><h3>Юніт пройдено!</h3><p id="eventScore"></p><p id="eventProgressStatus" class="event-status" role="status"></p><button id="eventRetrySave" type="button" hidden>Повторити збереження</button><div id="eventMistakes"></div><div class="actions event-actions"><button id="eventNextUnit" type="button" class="primary">Наступний юніт</button><button id="eventRepeat" type="button">Повторити юніт</button><button id="eventReturn" type="button">До розділу</button></div></div>
+  </div>
+</section>
+
 <section id="settings" role="tabpanel" aria-labelledby="settingsTab" hidden>
 <div class="card"><div class="list-head"><h2>Налаштування</h2><span class="badge">Локально</span></div><p class="muted">Налаштуй звук для навчання. Вибір зберігається у цьому браузері.</p>
 <div class="audio-settings-grid">
