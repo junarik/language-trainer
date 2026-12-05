@@ -163,6 +163,15 @@ export default function Dictionary () {
               justifySelf: 'end'
             }}
           >
+            <button
+              id='importDictionary'
+              type='button'
+              style={{ whiteSpace: 'nowrap', fontSize: 13, padding: '6px 9px' }}
+              title='Імпортувати слова з JSON-файлу'
+            >
+              ↑ Імпорт
+            </button>
+            <input id='dictionaryImportFile' type='file' accept='.json,application/json' hidden />
             <DictionaryExport />
           </div>
         </div>
