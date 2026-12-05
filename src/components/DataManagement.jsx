@@ -40,7 +40,6 @@ export default function DataManagement() {
           <li>Словник, теги, запитання, фотографії та власні типи.</li>
           <li>Історія тестування та прогрес навчання.</li>
           <li>Events разом зі збереженим прогресом.</li>
-          <li>Налаштування звуку, тестування та робочого простору.</li>
         </ul>
         <div className="actions">
           <button type="button" className="primary" disabled={busy} onClick={handleExport}>

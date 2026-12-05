@@ -7,11 +7,6 @@ const DATABASES = {
   en: "LanguageTrainerDB-EN",
 };
 const STORES = ["dictionary", "testHistory", "events"];
-const SETTINGS_KEYS = {
-  audio: "language-trainer-audio-settings-v1",
-  difficulty: "language-trainer-difficulty-settings-v1",
-  workspace: "language-trainer-workspace-v1",
-};
 
 // Opening a nonexistent DB normally creates it. Abort that upgrade so an
 // unused language remains unused and no empty database is left behind.
@@ -64,15 +59,6 @@ function readDatabase(db) {
   });
 }
 
-function readSettings(language) {
-  const suffix = language === "en" ? "-en" : "";
-  return Object.fromEntries(Object.entries(SETTINGS_KEYS).map(([field, key]) => {
-    // Preserve the saved JSON exactly, including unfamiliar fields.
-    const raw = localStorage.getItem(key + suffix);
-    return [field, raw === null ? null : JSON.parse(raw)];
-  }));
-}
-
 async function readLanguage(language) {
   const db = await openExistingDatabase(DATABASES[language]);
   try {
@@ -89,7 +75,6 @@ async function readLanguage(language) {
       types: saved?.dictionary?.types ?? [],
       testHistory: saved?.testHistory ?? [],
       events: saved?.events ?? [],
-      settings: readSettings(language),
     };
   } finally {
     db?.close();
