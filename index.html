@@ -165,6 +165,10 @@
 </main>
 <dialog id="typeManager"><div class="manager-head"><h2>Типи запитань</h2><button type="button" id="closeManager" class="icon-btn" aria-label="Закрити">×</button></div><p class="muted manager-description">Змінюй назви й інструкції, приховуй або видаляй типи. Зміни застосовуються до всього словника.</p><div class="manager-tools"><input id="managerSearch" placeholder="Пошук типів…" aria-label="Пошук типів"><button type="button" id="managerAdd" class="primary">+ Новий</button></div><div id="managerList"></div><p id="managerStatus" role="status" class="muted"></p></dialog>
 <dialog id="typeDialog"><form id="typeForm"><h2 id="typeDialogTitle">Новий тип запитання</h2><p id="typeDialogHelp" class="muted">Створи власний тег для завдань. Він з’явиться в переліку типів і фільтрах тесту.</p><label for="typeName">Назва</label><input id="typeName" required maxlength="70" placeholder="Наприклад, відмінювання"><label for="typeDifficulty">Складність типу</label><select id="typeDifficulty"><option value="easy">Легкий</option><option value="hard">Складний</option></select><label for="typeInstruction">Інструкція під час тесту (необов’язково)</label><input id="typeInstruction" placeholder="Наприклад, напиши форму в Dativ"><div class="actions"><button type="button" id="closeType">Скасувати</button><button type="submit" class="primary" id="typeSubmit">Створити</button></div><p id="typeStatus" role="status" class="bad"></p></form></dialog>
+<!-- Порядок важливий: спільна логіка → звук → Events → запуск. -->
 <script src="script.js"></script>
+<script src="audio.js"></script>
+<script src="events.js"></script>
+<script src="main.js"></script>
 </body>
 </html>
