@@ -13,7 +13,6 @@ $('term').placeholder=IS_EN?'Наприклад, to overcome':'Наприкла�
 $('term').lang=LANGUAGE;$('answer').lang=LANGUAGE;
 $('typeInstruction').placeholder=IS_EN?'Наприклад, напиши форму Past Simple':'Наприклад, напиши форму в Dativ';
 document.title='Вивчення мов · '+LANGUAGE.toUpperCase();
-const STARTER_KEY = KEY + '-starter-added';
 const starterWords = [
   { id: 'starter-01', term: 'beheben', meaning: 'einen Fehler oder ein Problem beseitigen' },
   { id: 'starter-02', term: 'sorgfältig', meaning: 'mit großer Aufmerksamkeit und Genauigkeit' },
@@ -116,7 +115,6 @@ function upgrade(w, enrich) {
  if(enrich && i>=0 && !Array.isArray(w.questions)) { const extra=seeded(i); qs=legacy.length ? [ {...extra[0],prompt:legacy[0].prompt}, ...extra.slice(1)] : extra; }
  return {id:w.id,term:w.term,questions:qs,tags:Array.isArray(w.tags)?[...new Set(w.tags.filter(t=>typeof t==='string'&&t.trim()).map(t=>t.trim()))]:[]};
 }
-function addStarterWords() { const existing=new Set(words.map(w=>w.term.normalize('NFC').trim().toLowerCase())); starterWords.forEach((w,i)=>{if(!existing.has(w.term.toLowerCase())) words.push({id:w.id,term:w.term,questions:seeded(i),tags:[]});}); }
 // IndexedDB is the source of truth. The legacy localStorage copy is left intact.
 const DB_NAME=IS_EN?'LanguageTrainerDB-EN':'LanguageTrainerDB', DB_VERSION=1;
 let db=null, testHistory=[], writeBusy=false, startedAt=null, startedTick=0, roundAnswers=[], pendingResult=null;
@@ -142,11 +140,11 @@ async function initializeStorage(){
  }
  else {
   // Migrate only once, including a deliberately empty dictionary and custom types.
-  let raw=null, savedTypes=null, starterAdded=false, enrich=true;
-  try{raw=localStorage.getItem(KEY);savedTypes=localStorage.getItem(TYPE_KEY);starterAdded=localStorage.getItem(STARTER_KEY)==='1';enrich=localStorage.getItem(ENRICH_KEY)!=='1';}catch(err){throw new Error('Немає доступу до попереднього сховища. '+err.message);}
+  let raw=null, savedTypes=null, enrich=true;
+  try{raw=localStorage.getItem(KEY);savedTypes=localStorage.getItem(TYPE_KEY);enrich=localStorage.getItem(ENRICH_KEY)!=='1';}catch(err){throw new Error('Немає доступу до попереднього сховища. '+err.message);}
   if(savedTypes!==null){const parsed=JSON.parse(savedTypes);if(!Array.isArray(parsed))throw new Error('Некоректні попередні типи запитань.');loadTypes(parsed);}
   if(raw!==null){const parsed=JSON.parse(raw);if(!Array.isArray(parsed))throw new Error('Некоректний попередній словник.');words=parsed.filter(w=>w&&typeof w.id==='string'&&typeof w.term==='string').map(w=>upgrade(w,enrich));}
-  if(!starterAdded&&raw===null)addStarterWords();
+  // Without a legacy dictionary, keep a new workspace empty.
   await writeDictionary();
  }
  testHistory=await dbOperation('testHistory','readonly',store=>store.getAll());
