@@ -1,0 +1,1149 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вивчення мов</title>
+<style>
+:root { color-scheme: light; --bg:#f4f6f9; --ink:#172334; --muted:#64748b; --line:#dce2ea; --accent:#2458bc; }
+* { box-sizing:border-box; }
+body { margin:0; font:16px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+main { max-width:860px; margin:40px auto; padding:0 20px; }
+h1 { font-size:30px; margin:0 0 4px; } h2 { font-size:21px; margin:0 0 16px; }
+p { margin:0 0 12px; } .muted { color:var(--muted); }
+nav { display:flex; gap:8px; margin:24px 0; border-bottom:1px solid var(--line); padding-bottom:12px; }
+button,input,textarea,select { font:inherit; }
+button { cursor:pointer; padding:9px 15px; border:1px solid var(--line); border-radius:8px; background:white; color:var(--ink); }
+button.primary, button[aria-selected="true"] { background:var(--accent); color:white; border-color:var(--accent); }
+button:disabled { opacity:.5; cursor:default; }
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible { outline:3px solid #8db4ff; outline-offset:2px; }
+.card { background:white; border:1px solid var(--line); border-radius:13px; padding:24px; margin:0 0 16px; }
+label { display:block; font-weight:600; margin-bottom:5px; }
+input,textarea,select { width:100%; padding:11px 12px; border:1px solid #bfc9d7; border-radius:8px; background:white; color:var(--ink); }
+textarea { resize:vertical; min-height:62px; }
+.fields { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:16px; }
+.actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.word { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:16px; padding:13px 0; border-top:1px solid var(--line); align-items:center; overflow-wrap:anywhere; }
+.word .actions { justify-content:flex-end; } .danger { color:#b42318; }
+#prompt { font-size:26px; font-weight:650; overflow-wrap:anywhere; white-space:pre-wrap; margin:16px 0 22px; }
+#feedback { margin:14px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.good { color:#167044; } .bad { color:#b42318; }
+#answer { margin-bottom:12px; } [hidden] { display:none !important; }
+@media(max-width:600px) { main { margin:24px auto; } .card { padding:17px; } .fields { grid-template-columns:1fr; } .word { grid-template-columns:1fr; gap:4px; } .word .actions { justify-content:flex-start; } }
+.question-editor { border:1px solid var(--line); background:#f8fafc; border-radius:10px; padding:16px; margin:12px 0; }
+.question-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; }
+.question-editor label { margin-top:10px; }
+.question-editor .fields { margin-bottom:0; }
+.hint { color:var(--muted); font-size:13px; margin:5px 0 0; }
+.badge { display:inline-block; padding:3px 8px; background:#e9effb; color:#2458bc; border-radius:6px; font-size:13px; font-weight:600; }
+#questionType { margin-bottom:8px; } .question-preview { margin:7px 0; font-size:14px; white-space:pre-wrap; }
+.word details { min-width:0; } summary { cursor:pointer; color:var(--accent); } .word { align-items:start; }
+#typeFilters { display:flex; flex-wrap:wrap; gap:8px 18px; margin:15px 0; } #typeFilters label { display:flex; align-items:center; gap:7px; font-weight:400; font-size:14px; } #typeFilters input { width:auto; accent-color:var(--accent); }
+#testProgress { width:100%; height:8px; accent-color:var(--accent); } .error-item { margin-bottom:12px; } .error-item p { margin:3px 0; } .review { margin-top:12px; border-top:1px solid var(--line); padding-top:12px; } 
+
+/* Compact editing workspace */
+main { max-width:1100px; margin:30px auto; }
+.card { padding:20px; }
+#wordForm { margin:0; }
+.editor-top { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr); gap:18px; align-items:start; }
+.tag-entry { display:flex; gap:6px; }
+.tag-entry input { min-width:0; }
+.tag-list { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
+.tag { display:inline-flex; align-items:center; gap:5px; border-radius:6px; padding:2px 7px; background:#edf2f8; color:#344963; font-size:12px; font-weight:550; overflow-wrap:anywhere; }
+.tag button { padding:0 2px; border:0; background:transparent; color:inherit; line-height:1.2; }
+.section-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:20px 0 9px; }
+.section-head h3 { margin:0; font-size:16px; }
+.section-head .muted { font-size:12px; font-weight:400; }
+.editor-layout { display:grid; grid-template-columns:minmax(210px, .75fr) minmax(0,1.8fr); gap:12px; align-items:start; }
+.question-nav { border:1px solid var(--line); border-radius:9px; overflow:hidden; background:#fff; }
+.question-list { max-height:330px; overflow:auto; }
+.question-row { display:flex; align-items:center; border-bottom:1px solid #e8edf3; }
+.question-row.active { background:#edf3ff; box-shadow:inset 3px 0 var(--accent); }
+.question-pick { flex:1; display:flex; align-items:center; gap:9px; text-align:left; border:0; border-radius:0; background:transparent; min-width:0; padding:9px 10px; }
+.question-pick .q-labels { min-width:0; display:block; }
+.q-short { display:block; font-size:12px; font-weight:650; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.q-snippet { display:block; color:var(--muted); font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.icon { display:inline-flex; align-items:center; justify-content:center; flex:none; }
+.icon svg { width:17px; height:17px; stroke:currentColor; stroke-width:1.8; fill:none; stroke-linecap:round; stroke-linejoin:round; }
+.type-icon { width:32px; height:30px; border:1px solid #dce5f3; color:#31599d; background:#f2f6fc; border-radius:7px; font-size:11px; font-weight:700; }
+.icon-btn { display:inline-flex; align-items:center; justify-content:center; width:34px; height:34px; padding:0; flex:none; }
+.question-row .icon-btn { width:29px; height:29px; border:0; background:transparent; margin-right:4px; color:#79899c; }
+.question-row .icon-btn:hover { color:#b42318; background:#fce9e7; }
+#addQuestion { width:100%; text-align:left; display:flex; align-items:center; justify-content:center; gap:6px; border:0; border-radius:0; color:var(--accent); font-size:13px; }
+.question-editor { margin:0; padding:14px; background:#f8fafc; min-width:0; }
+.question-editor .question-head { margin:0 0 9px; }
+.question-editor label { font-size:13px; margin:0; font-weight:600; }
+.question-editor textarea, .question-editor select { font-size:14px; margin-top:4px; padding:8px 9px; }
+.question-editor textarea { min-height:53px; }
+.question-editor .q-prompt { min-height:68px; }
+.question-editor .q-note { min-height:53px; }
+.q-type-line { display:flex; align-items:center; gap:7px; margin-bottom:10px; }
+.q-type-line select { margin:0; min-width:0; }
+.q-fields { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.q-fields .full { grid-column:1/-1; }
+.hint { font-size:11px; line-height:1.4; margin:5px 0 0; }
+.editor-footer { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:14px; border-top:1px solid var(--line); padding-top:12px; }
+.editor-footer .muted { font-size:12px; }
+#noQuestion { margin:0; padding:24px; border:1px dashed var(--line); border-radius:9px; }
+.list-head { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+.list-head h2 { margin:0; }
+.list-head select { width:auto; max-width:100%; padding:6px 9px; font-size:13px; }
+.word { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:12px; padding:10px 0; align-items:center; }
+.word:first-child { margin-top:12px; }
+.word .tag-list { margin-top:3px; }
+#tagFilters { display:flex; gap:8px 14px; flex-wrap:wrap; margin:8px 0 15px; }
+#tagFilters label { display:flex; gap:6px; align-items:center; font-size:13px; font-weight:400; }
+#tagFilters input { width:auto; accent-color:var(--accent); }
+dialog { border:1px solid var(--line); border-radius:12px; padding:20px; width:min(440px,calc(100% - 30px)); color:var(--ink); }
+dialog::backdrop { background:#17233460; }
+dialog label { margin-top:12px; font-size:14px; }
+#typeForm .actions { margin-top:16px; }
+@media(max-width:680px) { main { padding:0 12px; } .card { padding:14px; } .editor-top,.editor-layout { grid-template-columns:1fr; gap:9px; } .question-list { max-height:166px; } .q-fields { grid-template-columns:1fr; } .word { grid-template-columns:minmax(0,1fr) auto; } .word details { grid-column:1/-1; grid-row:2; } .section-head .muted { display:none; } .editor-footer { flex-wrap:wrap; } }
+/* Photo questions */
+.photo-field { grid-column:1/-1; display:flex; flex-direction:column; gap:5px; }
+.photo-upload { display:flex; align-items:center; gap:10px; padding:9px; border:1px dashed #bfc9d7; border-radius:8px; background:white; min-width:0; }
+.photo-thumb { width:88px; height:70px; border-radius:6px; object-fit:contain; background:#edf2f8; flex:none; }
+.photo-actions { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.photo-actions button { padding:6px 9px; font-size:12px; display:inline-flex; gap:6px; align-items:center; }
+.photo-actions .icon-btn { width:30px; height:30px; padding:0; }
+.photo-meta { min-width:0; flex:1; }
+.photo-meta .hint { overflow-wrap:anywhere; }
+.photo-question { display:block; max-width:100%; max-height:420px; width:auto; height:auto; object-fit:contain; margin:12px auto 20px; border-radius:10px; }
+#prompt:empty { display:none; }
+.photo-small { display:block; max-width:160px; max-height:110px; object-fit:contain; border-radius:6px; margin:6px 0; }
+@media(max-width:680px) { .photo-question { max-height:330px; } .photo-thumb { width:68px; height:58px; } }
+/* Searchable question type picker */
+.type-picker { position:relative; flex:1; min-width:0; }
+.type-picker input { font-size:14px; padding:8px 36px 8px 10px; }
+.type-picker-toggle { position:absolute; right:3px; top:3px; height:30px; width:30px; padding:0; border:0; background:transparent; color:var(--muted); }
+.type-picker-menu { position:absolute; z-index:20; top:calc(100% + 5px); left:0; right:0; background:#fff; border:1px solid #bfc9d7; border-radius:9px; box-shadow:0 6px 20px #17233420; padding:4px; max-height:250px; overflow:auto; }
+.type-picker-option { display:flex; align-items:center; gap:9px; padding:6px 8px; width:100%; text-align:left; font-size:13px; border:0; border-radius:5px; background:#fff; cursor:pointer; }
+.type-picker-option[aria-selected="true"], .type-picker-option:hover { background:#edf3ff; color:var(--accent); }
+.type-picker-option .type-icon { width:27px; height:26px; }
+.type-picker-empty { padding:9px; font-size:12px; color:var(--muted); }
+/* Question type management */
+.type-picker-toggle { display:flex; align-items:center; justify-content:center; z-index:2; cursor:pointer; }
+.type-picker-toggle:hover,.type-manage-trigger:hover { background:#e9effb; color:var(--accent); }
+.type-picker-toggle[aria-expanded="true"] svg { transform:rotate(180deg); }
+.type-manage-trigger { padding:0; width:32px; height:32px; border:1px solid #dce5f3; background:#f2f6fc; color:#31599d; flex:none; display:inline-flex; align-items:center; justify-content:center; }
+.type-manage-trigger .type-icon { border:0; background:transparent; width:auto; height:auto; }
+.section-head .section-tools { display:flex; align-items:center; gap:9px; }
+#manageTypes { padding:5px 8px; font-size:12px; display:inline-flex; align-items:center; gap:5px; }
+#manageTypes .icon svg { width:15px; height:15px; }
+#typeManager { width:min(620px,calc(100% - 24px)); max-height:85vh; }
+.manager-head { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; }
+.manager-head h2 { margin:0; }
+.manager-tools { display:flex; gap:8px; align-items:center; margin-bottom:10px; }
+.manager-tools input { min-width:0; padding:8px 10px; }
+.manager-tools button { white-space:nowrap; padding:8px 10px; }
+#managerList { max-height:48vh; overflow:auto; border:1px solid var(--line); border-radius:8px; }
+.manager-row { display:flex; align-items:center; gap:9px; padding:9px; border-bottom:1px solid var(--line); }
+.manager-row:last-child { border-bottom:0; }
+.manager-info { flex:1; min-width:0; overflow-wrap:anywhere; }
+.manager-info strong { display:block; font-size:14px; }
+.manager-info small { display:block; font-size:12px; color:var(--muted); }
+.manager-row .icon-btn { width:30px; height:30px; }
+.manager-row.archived { background:#f8fafc; }
+#managerStatus,#typeStatus { font-size:13px; margin:9px 0 0; }
+@media(max-width:480px) { .manager-row { gap:5px; padding:7px; } .manager-row .icon-btn { width:27px; height:28px; } #manageTypes { font-size:11px; } }
+/* Local test history */
+nav { flex-wrap:wrap; }
+.history-summary { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:16px 0 22px; }
+.history-stat { background:#f8fafc; border:1px solid var(--line); padding:12px 14px; border-radius:9px; }
+.history-stat strong { display:block; font-size:24px; }
+.history-stat span { font-size:13px; color:var(--muted); }
+.history-scroll { overflow-x:auto; }
+.history-table { width:100%; border-collapse:collapse; text-align:left; font-size:14px; font-variant-numeric:tabular-nums; }
+.history-table th { font-size:12px; color:var(--muted); font-weight:600; background:#f8fafc; }
+.history-table td,.history-table th { padding:10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+.history-table td:nth-child(7) { white-space:normal; }
+.history-table .history-actions { width:1%; text-align:right; white-space:nowrap; padding-left:5px; }
+.history-actions .icon-btn:hover { color:var(--red); background:var(--red-soft); }
+.history-table details { min-width:105px; }
+.history-table details[open] { min-width:210px; }
+.history-answer { border-top:1px solid var(--line); padding:8px 0; overflow-wrap:anywhere; white-space:normal; }
+.history-answer p { margin:2px 0; font-size:13px; }
+.history-percent { font-weight:700; color:var(--accent); }
+#storageStatus { font-size:12px; margin:0 0 12px; }
+.question-preview { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:9px; align-items:start; border-bottom:1px solid #e8edf3; padding:7px 0; margin:0; }
+.question-preview:last-child { border-bottom:0; }
+.question-preview .preview-content { min-width:0; overflow-wrap:anywhere; }
+.question-preview.is-disabled .preview-content { color:var(--muted); }
+.question-preview.is-disabled .badge { background:#f0f2f5; color:#64748b; }
+.flag-btn { width:32px; height:32px; border-radius:7px; }
+.flag-btn[aria-pressed="true"] { color:#187447; background:#e9f7ef; border-color:#b9dfc8; }
+.flag-btn[aria-pressed="false"] { color:#b42318; background:#fceceb; border-color:#efc5c1; }
+.flag-btn .icon svg { width:16px; height:16px; }
+.flag-btn:hover { filter:brightness(.95); }
+.flag-btn[aria-pressed="true"] .flag-fill { fill:#43a66c; }
+.flag-btn[aria-pressed="false"] .flag-fill { fill:#dc635b; }
+.question-head .flag-btn { margin-left:auto; }
+.question-summary { font-size:12px; color:var(--muted); margin-left:6px; }
+.word details[open] { align-self:start; }
+.word:has(details[open]) { align-items:start; }
+
+#resultMeta,#resultSaveStatus { font-size:14px; }
+@media(max-width:600px){.history-summary {gap:6px;} .history-stat {padding:8px;} .history-stat strong {font-size:20px;} .history-stat span {font-size:11px;} nav button {padding:8px 11px;} }
+/* Dictionary search and sort */
+.dictionary-head { display:grid; grid-template-columns:minmax(max-content,1fr) minmax(0,1.8fr) minmax(max-content,1fr); align-items:center; gap:12px; }
+.dictionary-head #dictionaryTag { justify-self:end; }
+.dictionary-tools { display:flex; align-items:center; justify-content:center; gap:7px; min-width:0; }
+.word-search { position:relative; flex:1; min-width:0; max-width:310px; }
+.word-search input { font-size:13px; padding:7px 30px 7px 31px; min-width:0; }
+.search-symbol { position:absolute; left:9px; top:50%; transform:translateY(-50%); color:var(--muted); pointer-events:none; }
+.search-clear { position:absolute; top:50%; right:3px; transform:translateY(-50%); width:26px; height:26px; background:transparent; border:0; color:var(--muted); }
+.search-clear:hover { background:#edf2f8; }
+.dictionary-tools select { flex:none; max-width:45%; }
+@media(max-width:720px) { .dictionary-head { grid-template-columns:1fr auto; } .dictionary-tools { grid-column:1/-1; grid-row:2; justify-content:stretch; } .word-search { max-width:none; } .dictionary-head #dictionaryTag { grid-column:2; grid-row:1; } }
+
+/* Playful learning theme — presentation only. */
+:root {
+  --bg:#f7f9f4; --ink:#303b36; --muted:#66736d; --line:#dce4da;
+  --accent:#17699e; --green:#58cc02; --green-dark:#367d07;
+  --green-edge:#469e08; --green-soft:#effbe3; --blue-soft:#e8f6ff;
+  --red:#b72f36; --red-soft:#fff0ef; --surface:#fff;
+}
+body {
+  font-family:"Nunito","Arial Rounded MT Bold",system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-size:15px; line-height:1.55; -webkit-font-smoothing:antialiased;
+}
+main { margin:30px auto 48px; }
+h1,h2,h3 { letter-spacing:-.025em; font-weight:800; }
+h1 { display:flex; align-items:center; gap:12px; color:var(--green-dark); font-size:32px; line-height:1.2; margin-bottom:9px; }
+h1::before {
+  content:""; flex:none; width:43px; height:43px; border-radius:14px;
+  background:#58cc02 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M5 8c4-1 8 0 11 3 3-3 7-4 11-3v17c-4-1-8 0-11 3-3-3-7-4-11-3z' fill='white'/%3E%3Cpath d='M16 12v13M9 13c2 0 3 1 4 2m6 0c1-1 2-2 4-2' fill='none' stroke='%2358cc02' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center/32px no-repeat;
+  box-shadow:0 3px 0 var(--green-edge);
+}
+main > h1 + p { padding-left:55px; margin-bottom:0; font-weight:500; }
+h2 { font-size:22px; line-height:1.3; }
+nav { gap:10px; padding:0 0 17px; margin:24px 0 20px; border-bottom:2px solid var(--line); }
+nav button {
+  display:inline-flex; align-items:center; justify-content:center; gap:9px;
+  padding:10px 19px; min-height:46px; font-size:14px; letter-spacing:.015em;
+  color:#65756a; background:white;
+}
+nav button::before {
+  content:""; width:21px; height:21px; background:currentColor; flex:none;
+  mask:var(--tab-icon) center / contain no-repeat;
+  -webkit-mask:var(--tab-icon) center / contain no-repeat;
+}
+#dictionaryTab { --tab-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 4h7c1 0 2 1 2 2 0-1 1-2 2-2h7v15h-7c-1 0-2 1-2 2 0-1-1-2-2-2H3zM12 6v14' fill='none' stroke='black' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+#testTab { --tab-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m13 2-9 12h7l-1 8 10-13h-7z' fill='black' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+#historyTab { --tab-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 3h8v6c0 3-2 5-4 5s-4-2-4-5zM8 5H4v2c0 3 2 5 5 5m7-7h4v2c0 3-2 5-5 5m-3 2v5m-5 2h10' fill='none' stroke='black' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+button {
+  font-weight:700; border:2px solid var(--line); border-bottom-width:4px;
+  border-radius:12px; padding:8px 14px; color:#43534a; background:white;
+  transition:background-color .12s,border-color .12s,color .12s,transform .12s;
+}
+button:not(:disabled):hover { background:#f3f7f0; border-color:#c6d6c1; }
+button:not(:disabled):active { transform:translateY(1px); }
+button.primary { background:var(--green); color:#173500; border-color:var(--green); border-bottom-color:var(--green-edge); }
+button.primary:not(:disabled):hover { background:#68d51a; border-color:#68d51a; border-bottom-color:var(--green-edge); }
+nav button[aria-selected="true"] { background:var(--blue-soft); color:var(--accent); border-color:#9bd7f7; border-bottom-color:#72c6ed; }
+nav button[aria-selected="true"]:hover { background:#dcf1ff; border-color:#83ccef; }
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible { outline:3px solid #70bdf2; outline-offset:2px; }
+.card { border:2px solid var(--line); border-radius:20px; padding:22px; box-shadow:0 3px 0 #e7ece3; margin-bottom:18px; }
+label { font-weight:700; }
+input:not([type="checkbox"]):not([type="file"]),textarea,select {
+  background:#f8faf6; border:2px solid #dce4da; border-radius:12px; color:var(--ink);
+}
+input:not([type="checkbox"]):not([type="file"]):focus,textarea:focus,select:focus { background:white; border-color:#76bce7; }
+input::placeholder,textarea::placeholder { color:#7a857e; opacity:1; }
+input[type="checkbox"] { width:19px!important; height:19px; padding:0; margin:0; flex:none; accent-color:var(--green-dark)!important; }
+.tag { background:#e9f4de; color:#3e6e2b; border:1px solid #d7e9c9; border-radius:9px; font-weight:700; padding:2px 8px; }
+.tag button,.tag button:hover { border:0; background:transparent; color:inherit; }
+.badge { color:var(--accent); background:var(--blue-soft); border-radius:8px; font-weight:750; padding:4px 9px; }
+.section-head h3 { font-size:17px; }
+.section-head { margin:19px 0 10px; }
+.question-nav { border:2px solid var(--line); border-radius:13px; }
+.question-row { border-color:var(--line); }
+.question-row.active { background:var(--blue-soft); box-shadow:inset 4px 0 #1cb0f6; }
+.question-pick,.question-pick:not(:disabled):hover { border:0; border-radius:0; background:transparent; transform:none; }
+.question-pick:not(:disabled):hover { background:#f1f8fb; }
+.question-row.active .question-pick:hover { background:#ddf1ff; }
+.q-short { font-size:13px; font-weight:750; }
+.q-snippet { font-size:11px; }
+.type-icon,.type-manage-trigger { color:var(--accent); background:#e9f6ff; border:1px solid #bce2f8; border-radius:9px; }
+.type-manage-trigger .type-icon { background:transparent; border:0; }
+.type-manage-trigger:hover { background:#d9f0ff; }
+.icon-btn { border-radius:10px; border-bottom-width:2px; }
+.question-row .icon-btn { border:0; color:#849487; }
+.question-row .icon-btn:hover { color:var(--red); background:var(--red-soft); }
+#addQuestion { color:var(--accent); border:0; border-radius:0; padding:10px; font-weight:750; }
+#addQuestion:hover { background:var(--blue-soft); }
+.question-editor { background:#f7f9f5; border:2px solid var(--line); border-radius:15px; }
+.question-editor .question-head { color:#37463b; }
+.question-editor label { font-weight:700; }
+.question-editor textarea,.question-editor .q-type-search { background:white!important; }
+.question-editor .q-type-search { padding-top:8px; padding-bottom:8px; }
+.question-head .flag-btn { margin-left:auto; }
+.type-picker-menu { border:2px solid #cfe0e8; border-radius:12px; box-shadow:0 5px 16px #284f4b22; }
+.type-picker-option { border-radius:8px; }
+.type-picker-option[aria-selected="true"],.type-picker-option:hover { background:var(--blue-soft); color:var(--accent); }
+.type-picker-toggle,.type-picker-toggle:not(:disabled):hover { border:0; border-radius:8px; background:transparent; transform:none; }
+.type-picker-toggle:not(:disabled):hover { background:var(--blue-soft); }
+.editor-footer { border-color:var(--line); }
+#saveButton,#startTest,#checkAnswer,#nextAnswer { min-width:106px; }
+.list-head h2 { white-space:nowrap; }
+#count { color:var(--muted); font-weight:650; }
+.word { border-color:var(--line); padding:12px 0; }
+.word strong { font-weight:800; }
+.word details[open] { background:#f7f9f5; padding:9px 10px; border-radius:12px; }
+summary { font-weight:650; border-radius:7px; color:var(--accent); }
+.question-summary { font-weight:500; }
+.question-preview { border-color:var(--line); }
+.question-preview.is-disabled .badge { background:#e9ece8; color:var(--muted); }
+.flag-btn[aria-pressed="true"] { color:#397e07; background:#eaf8de; border-color:#b9dfa0; }
+.flag-btn[aria-pressed="true"] .flag-fill { fill:#58cc02; }
+.flag-btn[aria-pressed="false"] { color:var(--red); background:var(--red-soft); border-color:#eeb7b7; }
+.flag-btn[aria-pressed="false"] .flag-fill { fill:#e65a5d; }
+.flag-btn:hover { filter:brightness(.96); }
+.danger,.bad { color:var(--red); }
+.good { color:var(--green-dark); }
+.search-clear,.search-clear:hover { border:0; background:transparent; transform:translateY(-50%)!important; }
+.search-clear:hover { color:var(--accent); background:var(--blue-soft); }
+.photo-upload { border:2px dashed #cbd9c6; border-radius:12px; }
+.photo-thumb,.photo-question,.photo-small { border-radius:12px; background:#eef4e9; }
+#typeFilters,#tagFilters { gap:8px; }
+#typeFilters label,#tagFilters label {
+  padding:7px 10px; margin:0; border:2px solid var(--line); border-radius:11px; background:#f9fbf7;
+  font-weight:600; cursor:pointer;
+}
+#typeFilters label:has(input:checked),#tagFilters label:has(input:checked) { border-color:#b7df98; background:var(--green-soft); color:#356a0b; }
+#testSetup > p { max-width:76ch; }
+#testRound { max-width:780px; margin-left:auto; margin-right:auto; padding:28px; }
+#progress { font-weight:750; margin-bottom:6px; }
+#testProgress { display:block; appearance:none; -webkit-appearance:none; border:0; height:16px; border-radius:99px; overflow:hidden; background:#e5e9e3; margin:0 0 23px; }
+#testProgress::-webkit-progress-bar { background:#e5e9e3; border-radius:99px; }
+#testProgress::-webkit-progress-value { background:var(--green); border-radius:99px; box-shadow:inset 0 4px 0 #8bdf4a; }
+#testProgress::-moz-progress-bar { background:var(--green); border-radius:99px; }
+#questionType { margin:0 0 8px; }
+#prompt { font-size:28px; line-height:1.35; font-weight:800; margin:20px 0 25px; }
+#answer { font-size:18px; padding:13px; }
+#feedback.good,#feedback.bad { border-radius:13px; padding:13px 15px; font-weight:700; }
+#feedback.good { background:var(--green-soft); border:2px solid #c6e7ad; }
+#feedback.bad { background:var(--red-soft); border:2px solid #f0c3c0; }
+#feedback:empty { display:none; }
+.review { margin:12px 0 16px; }
+#stopTest { font-size:13px; margin-top:14px; }
+#score { font-size:27px; color:var(--green-dark); font-weight:850; }
+.error-item { padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:#f9faf7; }
+.history-summary { gap:12px; margin-top:18px; }
+.history-stat { border:2px solid #dbe8d2; background:#f1f9e9; border-radius:15px; padding:15px 16px; }
+.history-stat strong { color:var(--green-dark); font-size:29px; font-weight:850; line-height:1.2; margin-bottom:5px; }
+.history-stat:nth-child(2) { background:#eef8ff; border-color:#d2e8f6; }
+.history-stat:nth-child(2) strong { color:var(--accent); }
+.history-stat:nth-child(3) { background:#fff8e6; border-color:#f0e2b6; }
+.history-stat:nth-child(3) strong { color:#906200; }
+.history-stat span { font-weight:650; }
+.history-table th { background:#f1f5ee; }
+.history-table th,.history-table td { border-color:var(--line); }
+.history-percent { color:var(--green-dark); }
+dialog { border:2px solid var(--line); border-radius:20px; box-shadow:0 12px 45px #263e352b; padding:22px; }
+dialog::backdrop { background:#1b332f65; }
+#managerList { border:2px solid var(--line); border-radius:12px; }
+.manager-row.archived { background:#f2f4ef; }
+@media (max-width:720px) {
+  main { margin:20px auto 36px; }
+  h1 { font-size:27px; gap:10px; }
+  h1::before { width:37px; height:37px; background-size:27px; }
+  main > h1 + p { padding-left:47px; font-size:13px; }
+  nav { gap:6px; margin:20px 0 14px; padding-bottom:12px; }
+  nav button { flex:1; min-width:0; padding:8px; gap:5px; font-size:13px; }
+  nav button::before { width:17px; height:17px; }
+  .card { padding:15px; border-radius:17px; }
+  h2 { font-size:20px; }
+  #testRound { padding:18px; }
+  #prompt { font-size:24px; }
+  .history-stat { padding:10px; }
+  .history-stat strong { font-size:23px; }
+  .history-summary { gap:7px; }
+  .history-stat span { font-size:11px; }
+}
+@media (prefers-reduced-motion:reduce) { button { transition:none; } }
+
+/* Daily dashboard and test controls */
+main { max-width:1420px; }
+.dashboard-layout { display:grid; grid-template-columns:minmax(0,1fr) 292px; gap:22px; align-items:start; }
+.dashboard-panels { min-width:0; }
+.daily-sidebar { position:static; min-width:0; }
+.daily-sidebar .card { padding:18px; }
+.daily-title { display:flex; align-items:center; gap:10px; margin-bottom:13px; }
+.daily-title h2 { font-size:19px; margin:0; }
+.daily-emblem { width:42px;height:42px;display:grid;place-items:center;background:#fff2cf;color:#ae7700;border:2px solid #f3d683;border-radius:13px;flex:none; }
+.daily-emblem svg { width:26px;height:26px; }
+.daily-date { font-size:12px;margin:2px 0 0;color:var(--muted); }
+.goal-visual { position:relative; width:140px;height:140px; margin:16px auto 10px; }
+.goal-visual svg { width:100%;height:100%; transform:rotate(-90deg); }
+.goal-track { fill:none;stroke:#e8eee4;stroke-width:11; }
+.goal-fill { fill:none;stroke:#58cc02;stroke-width:11;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;transition:stroke-dashoffset .45s ease; }
+.goal-number { position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center; }
+.goal-number strong { font-size:34px;line-height:1.05;letter-spacing:-.05em;color:var(--green-dark);font-weight:850; }
+.goal-number small { color:var(--muted);font-size:12px;font-weight:650;margin-top:5px; }
+.goal-message { text-align:center;font-weight:750;color:var(--green-dark);margin:8px 0 14px;min-height:23px; }
+.goal-foot { font-size:12px;color:var(--muted);margin:12px 0 0;line-height:1.45; }
+.daily-metrics { display:grid;grid-template-columns:1fr 1fr;gap:8px; }
+.daily-metric { background:#edf7ff;border:2px solid #d5e9f8;border-radius:13px;padding:10px;min-width:0; }
+.daily-metric:last-child { background:#fff8e6;border-color:#f0e2b6; }
+.daily-metric strong { display:block;font-size:23px;color:var(--accent);line-height:1.2; }
+.daily-metric:last-child strong { color:#906200; }
+.daily-metric span { font-size:11px;color:var(--muted);font-weight:650; }
+.week-title { font-size:16px;margin:0 0 13px; }
+.week-chart { display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;align-items:end; }
+.week-day { min-width:0;display:grid;justify-items:center;gap:4px;font-size:11px;color:var(--muted); }
+.week-bar { width:20px;max-width:100%;height:64px;background:#edf1e9;border-radius:7px;display:flex;align-items:end;overflow:hidden; }
+.week-bar i { width:100%;background:#a7db79;border-radius:7px;min-height:0; }
+.week-day.today { color:var(--green-dark);font-weight:800; }
+.week-day.today .week-bar i { background:var(--green); }
+.week-day b { font-size:12px; }
+.test-settings { display:grid;gap:14px;margin:20px 0; }
+.setting-block { border:2px solid var(--line);border-radius:15px;padding:15px;background:#fbfcfa;min-width:0; }
+.setting-heading { display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px; }
+.setting-heading h3 { font-size:16px;margin:0; }
+.setting-actions { display:flex;gap:6px;flex-wrap:wrap; }
+.setting-actions button,.count-presets button { font-size:12px;padding:5px 10px;border-radius:9px; }
+.setting-block #typeFilters,.setting-block #tagFilters { margin:12px 0 3px; }
+.count-line { display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px; }
+#testWordCount { width:125px;max-width:100%; }
+.count-presets { display:flex;gap:6px;flex-wrap:wrap; }
+.count-presets button[aria-pressed=true] { color:var(--green-dark);border-color:#b7df98;background:var(--green-soft); }
+#tagFilters .hint { flex-basis:100%; }
+#testAvailability { background:var(--blue-soft);border-radius:12px;padding:12px 15px;color:var(--accent);font-weight:700; }
+.sound-toggle { display:flex;align-items:center;gap:8px;font-size:13px;margin:0; }
+.sound-toggle input { width:auto;accent-color:var(--green-dark); }
+#perfectBanner { position:relative;overflow:hidden;text-align:center;padding:24px 12px;margin:0 0 19px;border:2px solid #f2d781;border-radius:18px;background:linear-gradient(145deg,#fff9df,#effbe3); }
+.perfect-trophy { display:grid;place-items:center;width:76px;height:76px;margin:0 auto 10px;border-radius:25px;background:#ffdb65;color:#996700;box-shadow:0 5px 0 #e7af31;animation: trophy-pop .55s cubic-bezier(.2,.8,.25,1.3) both; }
+.perfect-trophy svg { width:48px;height:48px; }
+#perfectBanner strong { display:block;font-size:32px;color:#367d07;font-weight:900;line-height:1.2; }
+#perfectBanner p { margin:5px 0 0;font-weight:700;color:#66736d; }
+#confettiLayer { position:absolute;inset:0;pointer-events:none;overflow:hidden; }
+.confetti-piece { position:absolute;top:-18px;width:9px;height:13px;border-radius:2px;animation:confetti-fall var(--fall) var(--delay) ease-in both; }
+@keyframes trophy-pop { from { transform:scale(.55) rotate(-12deg);opacity:0; } to { transform:scale(1) rotate(0);opacity:1; } }
+@keyframes confetti-fall { 0% { transform:translate(0,-10px) rotate(0);opacity:1; } 90% { opacity:1; } 100% { transform:translate(var(--drift),280px) rotate(420deg);opacity:0; } }
+@media (max-width:1150px) { .dashboard-layout { grid-template-columns:minmax(0,1fr); } .daily-sidebar { position:static;grid-row:1;display:grid;grid-template-columns:1fr 1fr;gap:14px; } .daily-sidebar .card { margin-bottom:0; } .goal-visual { width:115px;height:115px;margin:8px auto; } }
+@media (max-width:650px) { .daily-sidebar { grid-template-columns:1fr;gap:9px; } .daily-sidebar .card { padding:14px; } .daily-sidebar .week-card { display:none; } .goal-visual { width:105px;height:105px; } .goal-number strong { font-size:27px; } .dashboard-layout { gap:14px; } .setting-block { padding:11px; } }
+@media (prefers-reduced-motion:reduce) { .goal-fill,.perfect-trophy,.confetti-piece { animation:none;transition:none; } .confetti-piece { display:none; } }
+
+
+/* Desktop: statistics at the top-right of the document, scrolling with the page. */
+@media (min-width:1151px) {
+  main {
+    --stats-reserve: 340px;
+    width: min(1100px, calc(100% - var(--stats-reserve)));
+    max-width:1100px;
+    margin-left:clamp(0px, calc((100% - 1100px) / 2), calc(100% - var(--stats-reserve) - min(1100px, calc(100% - var(--stats-reserve)))));
+    margin-right:auto;
+  }
+  .dashboard-layout { grid-template-columns:minmax(0,1fr); }
+  .daily-sidebar {
+    position:absolute; top:24px; right:24px; width:298px;
+    max-height:none; overflow:visible;
+    padding:3px; z-index:5;
+  }
+  .daily-sidebar .card:last-child { margin-bottom:4px; }
+}
+
+
+/* Searchable word tags: same visual language as the question type picker. */
+.tag-picker #tagInput { padding-right:40px; }
+.tag-picker .type-picker-toggle { top:50%; right:5px; transform:translateY(-50%)!important; }
+.tag-picker .type-picker-menu { max-height:220px; z-index:40; }
+.tag-picker .type-picker-option { padding:9px 10px; overflow-wrap:anywhere; }
+.tag-picker .tag-option-create { color:var(--green-dark); font-weight:750; border-top:1px solid var(--line); }
+.tag-picker .tag-option-name { min-width:0; flex:1; }
+.tag-picker .tag-option-count { color:var(--muted); font-size:11px; flex:none; }
+
+
+#learnedTab { --tab-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 3v18h18M6 15l4-4 4 3 6-7m-5 0h5v5' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+nav {flex-wrap:wrap}
+.learning-card .list-head {align-items:flex-start;gap:12px}.learning-card .list-head p{margin:4px 0 0}.learning-chart-card{border:2px solid var(--line);border-radius:16px;padding:18px;margin-top:18px;background:#fff}.learning-chart-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}.chart-value{display:flex;align-items:baseline;gap:12px;margin:4px 0 12px}.chart-value strong{font-size:38px;line-height:1.15;color:var(--green-dark);font-weight:850}.chart-value span{color:var(--green-dark);font-size:13px;font-weight:750;background:#eef8e4;padding:4px 8px;border-radius:8px}.chart-controls,.chart-mode{display:flex;gap:6px;flex-wrap:wrap}.chart-controls button,.chart-mode button{font-size:12px;padding:6px 10px;border-bottom-width:3px}.chart-controls button[aria-pressed=true],.chart-mode button[aria-pressed=true]{background:#eaf8de;border-color:#a9d887;color:var(--green-dark)}.chart-mode{margin:5px 0 12px}#learningChart{display:block;width:100%;height:auto;overflow:visible;font-family:inherit;font-size:12px}#chartHit{cursor:crosshair;touch-action:pan-y}.chart-date-line{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:13px;font-weight:700;color:var(--green-dark);min-height:20px;margin-top:8px}.chart-slider-label{font-size:11px;color:var(--muted);margin:8px 0 0}#chartDay{width:100%;padding:0;accent-color:var(--green);height:22px;border:0;background:transparent;box-shadow:none}.learning-chart-card .hint{margin-bottom:0}.learned-list-head{flex-wrap:wrap;gap:12px}.learned-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.learned-tools input{width:230px;max-width:100%}.learned-tools select{width:auto;max-width:100%}.learned-table{min-width:740px}.learned-table td:first-child{min-width:130px;overflow-wrap:anywhere}.learned-table .learned-detail{min-width:210px;max-width:320px}.learned-table details[open]{min-width:240px}.learned-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}.learned-tags .badge{font-size:10px;padding:3px 6px}.sound-settings .sound-toggle{margin:8px 0}.sound-settings .sound-toggle:last-child{margin-bottom:0}
+@media(max-width:600px){nav button{flex:1 1 40%}.learning-chart-card{padding:10px}.learned-tools{width:100%}.learned-tools input{width:100%}.chart-value strong{font-size:30px}#learningChart{font-size:17px}.learning-card .history-stat strong{font-size:21px}.learning-card .history-stat span{font-size:10px}}
+
+/* Multiple choice for all question types */
+#termDuplicate { margin:5px 0 0; font-size:12px; font-weight:700; }
+#term[aria-invalid="true"] { border-color:var(--red); }
+.gap-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:0 0 16px; }
+.gap-choice { display:flex; align-items:center; gap:10px; text-align:left; min-height:54px; overflow-wrap:anywhere; }
+.gap-choice .choice-number { flex:none; width:27px; height:27px; display:grid; place-items:center; border-radius:7px; background:#edf2eb; font-size:12px; }
+.gap-choice[aria-pressed="true"] { border-color:#72c6ed; background:var(--blue-soft); color:var(--accent); }
+.gap-choice.is-correct { border-color:#a9d887; background:var(--green-soft); color:var(--green-dark); }
+.gap-choice.is-wrong { border-color:#eeb7b7; background:var(--red-soft); color:var(--red); }
+.gap-choice:disabled { opacity:1; }
+.q-auto-answer { font-size:11px; color:var(--green-dark); margin:4px 0 0; font-weight:650; }
+@media(max-width:480px){.gap-choices {grid-template-columns:1fr;gap:7px}.gap-choice {min-height:44px}}
+/* Difficulty and answer mechanics */
+.difficulty-group {flex-basis:100%;font-size:12px;font-weight:800;color:var(--muted);margin:7px 0 0}
+.difficulty-group:first-child {margin-top:0}
+#typeFilters label .type-level {font-size:11px;color:var(--muted)}
+.setting-actions button[aria-pressed=true] {background:var(--green-soft);border-color:#b7df98;color:var(--green-dark)}
+.difficulty-options {display:grid;gap:12px;margin-top:12px}
+.difficulty-options .sound-toggle:has(input:disabled){opacity:.5;cursor:not-allowed}
+.difficulty-options .sound-toggle input:disabled{cursor:not-allowed}
+.delay-row {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.delay-row input[type=number] {width:86px;padding:7px 10px}
+#delayPanel {margin:0 0 16px;padding:14px;border:2px solid #d5e9f8;background:var(--blue-soft);border-radius:13px}
+#delayPanel p {margin:0 0 8px;font-weight:700;color:var(--accent)}
+#delayProgress {width:100%;height:8px;accent-color:var(--accent);display:block;margin:10px 0}
+#tilePanel {margin-bottom:16px}
+.tile-built {min-height:65px;border:2px dashed #bfcfbc;border-radius:12px;background:#f8faf6;padding:10px;display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin:8px 0 14px}
+.tile-bank {display:flex;flex-wrap:wrap;gap:8px;margin:9px 0 13px}
+.tile-btn {min-width:42px;font-size:17px;padding:9px 13px;white-space:pre}
+.tile-bank .tile-btn:disabled {opacity:.25}
+#review p {white-space:pre-wrap}
+#typeDialog {max-height:90vh;overflow:auto}
+#answer:not([hidden]) {display:block;width:100%;margin-bottom:14px}
+#prompt {white-space:pre-wrap}
+/* Dedicated audio settings */
+#settingsTab {--tab-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 6h16M4 12h16M4 18h16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='8' cy='6' r='2.5' fill='black'/%3E%3Ccircle cx='15' cy='12' r='2.5' fill='black'/%3E%3Ccircle cx='10' cy='18' r='2.5' fill='black'/%3E%3C/svg%3E");}
+.audio-settings-grid {display:grid;gap:14px;margin-top:18px}
+.audio-settings-grid .sound-toggle {margin:12px 0;font-size:14px}
+.audio-volume {display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px 12px;margin:17px 0 10px}
+.audio-volume label {margin:0;font-size:14px}.audio-volume output {font-weight:750;color:var(--green-dark);font-variant-numeric:tabular-nums}
+.audio-volume input[type=range] {grid-column:1/-1;width:100%;height:28px;accent-color:var(--green);padding:0;border:0;background:transparent;cursor:pointer}
+.audio-volume:has(input:disabled){opacity:.5}.audio-preview {margin-top:12px}.audio-preview button{font-size:13px}
+#musicStatus {min-height:20px;margin-top:8px}.audio-round-note {display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;margin-bottom:12px}.audio-round-note button{font-size:12px;padding:4px 9px}
+/* Compact language selector — outside the content column on wide screens. */
+.app-header { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.app-brand { min-width:0; flex:1; order:-1; }
+.app-brand > p { padding-left:55px; margin-bottom:0; font-weight:500; }
+.language-switch { display:flex; align-items:center; flex:none; margin:0; }
+.language-options { display:inline-flex; gap:3px; padding:3px; border:2px solid var(--line); background:white; border-radius:12px; }
+.language-options button { min-width:48px; padding:4px 9px; font-size:13px; border:2px solid transparent; border-bottom-width:3px; border-radius:8px; background:transparent; color:var(--muted); }
+.language-options button[aria-pressed=true],.language-options button[aria-pressed=true]:hover { color:var(--green-dark); background:var(--green-soft); border-color:#b7df98; border-bottom-color:#91c96b; }
+.language-options button[aria-pressed=false]:hover { background:#f3f7f0; }
+#languageName { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+@media(min-width:1600px){
+ .language-switch { position:absolute; top:24px; left:24px; }
+}
+@media(max-width:720px){
+ .app-brand > p { padding-left:47px; font-size:13px; }
+ .language-options button { min-width:40px; padding:4px 6px; }
+}
+@media(max-width:420px){
+ .app-header { gap:8px; }
+ .app-brand h1 { font-size:21px; gap:7px; }
+ .app-brand h1::before { width:32px; height:32px; background-size:24px; border-radius:10px; }
+ .app-brand > p { padding-left:39px; font-size:12px; }
+}
+</style>
+</head>
+<body>
+<main inert>
+<header class="app-header">
+<div class="language-switch"><div class="language-options" role="group" aria-label="Мова навчання"><button type="button" id="languageDE" aria-pressed="true" title="Німецька">DE</button><button type="button" id="languageEN" aria-pressed="false" title="Англійська">EN</button></div><span id="languageName">Німецька</span></div>
+<div class="app-brand">
+<h1>Вивчення мов</h1>
+<p class="muted">Власний словник і перевірка знань</p>
+</div>
+</header>
+<nav role="tablist" aria-label="Розділи">
+<button id="dictionaryTab" role="tab" aria-selected="true" aria-controls="dictionary">Словник</button>
+<button id="testTab" role="tab" aria-selected="false" aria-controls="test">Тестування</button>
+<button id="historyTab" role="tab" aria-selected="false" aria-controls="history">Історія</button>
+<button id="learnedTab" role="tab" aria-selected="false" aria-controls="learned">Прогрес</button>
+<button id="settingsTab" role="tab" aria-selected="false" aria-controls="settings">Налаштування</button>
+</nav>
+<p id="storageStatus" class="muted" role="status">Відкриваємо локальну базу даних…</p>
+<p id="storageWarning" class="bad" role="alert" hidden></p>
+<div class="dashboard-layout"><div class="dashboard-panels">
+<section id="dictionary" role="tabpanel" aria-labelledby="dictionaryTab">
+<div class="card">
+<h2 id="formTitle">Додати слово</h2>
+<form id="wordForm" novalidate>
+<div class="editor-top"><div><label for="term">Слово або вираз</label><input id="term" placeholder="Наприклад, sich bemühen" required aria-describedby="termDuplicate"><p id="termDuplicate" class="bad" role="alert" hidden></p></div>
+<div><label for="tagInput">Теги слова <span class="muted" style="font-weight:400;font-size:12px">· необов’язково</span></label><div class="tag-entry"><div class="type-picker tag-picker" id="tagPicker"><input id="tagInput" type="text" placeholder="Пошук або новий тег…" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="tagSuggestions"><button type="button" class="type-picker-toggle" id="tagPickerToggle" aria-label="Відкрити список тегів" aria-controls="tagSuggestions" aria-expanded="false"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span></button><div id="tagSuggestions" class="type-picker-menu" role="listbox" aria-label="Доступні теги" hidden></div></div><button type="button" class="icon-btn" id="addTag" title="Додати тег" aria-label="Додати тег">+</button></div><div id="wordTags" class="tag-list"></div></div></div>
+<div class="section-head"><h3>Запитання <span class="muted" id="editorCount"></span></h3><div class="section-tools"><span class="muted">Одне випадкове завдання на слово за раунд</span><button type="button" id="manageTypes">Типи запитань</button></div></div>
+<div class="editor-layout"><aside class="question-nav" aria-label="Перелік запитань"><div id="questionList" class="question-list"></div><button type="button" id="addQuestion">+ Додати запитання</button></aside><div><div id="questionEditors"></div><p id="noQuestion" class="muted" hidden>Додай запитання, щоб почати.</p></div></div>
+<div class="editor-footer"><span id="formStatus" class="muted" role="status">Зміни зберігаються кнопкою праворуч.</span><div class="actions"><button type="button" id="cancelEdit" hidden>Скасувати</button><button class="primary" id="saveButton" type="submit">Додати</button></div></div>
+</form>
+</div>
+<div class="card"><div class="list-head dictionary-head"><h2>Мої слова <span id="count" class="muted"></span></h2><div class="dictionary-tools"><div class="word-search"><span class="icon search-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></span><input id="dictionarySearch" type="text" placeholder="Пошук слова…" aria-label="Пошук слова або виразу" autocomplete="off" spellcheck="false"><button id="clearDictionarySearch" class="icon-btn search-clear" type="button" title="Очистити пошук" aria-label="Очистити пошук" hidden><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></span></button></div><select id="dictionarySort" aria-label="Сортування слів" title="Сортування слів"><option value="original">За додаванням</option><option value="az">A → Z</option><option value="za">Z → A</option></select></div><select id="dictionaryTag" aria-label="Фільтр словника за тегом"></select></div><p id="empty" class="muted" role="status">Словник поки порожній.</p><div id="wordList"></div></div>
+</section>
+<section id="test" role="tabpanel" aria-labelledby="testTab" hidden>
+<div class="card" id="testSetup"><h2>Перевірка знань</h2><p>Для кожного слова випадково обирається одне з увімкнених запитань. Обери рівень складності й типи завдань. Відповіді можуть бути у форматі вибору, складання з частин або письмового пригадування.</p><div class="test-settings">
+<div class="setting-block"><div class="setting-heading"><h3><label for="testWordCount">Кількість слів</label></h3></div><div class="count-line"><input id="testWordCount" type="number" min="1" max="100" step="1" value="100" placeholder="100" aria-label="Кількість слів у тесті"><div class="count-presets"><button type="button" data-count="5">5</button><button type="button" data-count="10">10</button><button type="button" data-count="20">20</button><button type="button" data-count="30">30</button><button type="button" data-count="100">100</button></div></div><p class="hint">Введи кількість від 1 до 100 або вибери готову. Якщо доступно менше слів, тест використає всі доступні.</p></div>
+<div class="setting-block"><div class="setting-heading"><h3>Теги слів</h3><div class="setting-actions"><button id="clearTestTags" type="button">Очистити фільтри</button><button id="allTestTags" type="button">Обрати всі фільтри</button></div></div><div id="tagFilters"></div></div>
+<div class="setting-block"><div class="setting-heading"><h3>Типи запитань</h3><div class="setting-actions"><button id="allTestTypes" type="button">Усі</button><button id="easyTestTypes" type="button">Легкі</button><button id="hardTestTypes" type="button">Складні</button><button id="noTestTypes" type="button">Жодного</button></div></div><div id="typeFilters"></div><p class="hint">Галочки можна змінювати окремо. Рівень кожного типу можна змінити в «Словник → Типи запитань». За потреби увімкни автоматичне ускладнення нижче.</p></div>
+<div class="setting-block"><div class="setting-heading"><h3>Ускладнення та пригадування</h3></div><div class="difficulty-options">
+<label class="sound-toggle"><input id="autoHard" type="checkbox" aria-describedby="autoHardHint" checked> Автоматично ускладнювати механіку відповіді</label><p id="autoHardHint" class="hint" aria-live="polite">Схожі за написанням слова або складання відповіді з частин для будь-якого вибраного типу.</p>
+<label class="sound-toggle"><input id="adaptiveDifficulty" type="checkbox" aria-describedby="adaptiveHint"> Адаптивна складність за історією відповідей</label><p id="adaptiveHint" class="hint" aria-live="polite">Після двох останніх правильних відповідей — перевага складним типам; інакше — легким. Лише серед позначених типів.</p>
+<label class="sound-toggle"><input id="recallDelay" type="checkbox"> Спочатку пригадати слово без варіантів відповіді</label>
+<div class="delay-row"><label for="delaySeconds" style="margin:0">Затримка показу</label><input id="delaySeconds" type="number" min="1" max="30" step="1" value="5"><span class="muted">секунд</span></div><p class="hint">Поки триває відлік, видно тільки запитання. Варіанти або частини слова з’являться автоматично; їх також можна відкрити раніше. Для письмових завдань затримки немає.</p></div></div>
+</div><p id="testAvailability" class="muted" aria-live="polite"></p><button id="startTest" class="primary">Почати тест</button></div>
+<div class="card" id="testRound" hidden><div id="roundMusicControls" class="audio-round-note muted" hidden><span>Адаптивний режим · фонова музика</span><button id="roundMusicToggle" type="button" aria-pressed="false">Вимкнути музику</button></div><p id="progress" class="muted"></p><progress id="testProgress" value="0" max="1"></progress><p id="questionType" class="badge"></p><p id="instruction" class="muted"></p><p id="prompt"></p><img id="questionPhoto" class="photo-question" alt="Зображення для запитання" hidden><form id="answerForm"><div id="delayPanel" hidden><p id="delayMessage" role="status">Спробуй пригадати відповідь</p><progress id="delayProgress" value="0" max="5"></progress><button id="revealChoices" type="button">Показати зараз</button></div><label id="answerLabel" for="answer" hidden>Твоя відповідь</label><input id="answer" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" hidden><div id="tilePanel" hidden><p class="hint">Натискай частини у правильному порядку. Натисни на вже вибрану частину, щоб повернути її. ␣ — пробіл.</p><div id="tileBuilt" class="tile-built" aria-label="Складена відповідь"></div><div id="tileBank" class="tile-bank" aria-label="Доступні частини"></div><button id="clearTiles" type="button">Очистити</button></div><div id="gapChoices" class="gap-choices" role="group" aria-label="Варіанти відповіді" hidden></div><p id="gapShortage" class="hint" role="status" hidden></p><div class="actions"><button id="checkAnswer" class="primary" type="submit">Перевірити</button><button id="skipAnswer" type="button">Не знаю</button><button id="nextAnswer" type="button" class="primary" hidden>Далі</button></div></form><div id="feedback" role="status"></div><div id="review" class="review" hidden></div><button id="stopTest" type="button">Завершити тест</button></div>
+<div class="card" id="testResult" hidden><div id="perfectBanner" hidden><div id="confettiLayer" aria-hidden="true"></div><div class="perfect-trophy" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5h12v10a6 6 0 0 1-12 0zM10 8H5v3a6 6 0 0 0 5 6m12-9h5v3a6 6 0 0 1-5 6M16 21v6m-6 0h12"/><path d="m16 8 1.3 2.5 2.7.4-2 2 .5 2.8-2.5-1.3-2.5 1.3.5-2.8-2-2 2.7-.4z" fill="currentColor" stroke="none"/></svg></div><strong>100% — ідеально!</strong><p>Усі відповіді правильні.</p></div><h2>Результат</h2><p id="score"></p><p id="resultMeta" class="muted"></p><p id="resultSaveStatus" role="status" class="muted"></p><button id="retrySaveResult" hidden>Повторити збереження</button><div id="mistakes"></div><div class="actions"><button id="restartTest" class="primary">Пройти ще раз</button><button id="retryMistakes">Повторити помилки</button><button id="backToSetup">Налаштування тесту</button><button id="viewHistory">Історія тестів</button></div></div>
+</section>
+<section id="history" role="tabpanel" aria-labelledby="historyTab" hidden>
+<div class="card"><div class="list-head"><h2>Історія тестів</h2><span class="badge">IndexedDB · локально</span></div>
+<p class="muted">Результати зберігаються автоматично. Найновіші спроби — першими.</p>
+<div class="history-summary"><div class="history-stat"><strong id="historyCount">0</strong><span>Спроб</span></div><div class="history-stat"><strong id="historyWords">0</strong><span>Перевірено слів</span></div><div class="history-stat"><strong id="historyAccuracy">—</strong><span>Загальна точність</span></div></div>
+<p id="historyEmpty" class="muted">Поки що немає збережених тестів. Пройди тест, щоб побачити результат.</p>
+<div id="historyTableWrap" class="history-scroll" hidden><table class="history-table"><thead><tr><th>Дата й час початку</th><th>Тривалість</th><th>Слова</th><th>Правильно</th><th>Помилки</th><th>Результат</th><th>Деталі</th><th class="history-actions" scope="col" aria-label="Дії"></th></tr></thead><tbody id="historyRows"></tbody></table></div>
+<p class="hint">Тривалість — від початку до завершення тесту, включно з паузами. Слова — кількість перевірених / запланованих. Достроково завершені спроби з відповідями також зберігаються.</p></div>
+</section>
+<section id="learned" role="tabpanel" aria-labelledby="learnedTab" hidden>
+<div class="card learning-card">
+ <div class="list-head"><div><h2>Мій прогрес</h2><p class="muted">Історія засвоєння лексики за результатами тестів</p></div><span class="badge">Статистика</span></div>
+ <div class="history-summary"><div class="history-stat"><strong id="learnedTotal">0</strong><span>Слів із правильною відповіддю</span></div><div class="history-stat"><strong id="learnedNew">0</strong><span>Вперше відгадано за рік</span></div><div class="history-stat"><strong id="learnedDays">0</strong><span>Активних днів за рік</span></div></div>
+ <div class="learning-chart-card">
+ <div class="learning-chart-head"><div><span class="muted" id="chartMetricLabel">Усього відгаданих слів</span><div class="chart-value"><strong id="chartValue">0</strong><span id="chartChange">+0</span></div></div><div class="chart-controls" aria-label="Період графіка"><button type="button" data-chart-days="30">1М</button><button type="button" data-chart-days="90">3М</button><button type="button" data-chart-days="180">6М</button><button type="button" data-chart-days="365" aria-pressed="true">1Р</button></div></div>
+ <div class="chart-mode" aria-label="Показник графіка"><button type="button" data-chart-mode="cumulative" aria-pressed="true">Загальний прогрес</button><button type="button" data-chart-mode="daily" aria-pressed="false">Слова за день</button></div>
+ <svg id="learningChart" viewBox="0 0 760 270" role="img" aria-label="Графік навчання за рік"><defs><linearGradient id="learningFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#58cc02" stop-opacity=".25"/><stop offset="100%" stop-color="#58cc02" stop-opacity=".015"/></linearGradient></defs><g id="chartGrid"></g><path id="chartArea" fill="url(#learningFill)"/><path id="chartLine" fill="none" stroke="#58a90b" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><g id="chartCursor"><line stroke="#879c83" stroke-dasharray="4 4"/><circle r="5" fill="#58a90b" stroke="white" stroke-width="2"/></g><rect id="chartHit" x="48" y="12" width="692" height="220" fill="transparent"/></svg>
+ <div class="chart-date-line"><span id="chartSelectedDate"></span><span id="chartSelectedInfo"></span></div><label class="chart-slider-label" for="chartDay">Перегляд дня</label><input id="chartDay" type="range" min="0" max="364" value="364" aria-label="Дата на графіку">
+ <p id="chartHint" class="hint">Графік використовує лише збережені результати. Рухай курсор або натисни на графік, щоб побачити показники за день.</p>
+ </div>
+</div>
+<div class="card"><div class="list-head learned-list-head"><h2>Вивчені слова <span id="learnedCount" class="muted"></span></h2><div class="learned-tools"><input id="learnedSearch" type="search" placeholder="Пошук слова або тегу…" aria-label="Пошук вивчених слів"><select id="learnedSort" aria-label="Сортування вивчених слів"><option value="recent">Остання перевірка</option><option value="first">Нещодавно вивчені</option><option value="az">A → Z</option><option value="accuracy">Найнижча точність</option><option value="attempts">Найбільше спроб</option></select></div></div>
+<p class="muted">Слово потрапляє сюди після першої правильної відповіді. Це показник перевіреного пригадування, а не гарантія довготривалого запам’ятовування.</p>
+<p id="learnedEmpty" class="muted">Поки що немає вивчених слів.</p><div id="learnedTableWrap" class="history-scroll" hidden><table class="history-table learned-table"><thead><tr><th>Слово / теги</th><th>Перша правильна</th><th>Остання перевірка</th><th>Спроби</th><th>Правильно</th><th>Точність</th><th>Деталі</th></tr></thead><tbody id="learnedRows"></tbody></table></div></div>
+</section>
+<section id="settings" role="tabpanel" aria-labelledby="settingsTab" hidden>
+<div class="card"><div class="list-head"><h2>Налаштування</h2><span class="badge">Локально</span></div><p class="muted">Налаштуй звук для навчання. Вибір зберігається у цьому браузері.</p>
+<div class="audio-settings-grid">
+<div class="setting-block"><h3 style="margin:0 0 8px">Звукові ефекти</h3><label class="sound-toggle"><input id="answerSound" type="checkbox" checked> Звуки правильних і неправильних відповідей</label><label class="sound-toggle"><input id="celebrationSound" type="checkbox" checked> Мелодія за ідеальний результат</label>
+<div class="audio-volume"><label for="effectVolume">Гучність ефектів</label><output id="effectVolumeValue" for="effectVolume">70%</output><input id="effectVolume" type="range" min="0" max="100" value="70"></div>
+<div class="actions audio-preview"><button id="previewCorrect" type="button">Правильна відповідь</button><button id="previewWrong" type="button">Неправильна відповідь</button><button id="previewCelebration" type="button">Ідеальний результат</button></div></div>
+<div class="setting-block"><h3 style="margin:0 0 8px">Фонова музика</h3><label class="sound-toggle"><input id="adaptiveMusic" type="checkbox" checked> Музика під час адаптивного тесту</label><p class="hint">Спокійна інструментальна мелодія без слів. Грає по колу лише в адаптивному тесті; при виході з тесту або завершенні вимикається. Працює без інтернету.</p>
+<div class="audio-volume"><label for="musicVolume">Гучність музики</label><output id="musicVolumeValue" for="musicVolume">25%</output><input id="musicVolume" type="range" min="0" max="100" value="25"></div><div class="actions audio-preview"><button id="previewMusic" type="button" aria-pressed="false">Прослухати мелодію</button></div><p id="musicStatus" class="hint" role="status"></p></div>
+</div></div></section>
+</div>
+<aside class="daily-sidebar" aria-label="Статистика навчання">
+<div class="card daily-card">
+<div class="daily-title"><div class="daily-emblem" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="15" cy="17" r="11"/><circle cx="15" cy="17" r="6"/><path d="m15 17 12-12m-5 0h5v5" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div><h2>Щоденна ціль</h2><p id="dailyDate" class="daily-date"></p></div></div>
+<div class="goal-visual"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="goal-track" cx="60" cy="60" r="49"/><circle id="goalRing" class="goal-fill" cx="60" cy="60" r="49" pathLength="100"/></svg><div class="goal-number"><strong id="dailyWords" aria-live="polite">0/10</strong><small>слів сьогодні</small></div></div>
+<p id="dailyMessage" class="goal-message">Залишилось 10 слів</p>
+<div class="daily-metrics"><div class="daily-metric"><strong id="dailyTests">0</strong><span>Тестів сьогодні</span></div><div class="daily-metric"><strong id="dailyAccuracy">—</strong><span>Точність</span></div></div>
+<p class="goal-foot">Зараховуються різні слова, на які ти правильно відповів сьогодні у збережених тестах. Повтор одного слова не збільшує лічильник.</p>
+</div>
+<div class="card week-card"><h3 class="week-title">Останні 7 днів</h3><div id="weekChart" class="week-chart" aria-label="Правильні унікальні слова за днями"></div><p class="goal-foot">Правильно відгадані різні слова за день.</p></div>
+</aside></div>
+</main>
+<dialog id="typeManager"><div class="manager-head"><h2>Типи запитань</h2><button type="button" id="closeManager" class="icon-btn" aria-label="Закрити">×</button></div><p class="muted" style="font-size:13px">Змінюй назви й інструкції, приховуй або видаляй типи. Зміни застосовуються до всього словника.</p><div class="manager-tools"><input id="managerSearch" placeholder="Пошук типів…" aria-label="Пошук типів"><button type="button" id="managerAdd" class="primary">+ Новий</button></div><div id="managerList"></div><p id="managerStatus" role="status" class="muted"></p></dialog>
+<dialog id="typeDialog"><form id="typeForm"><h2 id="typeDialogTitle">Новий тип запитання</h2><p id="typeDialogHelp" class="muted">Створи власний тег для завдань. Він з’явиться в переліку типів і фільтрах тесту.</p><label for="typeName">Назва</label><input id="typeName" required maxlength="70" placeholder="Наприклад, відмінювання"><label for="typeDifficulty">Складність типу</label><select id="typeDifficulty"><option value="easy">Легкий</option><option value="hard">Складний</option></select><label for="typeInstruction">Інструкція під час тесту (необов’язково)</label><input id="typeInstruction" placeholder="Наприклад, напиши форму в Dativ"><div class="actions"><button type="button" id="closeType">Скасувати</button><button type="submit" class="primary" id="typeSubmit">Створити</button></div><p id="typeStatus" role="status" class="bad"></p></form></dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+// Keep the original German storage keys unchanged; English uses its own database and preferences.
+const LANGUAGE_KEY='language-trainer-active-language-v1';
+function initialLanguage(){const hash=location.hash.toLowerCase();if(hash==='#en'||hash==='#de')return hash.slice(1);try{return localStorage.getItem(LANGUAGE_KEY)==='en'?'en':'de';}catch{return 'de';}}
+const LANGUAGE=initialLanguage(), IS_EN=LANGUAGE==='en';
+const languageKey=key=>IS_EN?key+'-en':key;
+const KEY = 'language-trainer-words-v1';
+$('languageDE').setAttribute('aria-pressed',String(!IS_EN));$('languageEN').setAttribute('aria-pressed',String(IS_EN));
+$('languageName').textContent=IS_EN?'Англійська':'Німецька';
+$('term').placeholder=IS_EN?'Наприклад, to overcome':'Наприклад, sich bemühen';
+$('term').lang=LANGUAGE;$('answer').lang=LANGUAGE;
+$('typeInstruction').placeholder=IS_EN?'Наприклад, напиши форму Past Simple':'Наприклад, напиши форму в Dativ';
+document.title='Вивчення мов · '+LANGUAGE.toUpperCase();
+const STARTER_KEY = KEY + '-starter-added';
+const starterWords = [
+  { id: 'starter-01', term: 'beheben', meaning: 'einen Fehler oder ein Problem beseitigen' },
+  { id: 'starter-02', term: 'sorgfältig', meaning: 'mit großer Aufmerksamkeit und Genauigkeit' },
+  { id: 'starter-03', term: 'verschieben', meaning: 'einen Termin auf einen anderen Zeitpunkt verlegen' },
+  { id: 'starter-04', term: 'auftreten', meaning: 'sich ereignen oder plötzlich bemerkbar werden (z. B. ein Problem)' },
+  { id: 'starter-05', term: 'abschicken', meaning: 'einen Brief oder eine Nachricht an den Empfänger senden' },
+  { id: 'starter-06', term: 'überweisen', meaning: 'Geld von einem Bankkonto auf ein anderes transferieren' },
+  { id: 'starter-07', term: 'anschließend', meaning: 'direkt nach einem Ereignis oder einer Handlung' },
+  { id: 'starter-08', term: 'einstimmig', meaning: 'so, dass alle Beteiligten derselben Entscheidung zustimmen' },
+  { id: 'starter-09', term: 'die Genehmigung', meaning: 'die offizielle Erlaubnis, etwas zu tun' },
+  { id: 'starter-10', term: 'die Besorgungen', meaning: 'Einkäufe und andere kleine Aufgaben, die man außer Haus erledigt' }
+];
+const TYPES = Object.assign(Object.create(null), {
+ definition: {label:'Пояснення слова', instruction:'Обери слово за його поясненням.', placeholder:IS_EN?'to successfully deal with a problem or difficulty':'einen Fehler oder ein Problem beseitigen'},
+ [IS_EN?'de':'en']: IS_EN?{label:'Німецька → англійська', instruction:'Обери правильний переклад з німецької англійською.', placeholder:'überwinden'}:{label:'Англійська → мова навчання', instruction:'Обери правильний переклад з англійської мовою навчання.', placeholder:'to fix a problem'},
+ uk: {label:'Українська → мова навчання', instruction:'Обери правильний переклад з української мовою навчання.', placeholder:IS_EN?'долати, переборювати':'усувати, виправляти'},
+ photo: {label:'Фото → слово або вираз', instruction:'Обери слово або вираз, який відповідає зображенню.', placeholder:'Необов’язкова підказка або контекст…'},
+ gap: {label:'Пропущене слово', instruction:'Обери слово або вираз, який підходить до пропуску.', placeholder:IS_EN?'She managed to ___ her fear.':'Wir müssen den Fehler ___.'},
+ [IS_EN?'to_de':'to_en']: IS_EN?{label:'Англійська → німецька', instruction:'Обери правильний переклад німецькою.', placeholder:'to overcome'}:{label:'Мова навчання → англійська', instruction:'Обери правильний переклад англійською.', placeholder:'beheben (einen Fehler)'},
+ to_uk: {label:'Мова навчання → українська', instruction:'Обери правильний переклад українською.', placeholder:IS_EN?'to overcome':'beheben (einen Fehler)'},
+ custom: {label:'Власне запитання', instruction:'Дай відповідь на запитання.', placeholder:IS_EN?'What is the past participle of overcome?':'Wie lautet das Partizip II von beheben?'}
+});
+const TYPE_KEY=KEY+'-custom-types-v1';
+// Former standalone types are retired; IDs are used only for one-time data migration.
+const RETIRED_TYPES=new Set(['similar_meaning','similar_spelling','grammar','multi_context','reconstruct','recall']);
+const difficultyOf=type=>TYPES[type]?.difficulty||(['definition','custom'].includes(type)||TYPES[type]?.user?'hard':'easy');
+const difficultyLabel=type=>difficultyOf(type)==='hard'?'Складний':'Легкий';
+const questionMechanic=q=>q.autoMechanic||'standard';
+const questionDifficulty=q=>q.generated?'hard':difficultyOf(q.type);
+const questionDifficultyLabel=q=>questionDifficulty(q)==='hard'?'Складний':'Легкий';
+const DEFAULT_TYPES=Object.fromEntries(Object.entries(TYPES).map(([id,t])=>[id,{...t}]));
+function loadTypes(saved){if(Array.isArray(saved))for(const t of saved){if(!t||typeof t.label!=='string'||!t.label.trim())continue;if(RETIRED_TYPES.has(t.id))continue;const builtin=Object.hasOwn(DEFAULT_TYPES,t.id);if(!builtin&&!/^user-[a-z0-9-]+$/.test(t.id))continue;TYPES[t.id]={...(builtin?DEFAULT_TYPES[t.id]:{placeholder:'Введи запитання…',user:true}),label:t.label,instruction:typeof t.instruction==='string'?t.instruction:'Дай відповідь на запитання.',archived:!!t.archived,deleted:!!t.deleted,...(['easy','hard'].includes(t.difficulty)?{difficulty:t.difficulty}:{})};}}
+function serializeTypes(){return Object.entries(TYPES).map(([id,t])=>({id,label:t.label,instruction:t.instruction,archived:!!t.archived,deleted:!!t.deleted,difficulty:difficultyOf(id)}));}
+function persistTypes(){return save();}
+function availableTypes(selected){return Object.entries(TYPES).filter(([id,t])=>id===selected||(!t.archived&&!t.deleted));}
+function defaultType(){return availableTypes()[0]?.[0]||'definition';}
+
+const examples = [
+ ['to fix / remedy','усувати / виправляти','Wir müssen diesen Fehler ___.','beheben','Der Techniker hat den Fehler behoben.','beheben – behob – behoben'],
+ ['careful / meticulous','ретельний / уважний','Bitte prüfe alle Angaben ___.','sorgfältig','Sie arbeitet sehr sorgfältig.','Als Adverb ohne Endung: sorgfältig arbeiten.'],
+ ['to postpone','переносити (на інший час)','Wir haben den Termin auf Montag ___.','verschoben','Können wir den Termin verschieben?','verschieben – verschob – verschoben'],
+ ['to occur / arise (a problem)','виникати (про проблему)','Bei der Installation ist ein Problem ___.','aufgetreten','Fehler können jederzeit auftreten.','auftreten – trat auf – aufgetreten; Perfekt mit sein.'],
+ ['to send off / dispatch','відправляти (лист, повідомлення)','Ich habe die Bewerbung gestern ___.','abgeschickt','Ich schicke den Brief morgen ab.','abschicken ist ein trennbares Verb.'],
+ ['to transfer money','переказувати гроші','Ich habe das Geld bereits ___.','überwiesen','Bitte überweisen Sie den Betrag bis Freitag.','überweisen – überwies – überwiesen; nicht trennbar.'],
+ ['afterwards / subsequently','після цього / потім','Zuerst essen wir, ___ gehen wir spazieren.','anschließend','Wir besprechen das Problem und entscheiden anschließend.','Anschließend verbindet zwei zeitlich aufeinanderfolgende Handlungen.'],
+ ['unanimously / unanimous','одноголосно / одноголосний','Alle waren dafür: Der Antrag wurde ___ angenommen.','einstimmig','Der Beschluss wurde einstimmig gefasst.','Einstimmig bedeutet, dass alle zustimmen.'],
+ ['the approval / permission','дозвіл / погодження','Für den Umbau brauchen wir eine offizielle ___.','Genehmigung','Die Genehmigung wurde erteilt.','die Genehmigung, Plural: die Genehmigungen'],
+ ['the errands','поточні справи / доручення','Ich muss heute noch ein paar ___ machen.','Besorgungen','Am Samstag erledige ich meine Besorgungen.','die Besorgung, Plural: die Besorgungen']
+];
+function validPhoto(value){return typeof value==='string' && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value);}
+function question(type, prompt, answers=[], note='', photo='', enabled=true, distractors=[]) { return {type,prompt,answers,note,enabled:enabled!==false,...(type==='photo'&&validPhoto(photo)?{photo}:{}),distractors:uniqueOptions(distractors)}; }
+async function compressPhoto(file){
+ if(!file || !/^image\/(jpeg|png|webp|gif|avif|bmp|x-ms-bmp)$/.test(file.type))throw new Error('Вибери JPG, PNG, WebP, GIF, AVIF або BMP.');
+ if(file.size>20*1024*1024)throw new Error('Файл завеликий: максимум 20 МБ.');
+ const url=URL.createObjectURL(file);
+ try{
+  const img=new Image();img.src=url;await img.decode();
+  if(!img.naturalWidth||!img.naturalHeight)throw new Error('Не вдалося прочитати зображення.');
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+  let max=1000, result='';
+  for(let i=0;i<5;i++){
+   const scale=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));
+   canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+   ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+   for(const quality of [.84,.72,.60]){result=canvas.toDataURL('image/jpeg',quality);if(validPhoto(result)&&result.length<=160000)return result;}
+   max=Math.round(max*.75);
+  }
+  if(validPhoto(result)&&result.length<=160000)return result;
+  throw new Error('Не вдалося стиснути зображення. Спробуй менший файл.');
+ }finally{URL.revokeObjectURL(url);}
+}
+function starterQuestions(i) {
+ const [en,uk,gap,answer,example,grammar]=examples[i], w=starterWords[i], note=example+'\n'+grammar;
+ return [question('definition',w.meaning,[],note),question('en',en,[],note),question('uk',uk,[],note),question('gap',gap,[answer],note),question('to_en',w.term,en.split(' / '),note),question('to_uk',w.term,uk.split(' / '),note)];
+}
+// Extra valid translations without glosses in parentheses.
+const translationExtras = {3:{to_en:['to occur','to arise','occur','arise'],to_uk:['виникати']},4:{to_en:['to send','send','send off','dispatch'],to_uk:['відправляти','надсилати']},5:{to_en:['transfer money','to transfer'],to_uk:['переказувати']},2:{to_en:['postpone','to reschedule','reschedule'],to_uk:['переносити','відкладати']},0:{to_en:['to remedy','fix','remedy','to resolve','resolve']},1:{to_en:['carefully','meticulously'],to_uk:['ретельно','уважно']},8:{to_en:['approval','permission','the permission','authorization','authorisation']},9:{to_en:['errands']}};
+function seeded(i) { const qs=starterQuestions(i); for(const q of qs) if(translationExtras[i]?.[q.type]) q.answers.push(...translationExtras[i][q.type]); return qs; }
+let words=[], editing=null, queue=[], index=0, correct=0, errors=[], checked=false;
+const ENRICH_KEY=KEY+'-questions-v2';
+function migrateRemovedQuestion(q,term){
+ if(!RETIRED_TYPES.has(q?.type))return q;
+ const isGap=['grammar','multi_context'].includes(q.type)||q.prompt?.includes('___');
+ const active=id=>TYPES[id]&&!TYPES[id].deleted&&!TYPES[id].archived;
+ let type=(isGap&&q.prompt?.includes('___')&&active('gap'))?'gap':(!isGap&&active('definition')?'definition':active('custom')?'custom':null);
+ if(!type){
+  type='user-legacy-questions';
+  if(!active(type)){
+   let i=1;while(TYPES[type])type='user-legacy-questions-'+i++;
+   TYPES[type]={label:'Перенесені запитання',instruction:'Обери правильну відповідь.',placeholder:'Введи запитання…',user:true,difficulty:'hard'};
+  }
+ }
+ return {...q,type,answers:Array.isArray(q.answers)&&q.answers.length?q.answers:['definition','gap'].includes(type)?[]:[term]};
+}
+function cleanQuestion(q) { return q && Object.hasOwn(TYPES,q.type) && typeof q.prompt==='string' && (q.type==='photo'?validPhoto(q.photo):q.prompt.trim()) ? question(q.type,q.prompt,Array.isArray(q.answers)?q.answers.filter(a=>typeof a==='string'&&a.trim()):[],typeof q.note==='string'?q.note:'',q.photo,q.enabled,q.distractors) : null; }
+function upgrade(w, enrich) {
+ const i=starterWords.findIndex(s=>s.id===w.id && s.term===w.term);
+ const legacy=typeof w.meaning==='string'&&w.meaning.trim()? [question('definition',w.meaning)]:[];
+ let qs=Array.isArray(w.questions)?w.questions.map(q=>cleanQuestion(migrateRemovedQuestion(q,w.term))).filter(Boolean):legacy;
+ if(enrich && i>=0 && !Array.isArray(w.questions)) { const extra=seeded(i); qs=legacy.length ? [ {...extra[0],prompt:legacy[0].prompt}, ...extra.slice(1)] : extra; }
+ return {id:w.id,term:w.term,questions:qs,tags:Array.isArray(w.tags)?[...new Set(w.tags.filter(t=>typeof t==='string'&&t.trim()).map(t=>t.trim()))]:[]};
+}
+function addStarterWords() { const existing=new Set(words.map(w=>w.term.normalize('NFC').trim().toLowerCase())); starterWords.forEach((w,i)=>{if(!existing.has(w.term.toLowerCase())) words.push({id:w.id,term:w.term,questions:seeded(i),tags:[]});}); }
+// IndexedDB is the source of truth. The legacy localStorage copy is left intact.
+const DB_NAME=IS_EN?'LanguageTrainerDB-EN':'LanguageTrainerDB', DB_VERSION=1;
+let db=null, testHistory=[], writeBusy=false, startedAt=null, startedTick=0, roundAnswers=[], pendingResult=null;
+function openDatabase(){return new Promise((resolve,reject)=>{
+ const req=indexedDB.open(DB_NAME,DB_VERSION);
+ req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains('dictionary'))d.createObjectStore('dictionary');if(!d.objectStoreNames.contains('testHistory')){const store=d.createObjectStore('testHistory',{keyPath:'id'});store.createIndex('finishedAt','finishedAt');}};
+ req.onsuccess=()=>{const d=req.result;d.onversionchange=()=>{d.close();$('storageWarning').textContent='Базу даних оновлено в іншій вкладці. Перезавантаж сторінку.';$('storageWarning').hidden=false;document.querySelector('main').inert=true;};resolve(d);};
+ req.onerror=()=>reject(req.error);req.onblocked=()=>reject(new Error('Закрий інші вкладки цього сайту та онови сторінку.'));
+});}
+function dbOperation(store,mode,operation){return new Promise((resolve,reject)=>{
+ try{const tx=db.transaction(store,mode);const req=operation(tx.objectStore(store));tx.oncomplete=()=>resolve(req.result);tx.onabort=()=>reject(tx.error||req.error||new Error('Транзакцію скасовано.'));tx.onerror=()=>reject(tx.error||req.error);}catch(err){reject(err);}
+});}
+function writeDictionary(next=words){return dbOperation('dictionary','readwrite',store=>store.put({words:next,types:serializeTypes()},'current'));}
+async function initializeStorage(){
+ db=await openDatabase();const state=await dbOperation('dictionary','readonly',store=>store.get('current'));
+ if(state!==undefined){if(!Array.isArray(state.words)||!Array.isArray(state.types))throw new Error('Не вдалося прочитати словник.');loadTypes(state.types);words=state.words;
+  const needsMigration=state.types.some(t=>RETIRED_TYPES.has(t?.id))||words.some(w=>w.questions?.some(q=>RETIRED_TYPES.has(q.type)));
+  if(needsMigration){words=words.map(w=>({...w,questions:w.questions.map(q=>migrateRemovedQuestion(q,w.term))}));await writeDictionary();}
+ }
+ else if(IS_EN){
+  // A new English workspace starts empty. Never import or seed German data here.
+  await writeDictionary();
+ }
+ else {
+  // Migrate only once, including a deliberately empty dictionary and custom types.
+  let raw=null, savedTypes=null, starterAdded=false, enrich=true;
+  try{raw=localStorage.getItem(KEY);savedTypes=localStorage.getItem(TYPE_KEY);starterAdded=localStorage.getItem(STARTER_KEY)==='1';enrich=localStorage.getItem(ENRICH_KEY)!=='1';}catch(err){throw new Error('Немає доступу до попереднього сховища. '+err.message);}
+  if(savedTypes!==null){const parsed=JSON.parse(savedTypes);if(!Array.isArray(parsed))throw new Error('Некоректні попередні типи запитань.');loadTypes(parsed);}
+  if(raw!==null){const parsed=JSON.parse(raw);if(!Array.isArray(parsed))throw new Error('Некоректний попередній словник.');words=parsed.filter(w=>w&&typeof w.id==='string'&&typeof w.term==='string').map(w=>upgrade(w,enrich));}
+  if(!starterAdded&&raw===null)addStarterWords();
+  await writeDictionary();
+ }
+ testHistory=await dbOperation('testHistory','readonly',store=>store.getAll());
+ $('storageStatus').hidden=true;
+}
+function storageFailure(err){$('storageWarning').textContent=err?.name==='QuotaExceededError'?'Сховище заповнене. Зміни не збережено.':'Не вдалося зберегти дані в IndexedDB. Зміни не збережено. '+(err?.message||'');$('storageWarning').hidden=false;}
+function setWriteBusy(value){writeBusy=value;for(const node of document.querySelectorAll('main,dialog'))node.inert=value;}
+async function save(next=words){if(writeBusy)return false;setWriteBusy(true);try{await writeDictionary(next);$('storageWarning').hidden=true;return true;}catch(err){storageFailure(err);return false;}finally{setWriteBusy(false);}}
+function durationText(ms){const secs=Math.floor(Math.max(0,ms)/1000), h=Math.floor(secs/3600),m=Math.floor(secs/60)%60,s=secs%60;return h?`${h} год ${m} хв ${s} с`:`${m} хв ${String(s).padStart(2,'0')} с`;}
+function dateText(date){return new Date(date).toLocaleString('uk-UA',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});}
+function accuracy(n,total){return total?Math.round(n/total*100)+'%':'—';}
+function localDay(value){const d=new Date(value);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+function dayStats(day){const sessions=testHistory.filter(r=>r.mode!=='ai-c1'&&localDay(r.finishedAt)===day);const unique=new Set();let right=0,total=0;for(const r of sessions){right+=r.correct;total+=r.answered;for(const a of r.answers||[]){if(a.ok&&typeof a.term==='string')unique.add(normalize(a.term));}}return {words:unique.size,tests:sessions.length,right,total};}
+function renderDaily(){const now=new Date(),today=localDay(now),data=dayStats(today),goal=10; $('dailyDate').textContent=now.toLocaleDateString('uk-UA',{day:'numeric',month:'long'});$('dailyWords').textContent=`${data.words}/${goal}`;$('dailyTests').textContent=data.tests;$('dailyAccuracy').textContent=accuracy(data.right,data.total);$('goalRing').style.strokeDashoffset=String(100-Math.min(100,data.words/goal*100));$('dailyMessage').textContent=data.words>=goal?(data.words===goal?'Ціль виконано!':`Ціль перевиконано: +${data.words-goal}`):`Залишилось: ${goal-data.words}`;const days=[];for(let i=6;i>=0;i--){const d=new Date(now);d.setDate(d.getDate()-i);days.push({date:d,words:dayStats(localDay(d)).words});}const max=Math.max(goal,...days.map(d=>d.words));const chart=$('weekChart');chart.replaceChildren();for(const d of days){const node=element('div','','week-day'+(localDay(d.date)===today?' today':''));node.title=d.date.toLocaleDateString('uk-UA')+': '+d.words;const bar=element('div','','week-bar'),fill=element('i');fill.style.height=(d.words/max*100)+'%';bar.append(fill);node.append(element('b',String(d.words)),bar,element('span',d.date.toLocaleDateString('uk-UA',{weekday:'short'})));chart.append(node);}}
+let lastDailyDay='';function refreshDailyDate(){const day=localDay(new Date());if(day!==lastDailyDay&&db){lastDailyDay=day;renderDaily();if(!$('learned').hidden)renderLearned();}}
+function renderHistory(){
+ renderDaily();if(!$('learned').hidden)renderLearned();
+ const list=testHistory.filter(r=>r.mode!=='ai-c1').sort((a,b)=>b.finishedAt.localeCompare(a.finishedAt));const total=list.reduce((n,r)=>n+r.answered,0), right=list.reduce((n,r)=>n+r.correct,0);
+ $('historyCount').textContent=list.length;$('historyWords').textContent=total;$('historyAccuracy').textContent=accuracy(right,total);$('historyEmpty').hidden=!!list.length;$('historyTableWrap').hidden=!list.length;
+ const rows=$('historyRows');rows.replaceChildren();for(const r of list){const tr=element('tr');for(const [text,cls] of [[dateText(r.startedAt),''],[durationText(r.durationMs),''],[`${r.answered} / ${r.total}`,''],[String(r.correct),'good'],[String(r.answered-r.correct),'bad'],[accuracy(r.correct,r.answered),'history-percent']])tr.append(element('td',text,cls));const cell=element('td'), details=element('details');details.append(element('summary',r.answered===r.total?'Переглянути':'Достроково'));details.append(element('p','Завершено: '+dateText(r.finishedAt),'hint'));for(const a of r.answers||[]){const item=element('div','','history-answer');item.append(element('strong',a.term+' · '+a.type),element('p',a.prompt));if(a.photo)item.append(photoPreview({photo:a.photo}));item.append(element('p','Твоя відповідь: '+(a.answer||'—'),a.ok?'good':'bad'),element('p','Допустимі: '+a.accepted.join(' / ')));if(a.note)item.append(element('p',a.note,'muted'));details.append(item);}cell.append(details);tr.append(cell);const actions=element('td','','history-actions');actions.append(iconButton('trash','Видалити тест від '+dateText(r.startedAt),()=>deleteHistoryRecord(r.id),'danger'));tr.append(actions);rows.append(tr);}
+}
+async function deleteHistoryRecord(id){
+ if(writeBusy||!db)return;
+ const record=testHistory.find(r=>r.id===id);if(!record)return;
+ if(!confirm(`Видалити тест від ${dateText(record.startedAt)}? Результат буде видалено з історії та статистики. Словник не зміниться.`))return;
+ setWriteBusy(true);
+ try{
+  await dbOperation('testHistory','readwrite',store=>store.delete(id));
+  testHistory=testHistory.filter(r=>r.id!==id);
+  $('storageWarning').hidden=true;
+  if($('resultSaveStatus').dataset.recordId===id)$('resultSaveStatus').textContent='Результат видалено з історії.';
+  renderHistory();
+ }catch(err){storageFailure(err);}finally{setWriteBusy(false);}
+}
+async function savePendingResult(){if(!pendingResult||writeBusy)return;const record=pendingResult;setWriteBusy(true);$('resultSaveStatus').dataset.recordId=record.id;$('resultSaveStatus').textContent='Зберігаємо результат…';$('retrySaveResult').hidden=true;try{await dbOperation('testHistory','readwrite',store=>store.put(record));if(!testHistory.some(r=>r.id===record.id))testHistory.push(record);pendingResult=null;$('storageWarning').hidden=true;$('resultSaveStatus').textContent='Результат збережено в історії.';renderHistory();}catch(err){storageFailure(err);$('resultSaveStatus').textContent='Результат не збережено. Повтори збереження.';$('retrySaveResult').hidden=false;}finally{setWriteBusy(false);}}
+function makeButton(text,handler,className=''){const b=document.createElement('button');b.type='button';b.textContent=text;b.className=className;b.addEventListener('click',handler);return b;}
+function element(tag,text='',className=''){const el=document.createElement(tag);el.textContent=text;if(className)el.className=className;return el;}
+function answersFor(w,q){return q.answers.length?q.answers:[w.term];}
+function optionKey(s){return normalize(s).toLowerCase();}
+function uniqueOptions(values){const seen=new Set(),out=[];for(const value of Array.isArray(values)?values:[]){if(typeof value!=='string')continue;const text=normalize(value),key=optionKey(text);if(!key||seen.has(key))continue;seen.add(key);out.push(text);}return out;}
+function answerLines(value){return value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);}
+function duplicateTerm(term,exceptId=editing){const key=optionKey(term);return !!key&&words.some(w=>w.id!==exceptId&&optionKey(w.term)===key);}
+function updateDuplicate(){const term=$('term'),duplicate=duplicateTerm(term.value);$('saveButton').disabled=duplicate;term.setAttribute('aria-invalid',String(duplicate));$('termDuplicate').hidden=!duplicate;$('termDuplicate').textContent=duplicate?'Це слово або вираз уже існує у твоєму словнику.':'';return duplicate;}
+// The answer-choice mechanism is shared by every built-in and user-defined type.
+const reverseTranslations={to_en:'en',to_de:'de',to_uk:'uk'};
+function dictionaryCandidates(word,type){
+  const qs=word.questions||[];
+  if(Object.hasOwn(reverseTranslations,type)){
+    // Do not mix headwords from the learning language into a translation answer list.
+    const translations=uniqueOptions(qs.filter(q=>q.type===type).flatMap(q=>q.answers||[]));
+    if(translations.length)return translations;
+    return uniqueOptions(qs.filter(q=>q.type===reverseTranslations[type]).map(q=>q.prompt));
+  }
+  if(explicitType(type)){
+    const same=uniqueOptions(qs.filter(q=>q.type===type).flatMap(q=>q.answers||[]));
+    if(same.length)return same;
+  }
+  return uniqueOptions([word.term]);
+}
+// Offline ranking: same tags first, then spelling proximity when requested.
+function spellingScore(a,b){a=Array.from(optionKey(a).slice(0,100));b=Array.from(optionKey(b).slice(0,100));let prev=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const row=[i];for(let j=1;j<=b.length;j++)row[j]=Math.min(row[j-1]+1,prev[j]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));prev=row;}return 1-prev[b.length]/Math.max(1,a.length,b.length);}
+function choiceOptions(w,source=words){
+  const accepted=answersFor(w,w.q),main=normalize(accepted[0]),mode=questionMechanic(w.q),baseType=w.q.baseType||w.q.type;
+  const excluded=new Set([w.term,...accepted].map(optionKey)),seen=new Set(excluded),options=[main];
+  const add=value=>{const key=optionKey(value);if(!key||seen.has(key))return false;seen.add(key);options.push(normalize(value));return true;};
+  for(const value of uniqueOptions(w.q.distractors).filter(v=>!excluded.has(optionKey(v))).slice(0,7))add(value);
+  const target=Math.max(options.length,5+Math.floor(Math.random()*4));
+  const tags=new Set((w.tags||[]).map(optionKey));
+  const ranked=shuffled(source.filter(x=>x.id!==w.id)).map(word=>{
+    const candidates=dictionaryCandidates(word,baseType).filter(v=>!excluded.has(optionKey(v)));
+    if(mode==='spelling')candidates.sort((a,b)=>spellingScore(main,b)-spellingScore(main,a));
+    const score=new Set((word.tags||[]).map(optionKey).filter(t=>tags.has(t))).size;
+    const similarity=mode==='spelling'?Math.max(0,...candidates.map(v=>spellingScore(main,v))):0;
+    return {word,score,similarity,candidates};
+  }).sort((a,b)=>b.score-a.score||b.similarity-a.similarity);
+  const addWord=entry=>{for(const value of entry.candidates)if(add(value))break;};
+  for(const entry of ranked){if(options.length>=target)break;if(!tags.size||entry.score>0)addWord(entry);}
+  if(options.length<5&&tags.size)for(const entry of ranked){if(options.length>=target)break;if(!entry.score)addWord(entry);}
+  return shuffled(options);
+}
+function choiceInstruction(type){
+  const current=TYPES[type].instruction;
+  const defaults={
+    definition:['Відгадай слово за його поясненням.','Обери слово за його поясненням.'],
+    en:['Переклади з англійської мовою навчання.','Обери правильний переклад з англійської мовою навчання.'],
+    de:['Переклади з німецької англійською.','Обери правильний переклад з німецької англійською.'],
+    uk:['Переклади з української мовою навчання.','Обери правильний переклад з української мовою навчання.'],
+    photo:['Напиши слово або вираз, який відповідає зображенню.','Обери слово або вираз, який відповідає зображенню.'],
+    gap:['Встав слово в потрібній граматичній формі.','Обери слово або вираз, який підходить до пропуску.'],
+    to_en:['Переклади англійською.','Обери правильний переклад англійською.'],
+    to_de:['Переклади німецькою.','Обери правильний переклад німецькою.'],
+    to_uk:['Переклади українською.','Обери правильний переклад українською.']
+  };
+  const pair=defaults[type];if(pair&&(current===pair[0]||current===pair[1]))return pair[1];
+  if(!current||current==='Дай відповідь на запитання.'||current==='Обери правильну відповідь.')return 'Обери правильну відповідь.';
+  return current+' · Обери правильний варіант.';
+}
+const iconPaths={flag:'<path d="M5 21V4"/><path class="flag-fill" d="M5 4c5-4 10 4 15 0v10c-5 4-10-4-15 0z"/>',photo:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 6"/>',plus:'<path d="M12 5v14M5 12h14"/>',trash:'<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',edit:'<path d="m14 5 5 5M4 20l5-1L20 8l-5-5L4 14z"/>',definition:'<path d="M4 5h16M4 10h16M4 15h11M4 20h8"/>',gap:'<path d="M3 7h6m6 0h6M3 13h18M3 19h12"/>',custom:'<path d="M12 18v.1M9 8a3 3 0 1 1 4 3c-1 .6-1 1-1 3"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',chevron:'<path d="m6 9 6 6 6-6"/>',settings:'<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="white"/><circle cx="15" cy="12" r="2" fill="white"/><circle cx="9" cy="18" r="2" fill="white"/>',archive:'<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 13h4"/>',restore:'<path d="M4 11a8 8 0 1 1 2 6M4 5v6h6"/>'};
+function icon(name){const el=element('span','','icon');el.setAttribute('aria-hidden','true');el.innerHTML='<svg viewBox="0 0 24 24">'+iconPaths[name]+'</svg>';return el;}
+function iconButton(name,label,handler,cls=''){const b=makeButton('',handler,'icon-btn '+cls);b.title=label;b.setAttribute('aria-label',label);b.append(icon(name));return b;}
+function setFlagButton(button,enabled){button.setAttribute('aria-pressed',String(enabled));button.title=enabled?'У тесті · натисни, щоб вимкнути':'Поза тестом · натисни, щоб увімкнути';button.setAttribute('aria-label',button.title);}
+function flagButton(enabled,handler){const b=iconButton('flag','',handler,'flag-btn');setFlagButton(b,enabled);return b;}
+function typeIcon(type){const el=element('span','','type-icon icon');el.setAttribute('aria-hidden','true');const text={en:'EN→',de:'DE→',uk:'UA→',to_en:'→EN',to_de:'→DE',to_uk:'→UA'}[type];if(text)el.textContent=text;else el.append(icon(['definition','gap','photo'].includes(type)?type:'custom'));return el;}
+function explicitType(type){return ['to_en','to_de','to_uk','custom'].includes(type)||!!TYPES[type]?.user;}
+function fillTypes(select,selected){select.replaceChildren();for(const [key,t] of availableTypes(selected)){const o=element('option',t.label);o.value=key;select.append(o);}select.value=Object.hasOwn(TYPES,selected)?selected:defaultType();}
+let typePickerCounter=0;
+function makeTypePicker(select){
+ const wrap=element('div','','type-picker');select.hidden=true;select.tabIndex=-1;select.setAttribute('aria-hidden','true');
+ const input=document.createElement('input');input.type='text';input.className='q-type-search';input.autocomplete='off';input.spellcheck=false;input.placeholder='Пошук типу запитання…';input.setAttribute('role','combobox');input.setAttribute('aria-label','Тип запитання — пошук');input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-expanded','false');
+ const menu=element('div','','type-picker-menu');menu.id='type-picker-menu-'+(++typePickerCounter);menu.setAttribute('role','listbox');menu.hidden=true;input.setAttribute('aria-controls',menu.id);
+ const toggle=makeButton('',()=>{if(menu.hidden){input.focus();if(menu.hidden)open();}else close();},'type-picker-toggle');toggle.append(icon('chevron'));toggle.setAttribute('aria-label','Відкрити список типів запитань');toggle.setAttribute('aria-controls',menu.id);toggle.setAttribute('aria-expanded','false');
+ let matches=[],active=-1;
+ const normalize=t=>t.toLocaleLowerCase().trim().normalize('NFC');
+ function highlight(i){active=i;[...menu.querySelectorAll('[role=option]')].forEach((el,j)=>el.setAttribute('aria-selected',String(j===active)));if(active>=0){const el=menu.children[active];input.setAttribute('aria-activedescendant',el.id);el.scrollIntoView({block:'nearest'});}else input.removeAttribute('aria-activedescendant');}
+ function render(query=''){
+  const terms=normalize(query).split(/\s+/).filter(Boolean);matches=availableTypes(select.value).filter(([key,t])=>terms.every(part=>normalize(t.label+' '+key).includes(part)));menu.replaceChildren();active=-1;input.removeAttribute('aria-activedescendant');
+  matches.forEach(([key,t],i)=>{const row=element('div','','type-picker-option');row.id=menu.id+'-'+i;row.setAttribute('role','option');row.setAttribute('aria-selected','false');row.append(typeIcon(key),element('span',t.label));row.addEventListener('pointerdown',e=>e.preventDefault());row.addEventListener('click',()=>choose(key));menu.append(row);});
+  if(!matches.length)menu.append(element('div','Нічого не знайдено. Створити новий тип можна кнопкою +.','type-picker-empty'));
+  if(terms.length&&matches.length)highlight(0);else if(!terms.length){const i=matches.findIndex(([key])=>key===select.value);if(i>=0)highlight(i);}
+ }
+ function open(){menu.hidden=false;input.setAttribute('aria-expanded','true');toggle.setAttribute('aria-expanded','true');render();input.select();}
+ function close(){menu.hidden=true;input.setAttribute('aria-expanded','false');toggle.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');input.value=TYPES[select.value]?.label||'';active=-1;}
+ function choose(key){select.value=key;select.dispatchEvent(new Event('change'));close();}
+ input.addEventListener('focus',open);
+ input.addEventListener('click',()=>{if(menu.hidden)open();else if(input.value===TYPES[select.value]?.label)input.select();});
+ input.addEventListener('input',()=>{menu.hidden=false;input.setAttribute('aria-expanded','true');toggle.setAttribute('aria-expanded','true');render(input.value);});
+ input.addEventListener('blur',e=>{if(e.relatedTarget!==toggle)close();});toggle.addEventListener('blur',e=>{if(e.relatedTarget!==input)close();});
+ input.addEventListener('keydown',e=>{
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(menu.hidden){open();return;}if(matches.length)highlight(active<0?(e.key==='ArrowDown'?0:matches.length-1):(active+(e.key==='ArrowDown'?1:-1)+matches.length)%matches.length);}
+  else if(e.key==='Enter'){e.preventDefault();if(menu.hidden)open();else if(active>=0)choose(matches[active][0]);}
+  else if(e.key==='Escape'&&!menu.hidden){e.preventDefault();e.stopPropagation();close();}
+ });
+ toggle.addEventListener('pointerdown',e=>e.preventDefault());
+ select.addEventListener('change',close);wrap.append(select,input,toggle,menu);close();return wrap;
+}
+let activeEditor=null, draftTags=[], typeTarget=null, typeEditing=null;
+function editors(){return [...$('questionEditors').children];}
+function selectEditor(box){activeEditor=box;for(const e of editors())e.hidden=e!==box;renumber();}
+function addEditor(q=question(defaultType(),''),activate=true){
+ const box=element('div','','question-editor'); box.sourceQuestion=q;box.questionEnabled=q.enabled!==false;const head=element('div','','question-head');box.flagControl=flagButton(box.questionEnabled,()=>{box.questionEnabled=!box.questionEnabled;setFlagButton(box.flagControl,box.questionEnabled);renumber();});head.append(element('strong','Запитання'),box.flagControl);box.append(head);
+ const select=document.createElement('select');select.className='q-type';select.setAttribute('aria-label','Тип запитання');fillTypes(select,q.type);
+ const typeLine=element('div','','q-type-line');const typeBadge=makeButton('',()=>openTypeForm(select.value,null),'type-manage-trigger');typeLine.append(typeBadge,makeTypePicker(select),iconButton('plus','Створити власний тип запитання',()=>openTypeForm(null,select)));box.append(typeLine);
+ const prompt=document.createElement('textarea');prompt.className='q-prompt';prompt.value=q.prompt;prompt.required=true;
+ const answer=document.createElement('textarea');answer.className='q-answers';answer.value=q.answers.join('\n');
+  const distractors=document.createElement('textarea');distractors.className='q-distractors';distractors.value=(q.distractors||[]).join('\n');distractors.placeholder=IS_EN?'Наприклад, achieve\navoid':'Наприклад, Interesse\nEntspannung';
+  let autoAnswer=!explicitType(q.type)&&(!q.answers.length||normalize(q.answers[0])===normalize($('term').value)),lastAutoTerm=$('term').value.trim();
+  const autoStatus=element('p','','q-auto-answer');
+  box.syncAnswer=()=>{if(!explicitType(select.value)&&autoAnswer){const lines=answerLines(answer.value);if(lastAutoTerm&&lines.length&&normalize(lines[0])===normalize(lastAutoTerm))lines.shift();lastAutoTerm=$('term').value.trim();answer.value=[lastAutoTerm,...lines].filter(Boolean).join('\n');}autoStatus.textContent=explicitType(select.value)?'':autoAnswer?'Основна відповідь автоматично береться зі слова.':'Власна форма відповіді. Очисти поле, щоб повернути автоматичну.';};
+  answer.addEventListener('input',()=>{if(explicitType(select.value))return;const lines=answerLines(answer.value);autoAnswer=!lines.length||normalize(lines[0])===normalize($('term').value);if(!lines.length)autoStatus.textContent='Основна відповідь зі слова відновиться автоматично.';else autoStatus.textContent=autoAnswer?'Основна відповідь автоматично береться зі слова.':'Власна форма відповіді. Очисти поле, щоб повернути автоматичну.';});
+  answer.addEventListener('blur',()=>{if(!explicitType(select.value)&&autoAnswer&&!answerLines(answer.value).length)box.syncAnswer();});
+  box.readAnswers=()=>{const lines=answerLines(answer.value);return !explicitType(select.value)&&autoAnswer&&lines.length<=1?[]:lines;};
+ const note=document.createElement('textarea');note.className='q-note';note.value=q.note;note.placeholder='Приклад, граматика, нюанс…';
+ const fields=element('div','','q-fields');
+ function field(label,control,full=false){const l=element('label',label,full?'full':'');l.append(control);fields.append(l);return l;}
+ const questionField=field('',prompt,true);const promptLabel=document.createTextNode('Текст запитання');questionField.prepend(promptLabel);
+ const photoField=element('div','','photo-field');photoField.append(element('label','Фото для запитання'));
+ const upload=element('div','','photo-upload'),thumb=document.createElement('img');thumb.className='photo-thumb';thumb.alt='Попередній перегляд';
+ const meta=element('div','','photo-meta'),photoActions=element('div','','photo-actions'),file=document.createElement('input');file.type='file';file.accept='image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp';file.hidden=true;file.className='q-photo-file';
+ const photoStatus=element('p','','hint');box.photoData=validPhoto(q.photo)?q.photo:'';box.photoBusy=false;
+ const pickPhoto=makeButton('',()=>file.click());pickPhoto.append(icon('photo'),document.createTextNode(''));const removePhoto=iconButton('trash','Видалити фото',()=>{box.photoData='';file.value='';showPhoto();renumber();},'danger');
+ photoActions.append(pickPhoto,removePhoto);meta.append(photoActions,photoStatus);upload.append(thumb,meta,file);photoField.append(upload);fields.prepend(photoField);
+ function showPhoto(message=''){const has=!!box.photoData;thumb.hidden=!has;if(has)thumb.src=box.photoData;else thumb.removeAttribute('src');pickPhoto.lastChild.textContent=has?'Замінити фото':'Завантажити фото';removePhoto.hidden=!has;pickPhoto.disabled=removePhoto.disabled=box.photoBusy;photoStatus.textContent=message||(has?'Фото готове · збережеться разом зі словом.':'JPG, PNG, WebP та інші · до 20 МБ.');}
+ file.addEventListener('change',async()=>{const selected=file.files[0];if(!selected)return;box.photoBusy=true;showPhoto('Обробка фото…');try{box.photoData=await compressPhoto(selected);box.photoBusy=false;showPhoto();renumber();}catch(err){box.photoBusy=false;showPhoto(err.message||'Не вдалося завантажити фото.');}finally{file.value='';}});showPhoto();const hint=element('p','','hint');questionField.append(hint);const answerField=field('Правильні відповіді',answer);answerField.append(element('p','Перша — основна, інші — допустимі форми. Кожна з нового рядка.','hint'),autoStatus);field('Пояснення після відповіді',note).append(element('p','Необов’язково.','hint'));const distractorField=field('Неправильні варіанти для тесту',distractors,true);const distractorHint=element('p','','hint');distractorField.append(distractorHint);box.append(fields);
+  let previousType=q.type;
+ function update(){const type=select.value;if(explicitType(type)&&!explicitType(previousType)&&autoAnswer){const lines=answerLines(answer.value);if(lines.length&&normalize(lines[0])===normalize(lastAutoTerm))lines.shift();answer.value=lines.join('\n');autoAnswer=false;}else if(!explicitType(type)&&explicitType(previousType)){autoAnswer=!answerLines(answer.value).length||normalize(answerLines(answer.value)[0])===normalize($('term').value);lastAutoTerm=$('term').value.trim();}previousType=type;distractorField.hidden=false;distractorHint.textContent='Необов’язково · до 7 унікальних варіантів, кожен з нового рядка. '+(Object.hasOwn(reverseTranslations,type)?'Решту добере зі збережених перекладів відповідною мовою.':'Решту добере словник, спочатку за спільними тегами.');box.syncAnswer();photoField.hidden=type!=='photo';promptLabel.textContent=type==='photo'?'Підказка до фото (необов’язково)':'Текст запитання';prompt.required=type!=='photo';prompt.placeholder=TYPES[type].placeholder;const explicit=explicitType(type);answer.required=explicit;answer.placeholder=explicit?'Одна або кілька відповідей':'Порожньо = слово зі словника';hint.textContent=type==='gap'?'Познач пропуск як ___. За потреби заміни основну відповідь на потрібну граматичну форму.':explicit?'Вкажи всі допустимі варіанти.':'За замовчуванням відповідь — слово зі словника.';typeBadge.replaceChildren(typeIcon(type));typeBadge.title='Редагувати тип: '+TYPES[type].label;typeBadge.setAttribute('aria-label',typeBadge.title);renumber();}
+ select.addEventListener('change',update);prompt.addEventListener('input',renumber);$('questionEditors').append(box);update();if(activate)selectEditor(box);else box.hidden=true;return box;
+}
+function renumber(){const all=editors();$('editorCount').textContent=`(${all.length})`;$('noQuestion').hidden=!!all.length;$('questionList').replaceChildren();all.forEach((box,i)=>{box.querySelector('strong').textContent=`Запитання ${i+1} / ${all.length}`;const type=box.querySelector('.q-type').value;const row=element('div','','question-row'+(box===activeEditor?' active':''));const pick=makeButton('',()=>selectEditor(box),'question-pick');pick.setAttribute('aria-pressed',String(box===activeEditor));const labels=element('span','','q-labels');labels.append(element('span',TYPES[type].label+(box.questionEnabled?'':' · вимкнено'),'q-short'),element('span',box.querySelector('.q-prompt').value||(type==='photo'&&box.photoData?'Фото додано':'Нове запитання'),'q-snippet'));pick.append(typeIcon(type),labels);const del=iconButton('trash',`Видалити запитання ${i+1}`,()=>{if((box.querySelector('.q-prompt').value.trim()||box.photoData)&&!confirm('Видалити це запитання?'))return;box.remove();const remaining=editors();selectEditor(activeEditor===box?remaining[Math.min(i,remaining.length-1)]||null:activeEditor);});row.append(pick,del);$('questionList').append(row);});}
+function allTags(){return [...new Set(words.flatMap(w=>w.tags||[]))].sort((a,b)=>a.localeCompare(b,'uk'));}
+function drawDraftTags(){$('wordTags').replaceChildren();for(const tag of draftTags){const el=element('span',tag,'tag');const b=makeButton('×',()=>{draftTags=draftTags.filter(t=>t!==tag);drawDraftTags();});b.title='Видалити тег '+tag;b.setAttribute('aria-label',b.title);el.append(b);$('wordTags').append(el);}if(!$('tagSuggestions').hidden)renderTagPicker();}
+function addDraftTag(value=$('tagInput').value){for(const tag of value.split(',').map(t=>t.trim()).filter(Boolean)){if(!draftTags.some(t=>searchText(t)===searchText(tag)))draftTags.push(allTags().find(t=>searchText(t)===searchText(tag))||tag);}$('tagInput').value='';drawDraftTags();}
+let tagOptions=[],tagActive=-1;
+function highlightTag(i){tagActive=i;const input=$('tagInput'),menu=$('tagSuggestions');[...menu.querySelectorAll('[role=option]')].forEach((el,j)=>el.setAttribute('aria-selected',String(j===i)));if(i>=0&&menu.children[i]){input.setAttribute('aria-activedescendant',menu.children[i].id);menu.children[i].scrollIntoView({block:'nearest'});}else input.removeAttribute('aria-activedescendant');}
+function renderTagPicker(){const menu=$('tagSuggestions'),raw=$('tagInput').value.trim(),query=searchText(raw);const tags=allTags(),selected=new Set(draftTags.map(searchText)),seen=new Set();tagOptions=[];for(const tag of tags){const key=searchText(tag);if(!selected.has(key)&&!seen.has(key)&&key.includes(query)){tagOptions.push({tag,create:false});seen.add(key);}}if(raw&&!raw.includes(',')&&!selected.has(query)&&!tags.some(t=>searchText(t)===query))tagOptions.push({tag:raw,create:true});menu.replaceChildren();highlightTag(-1);tagOptions.forEach(({tag,create},i)=>{const row=element('div','','type-picker-option'+(create?' tag-option-create':''));row.id='tag-option-'+i;row.setAttribute('role','option');row.setAttribute('aria-selected','false');if(create)row.append(icon('plus'));row.append(element('span',create?'Створити тег «'+tag+'»':tag,'tag-option-name'));if(!create)row.append(element('span',String(words.filter(w=>(w.tags||[]).includes(tag)).length),'tag-option-count'));row.addEventListener('pointerdown',e=>e.preventDefault());row.addEventListener('click',()=>chooseTag(i));menu.append(row);});if(!tagOptions.length)menu.append(element('div',raw?'Немає доступних збігів.':'Введи назву нового тегу або обери наявний після його створення.','type-picker-empty'));}
+function openTagPicker(){ $('tagSuggestions').hidden=false;$('tagInput').setAttribute('aria-expanded','true');$('tagPickerToggle').setAttribute('aria-expanded','true');renderTagPicker();}
+function closeTagPicker(){ $('tagSuggestions').hidden=true;$('tagInput').setAttribute('aria-expanded','false');$('tagPickerToggle').setAttribute('aria-expanded','false');highlightTag(-1);}
+function chooseTag(i){const option=tagOptions[i];if(!option)return;addDraftTag(option.tag);$('tagInput').focus();openTagPicker();}
+$('tagPickerToggle').addEventListener('pointerdown',e=>e.preventDefault());
+$('tagPickerToggle').addEventListener('click',()=>{if(!$('tagSuggestions').hidden){closeTagPicker();return;}$('tagInput').focus();openTagPicker();});
+$('tagInput').addEventListener('focus',openTagPicker);
+$('tagInput').addEventListener('click',()=>{if($('tagSuggestions').hidden)openTagPicker();});
+$('tagInput').addEventListener('input',openTagPicker);
+$('tagPicker').addEventListener('focusout',e=>{if(!$('tagPicker').contains(e.relatedTarget))closeTagPicker();});
+document.addEventListener('pointerdown',e=>{if(!$('tagPicker').contains(e.target)&&!$('addTag').contains(e.target))closeTagPicker();});
+$('addTag').addEventListener('click',()=>{addDraftTag();$('tagInput').focus();openTagPicker();});
+$('tagInput').addEventListener('keydown',e=>{if(e.isComposing)return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if($('tagSuggestions').hidden)openTagPicker();if(tagOptions.length)highlightTag(tagActive<0?(e.key==='ArrowDown'?0:tagOptions.length-1):(tagActive+(e.key==='ArrowDown'?1:-1)+tagOptions.length)%tagOptions.length);}else if(e.key==='Enter'||e.key===','){e.preventDefault();if(e.key==='Enter'&&!$('tagSuggestions').hidden&&tagActive>=0)chooseTag(tagActive);else if(e.key==='Enter'&&$('tagInput').value.trim()&&!$('tagSuggestions').hidden&&tagOptions.filter(o=>!o.create).length===1){chooseTag(tagOptions.findIndex(o=>!o.create));}else{addDraftTag();openTagPicker();}}else if(e.key==='Escape'&&!$('tagSuggestions').hidden){e.preventDefault();e.stopPropagation();closeTagPicker();}});
+function renderTagFilters(){const tags=allTags(), old=$('dictionaryTag').value, checked=new Set([...$('tagFilters').querySelectorAll('input:checked')].map(x=>x.value));$('dictionaryTag').replaceChildren();for(const [value,label] of [['','Усі теги'],...tags.map(t=>[t,t])]){const o=element('option',label);o.value=value;$('dictionaryTag').append(o);}$('dictionaryTag').value=tags.includes(old)?old:'';if(!$('tagSuggestions').hidden)renderTagPicker();$('tagFilters').replaceChildren();if(!tags.length)$('tagFilters').append(element('span','Поки немає тегів. Тест охоплює всі слова.','muted'));else for(const t of tags){const l=element('label'),input=document.createElement('input');input.type='checkbox';input.value=t;input.checked=checked.has(t);input.addEventListener('change',updateAvailability);l.append(input,document.createTextNode(t+' ('+words.filter(w=>(w.tags||[]).includes(t)).length+')'));$('tagFilters').append(l);}if(tags.length)$('tagFilters').append(element('span','Без вибору — усі слова. З вибором — слова з будь-яким із позначених тегів.','hint'));}
+function photoPreview(q){const img=document.createElement('img');img.className='photo-small';img.alt='Фото запитання';img.src=q.photo;img.loading='lazy';return img;}
+function updateQuestionSummary(summary,w){const active=w.questions.filter(q=>q.enabled!==false).length;summary.replaceChildren(document.createTextNode(`Запитань: ${w.questions.length}`),element('span',`· у тесті ${active}`,'question-summary'));}
+async function toggleQuestion(w,q,button,preview,summary){
+ if(writeBusy)return;
+ const enabled=q.enabled===false;
+ const next=words.map(word=>word.id===w.id?{...word,questions:word.questions.map(item=>item===q?{...item,enabled}:item)}:word);
+ if(!await save(next))return;
+ q.enabled=enabled;
+ setFlagButton(button,enabled);preview.classList.toggle('is-disabled',!enabled);updateQuestionSummary(summary,w);
+ if(editing===w.id){const draft=editors().find(box=>box.sourceQuestion===q);if(draft){draft.questionEnabled=enabled;setFlagButton(draft.flagControl,enabled);renumber();}}
+ updateAvailability();button.focus({preventScroll:true});
+}
+function render(){
+ const openWords=new Set([...$('wordList').querySelectorAll('details[open]')].map(d=>d.dataset.wordId));
+ renderTagFilters();const filter=$('dictionaryTag').value, query=searchText($('dictionarySearch').value), order=$('dictionarySort').value;
+ const visible=words.filter(w=>(!filter||(w.tags||[]).includes(filter))&&(!query||searchText(w.term).includes(query)));
+ if(order==='az'||order==='za')visible.sort((a,b)=>(order==='az'?1:-1)*wordCollator.compare(a.term,b.term));
+ $('clearDictionarySearch').hidden=!$('dictionarySearch').value;
+ $('count').textContent=(filter||query)?`(${visible.length} / ${words.length})`:`(${words.length})`;
+ $('empty').hidden=visible.length>0;$('empty').textContent=query?'Не знайдено слів за цим запитом.':filter?'Немає слів із цим тегом.':'Словник поки порожній.';$('wordList').replaceChildren();
+ for(const w of visible){const row=element('div','','word'),term=element('div');term.append(element('strong',w.term));if(w.tags?.length){const tags=element('div','','tag-list');for(const t of w.tags)tags.append(element('span',t,'tag'));term.append(tags);}const details=document.createElement('details');details.dataset.wordId=w.id;details.open=openWords.has(w.id);const summary=element('summary');updateQuestionSummary(summary,w);details.append(summary);
+ for(const q of w.questions){const enabled=q.enabled!==false;const preview=element('div','','question-preview'+(enabled?'':' is-disabled'));const content=element('div','','preview-content');content.append(element('span',TYPES[q.type].label,'badge'),element('div',q.prompt),element('div','Відповідь: '+answersFor(w,q).join(' / '),'muted'));if(q.type==='photo'&&q.photo)content.insertBefore(photoPreview(q),content.lastChild);if(q.distractors?.length)content.append(element('div','Власні неправильні варіанти: '+q.distractors.join(' / '),'muted'));const flag=flagButton(enabled,()=>toggleQuestion(w,q,flag,preview,summary));preview.append(content,flag);details.append(preview);}
+ const actions=element('div','','actions');actions.append(iconButton('edit','Редагувати '+w.term,()=>editWord(w)),iconButton('trash','Видалити '+w.term,async()=>{if(!confirm(`Видалити «${w.term}»?`))return;const next=words.filter(x=>x.id!==w.id);if(!await save(next))return;words=next;if(editing===w.id)resetForm();render();},'danger'));row.append(term,details,actions);$('wordList').append(row);
+ }updateAvailability();updateDuplicate();
+}
+const wordCollator=new Intl.Collator(LANGUAGE,{sensitivity:'base',numeric:true});
+function searchText(value){return value.normalize('NFC').trim().toLowerCase();}
+function clearWordSearch(){$('dictionarySearch').value='';render();$('dictionarySearch').focus();}
+$('dictionaryTag').addEventListener('change',render);
+$('dictionarySort').addEventListener('change',render);
+$('dictionarySearch').addEventListener('input',render);
+$('dictionarySearch').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();clearWordSearch();}});
+$('clearDictionarySearch').addEventListener('click',clearWordSearch);
+function resetForm(){closeTagPicker();editing=null;activeEditor=null;draftTags=[];$('wordForm').reset();drawDraftTags();$('questionEditors').replaceChildren();addEditor();$('formTitle').textContent='Додати слово';$('saveButton').textContent='Додати';$('cancelEdit').hidden=true;$('formStatus').textContent='Зміни зберігаються кнопкою праворуч.';updateDuplicate();}
+function editWord(w){closeTagPicker();editing=w.id;activeEditor=null;draftTags=[...(w.tags||[])];$('tagInput').value='';drawDraftTags();$('term').value=w.term;$('questionEditors').replaceChildren();w.questions.forEach(q=>addEditor(q,false));if(!w.questions.length)addEditor();else selectEditor(editors()[0]);$('formTitle').textContent='Редагувати слово';$('saveButton').textContent='Зберегти';$('cancelEdit').hidden=false;$('formStatus').textContent='Зміни зберігаються кнопкою праворуч.';updateDuplicate();$('term').focus();$('formTitle').scrollIntoView({block:'start'});}
+$('addQuestion').addEventListener('click',()=>addEditor().querySelector('.q-type-search').focus());$('cancelEdit').addEventListener('click',resetForm);$('term').addEventListener('input',()=>{for(const box of editors())box.syncAnswer();updateDuplicate();});
+function typeUsage(id){return words.reduce((n,w)=>n+w.questions.filter(q=>q.type===id).length,0);}
+function refreshTypes(target=null,id=null){for(const box of editors()){const select=box.querySelector('.q-type');const selected=select===target?id:select.value;fillTypes(select,TYPES[selected]?.deleted?defaultType():selected);select.dispatchEvent(new Event('change'));}drawTypeFilters();render();if($('typeManager').open)renderManager();}
+function openTypeForm(id=null,target=null){typeEditing=id;typeTarget=target;$('typeForm').reset();$('typeStatus').textContent='';$('typeDialogTitle').textContent=id?'Редагувати тип запитання':'Новий тип запитання';$('typeDialogHelp').textContent=id?'Назва, складність та інструкція застосуються до всіх запитань цього типу.':'Створи власний тег для завдань. Він з’явиться в переліку типів і фільтрах тесту.';$('typeSubmit').textContent=id?'Зберегти':'Створити';$('typeDifficulty').value=id?difficultyOf(id):'hard';if(id){$('typeName').value=TYPES[id].label;$('typeInstruction').value=TYPES[id].instruction;}$('typeDialog').showModal();$('typeName').focus();}
+function openManager(){$('managerSearch').value='';$('managerStatus').textContent='';renderManager();$('typeManager').showModal();$('managerSearch').focus();}
+function renderManager(){const query=$('managerSearch').value.trim().toLocaleLowerCase();const list=$('managerList');list.replaceChildren();const entries=Object.entries(TYPES).filter(([,t])=>!t.deleted&&t.label.toLocaleLowerCase().includes(query));for(const [id,t] of entries){const row=element('div','','manager-row'+(t.archived?' archived':''));const info=element('div','','manager-info');const count=typeUsage(id);info.append(element('strong',t.label),element('small',`${count} збережених · ${difficultyLabel(id)}${t.archived?' · Приховано':''}${t.derived?' · Автозавдання':''}`));const edit=iconButton('edit','Редагувати '+t.label,()=>openTypeForm(id));const archive=iconButton(t.archived?'restore':'archive',(t.archived?'Відновити ':'Приховати ')+t.label,()=>toggleArchive(id));const del=iconButton('trash','Видалити '+t.label,()=>deleteType(id),'danger');row.append(typeIcon(id),info,edit,archive,del);list.append(row);}if(!entries.length)list.append(element('div','Типів не знайдено.','type-picker-empty'));}
+async function toggleArchive(id){const t=TYPES[id];if(!t.archived&&availableTypes().length<=1){$('managerStatus').textContent='Залиш хоча б один активний тип.';return;}const previous=!!t.archived;t.archived=!previous;if(!await persistTypes()){t.archived=previous;$('managerStatus').textContent='Не вдалося зберегти зміни.';return;}refreshTypes();$('managerStatus').textContent=t.archived?'Тип приховано зі списку нових запитань. Наявні завдання збережено.':'Тип відновлено.';}
+async function deleteType(id){const t=TYPES[id];if(!t.archived&&availableTypes().length<=1){$('managerStatus').textContent='Залиш хоча б один активний тип.';return;}const count=typeUsage(id),draft=editors().filter(box=>box.querySelector('.q-type').value===id);if(!confirm(count||draft.length?`Видалити тип «${t.label}»? Буде видалено ${count} збережених та ${draft.length} відкритих у редакторі запитань цього типу. Самі слова залишаться. Щоб зберегти запитання, натисни «Скасувати» та скористайся приховуванням.`:`Видалити тип «${t.label}»?`))return;
+ const oldWords=words;const next=words.map(w=>({...w,questions:w.questions.filter(q=>q.type!==id)}));const prev={...t};t.deleted=true;t.archived=true;if(!await save(next)){Object.assign(t,prev);$('managerStatus').textContent='Не вдалося зберегти словник. Видалення скасовано.';return;}words=count?next:oldWords;for(const box of draft)box.remove();if(!editors().length)addEditor();else if(!editors().includes(activeEditor))selectEditor(editors()[0]);refreshTypes();$('managerStatus').textContent='Тип видалено.';}
+$('manageTypes').replaceChildren(icon('settings'),document.createTextNode('Типи запитань'));$('manageTypes').addEventListener('click',openManager);$('closeManager').addEventListener('click',()=>$('typeManager').close());$('managerSearch').addEventListener('input',renderManager);$('managerAdd').addEventListener('click',()=>openTypeForm());
+$('closeType').addEventListener('click',()=>$('typeDialog').close());
+$('typeForm').addEventListener('submit',async e=>{e.preventDefault();const label=$('typeName').value.trim();if(!label)return;if(Object.entries(TYPES).some(([id,t])=>id!==typeEditing&&!t.deleted&&t.label.toLocaleLowerCase()===label.toLocaleLowerCase())){$('typeStatus').textContent='Такий тип уже існує.';return;}const id=typeEditing||'user-'+(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2));const previous=TYPES[id];TYPES[id]={...(previous||{placeholder:'Введи запитання…',user:true}),label,instruction:$('typeInstruction').value.trim()||'Дай відповідь на запитання.',difficulty:$('typeDifficulty').value};if(!await persistTypes()){if(previous)TYPES[id]=previous;else delete TYPES[id];$('typeStatus').textContent='Не вдалося зберегти тип у браузері.';return;}refreshTypes(typeTarget,id);$('typeDialog').close();if($('typeManager').open){$('managerStatus').textContent=typeEditing?'Тип оновлено.':'Тип створено.';} });
+$('wordForm').addEventListener('submit',async e=>{e.preventDefault();addDraftTag();const term=$('term').value.trim(),all=editors();const qs=all.map(box=>question(box.querySelector('.q-type').value,box.querySelector('.q-prompt').value.trim(),box.readAnswers(),box.querySelector('.q-note').value.trim(),box.photoData,box.questionEnabled,answerLines(box.querySelector('.q-distractors').value)));function fail(msg,box,selector){$('formStatus').textContent=msg;if(box){selectEditor(box);box.querySelector(selector==='.q-type'?'.q-type-search':selector).focus();}else $('term').focus();}if(!term){fail('Вкажи слово.');return;}if(updateDuplicate()){$('term').focus();return;}if(!qs.length){fail('Додай хоча б одне запитання.');$('addQuestion').focus();return;}for(let i=0;i<qs.length;i++){const q=qs[i];if(all[i].photoBusy){fail(`Запитання ${i+1}: фото ще обробляється.`,all[i],'.q-type');return;}if(q.type==='photo'&&!q.photo){fail(`Запитання ${i+1}: завантаж фото.`,all[i],'.q-type');return;}if(q.type!=='photo'&&!q.prompt){fail(`Запитання ${i+1}: введи текст.`,all[i],'.q-prompt');return;}if(explicitType(q.type)&&!q.answers.length){fail(`Запитання ${i+1}: введи правильну відповідь.`,all[i],'.q-answers');return;}if(q.type==='gap'&&!q.prompt.includes('___')){fail(`Запитання ${i+1}: познач пропуск як ___.`,all[i],'.q-prompt');return;}{const excluded=new Set([term,...answersFor({term},q)].map(optionKey));q.distractors=q.distractors.filter(a=>!excluded.has(optionKey(a)));if(q.distractors.length>7){fail(`Запитання ${i+1}: максимум 7 неправильних варіантів.`,all[i],'.q-distractors');return;}}}const data={term,questions:qs,tags:[...draftTags]};const next=editing?words.map(w=>w.id===editing?{id:w.id,...data}:w):[...words,{id:globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2),...data}];if(!await save(next)){$('formStatus').textContent='Зміни не збережено; чернетку залишено.';return;}words=next;resetForm();render();$('formStatus').textContent=$('storageWarning').hidden?'Слово збережено.':'Слово додано лише до поточної сесії.';$('term').focus();});
+function showTab(name){if(name!=='settings')musicPreview=false;for(const n of ['dictionary','test','history','learned','settings']){$(n).hidden=n!==name;$(n+'Tab').setAttribute('aria-selected',String(n===name));}if(name==='history')renderHistory();else if(db){renderDaily();if(name==='learned')renderLearned();}syncMusic();}
+$('dictionaryTab').addEventListener('click',()=>showTab('dictionary'));$('testTab').addEventListener('click',()=>showTab('test'));$('historyTab').addEventListener('click',()=>showTab('history'));$('learnedTab').addEventListener('click',()=>showTab('learned'));$('settingsTab').addEventListener('click',()=>showTab('settings'));$('viewHistory').addEventListener('click',()=>showTab('history'));$('retrySaveResult').addEventListener('click',savePendingResult);
+function drawTypeFilters(){const previous=new Map([...$('typeFilters').querySelectorAll('input')].map(x=>[x.value,x.checked]));const root=$('typeFilters');root.replaceChildren();for(const level of ['easy','hard']){root.append(element('p',level==='easy'?'Легкі типи':'Складні типи','difficulty-group'));for(const [key,t] of Object.entries(TYPES)){if(t.deleted||(t.archived&&!typeUsage(key))||difficultyOf(key)!==level)continue;const l=element('label');const input=document.createElement('input');input.type='checkbox';input.value=key;input.checked=previous.get(key)??savedTypeSelection?.[key]??true;input.addEventListener('change',()=>{saveDifficultySettings();updateAvailability();});l.append(input,document.createTextNode(t.label));root.append(l);}}}
+function activeTypes(){return new Set([...$('typeFilters').querySelectorAll('input:checked')].map(x=>x.value));}
+function difficultyOptionsAvailable(types=activeTypes()){
+ const levels=new Set([...types].map(difficultyOf));
+ return {adaptive:levels.has('easy')&&levels.has('hard'),auto:[...types].some(type=>TYPES[type]&&!TYPES[type].deleted)};
+}
+function syncDifficultyOptions(){
+ const available=difficultyOptionsAvailable();
+ const adaptive=$('adaptiveDifficulty'),auto=$('autoHard');
+ adaptive.disabled=!available.adaptive;adaptive.checked=available.adaptive&&difficultyPreferences.adaptive;
+ auto.disabled=!available.auto;auto.checked=available.auto&&difficultyPreferences.auto;
+ $('adaptiveHint').textContent=available.adaptive?'Після двох останніх правильних відповідей — перевага складним типам; інакше — легким. Лише серед позначених типів.':'Недоступно: для адаптивної складності обери хоча б один легкий і один складний тип. Попередній вибір відновиться автоматично.';
+ $('autoHardHint').textContent=available.auto?'Для будь-якого позначеного типу: 50% звичайний вибір, 25% схожі за написанням слова, 25% складання з частин. Кількість запитань не змінюється. Якщо бракує варіантів для схожих слів, використовується звичайний вибір.':'Недоступно: не обрано жодного типу запитань. Попередній вибір збережено.';
+}
+// Select a response mechanic only after selecting the original question.
+function applyAutoMechanic(w,q){
+ if(!$('autoHard').checked||!difficultyOptionsAvailable().auto)return q;
+ const roll=Math.random();
+ if(roll<0.5)return q;
+ const mode=roll<0.75?'spelling':'tiles';
+ if(mode==='spelling'&&choiceOptions({...w,q:{...q,autoMechanic:'spelling'}}).length<2)return q;
+ return {...q,baseType:q.type,generated:true,autoMechanic:mode};
+}
+function eligibleWords(source=words){const types=activeTypes();const tags=[...$('tagFilters').querySelectorAll('input:checked')].map(x=>x.value);return source.filter(w=>!tags.length||tags.some(t=>(w.tags||[]).includes(t))).map(w=>({...w,questions:w.questions.filter(q=>q.enabled!==false&&types.has(q.type))})).filter(w=>w.questions.length);}
+function requestedCount(){const field=$('testWordCount');if(field.validity.badInput)return 0;if(!field.value)return 100;const n=Number(field.value);return Number.isSafeInteger(n)&&n>=1&&n<=100?n:0;}
+function updateAvailability(){updateDifficultyButtons();syncDifficultyOptions();const eligible=eligibleWords(),requested=requestedCount(),count=Math.min(eligible.length,requested);const total=eligible.reduce((n,w)=>n+w.questions.length,0);$('testAvailability').textContent=!requested?'Введи ціле число від 1 до 100 або залиш поле порожнім (100).':eligible.length?`Доступно слів: ${eligible.length} з ${words.length} · Запитань: ${total} · У тесті: ${count}${requested>eligible.length?' (усі доступні)':''}`:'Немає слів з увімкненими запитаннями за вибраними фільтрами.';$('startTest').disabled=!count;$('restartTest').disabled=!count;for(const b of document.querySelectorAll('[data-count]'))b.setAttribute('aria-pressed',String(requested>0&&Number(b.dataset.count)===requested));}
+$('testWordCount').addEventListener('input',updateAvailability);for(const b of document.querySelectorAll('[data-count]'))b.addEventListener('click',()=>{$('testWordCount').value=b.dataset.count;updateAvailability();});for(const [id,value] of [['clearTestTags',false],['allTestTags',true]])$(id).addEventListener('click',()=>{for(const i of $('tagFilters').querySelectorAll('input[type=checkbox]'))i.checked=value;updateAvailability();});for(const [id,value] of [['allTestTypes',true],['noTestTypes',false]])$(id).addEventListener('click',()=>{for(const i of $('typeFilters').querySelectorAll('input'))i.checked=value;saveDifficultySettings();updateAvailability();});
+function updateDifficultyButtons(){const inputs=[...$('typeFilters').querySelectorAll('input')];for(const [id,level] of [['allTestTypes','all'],['easyTestTypes','easy'],['hardTestTypes','hard'],['noTestTypes','none']])$(id).setAttribute('aria-pressed',String(inputs.length>0&&inputs.every(i=>i.checked===(level==='all'||level===difficultyOf(i.value)))));}
+for(const [id,level] of [['easyTestTypes','easy'],['hardTestTypes','hard']])$(id).addEventListener('click',()=>{for(const i of $('typeFilters').querySelectorAll('input'))i.checked=difficultyOf(i.value)===level;saveDifficultySettings();updateAvailability();});
+const DIFFICULTY_SETTINGS=languageKey('language-trainer-difficulty-settings-v1');
+let savedTypeSelection=null;
+const difficultyPreferences={auto:true,adaptive:false};
+function delayValue(){return Math.max(1,Math.min(30,Math.round(Number($('delaySeconds').value)||5)));}
+function saveDifficultySettings(){savedTypeSelection=Object.fromEntries([...$('typeFilters').querySelectorAll('input')].map(i=>[i.value,i.checked]));try{localStorage.setItem(DIFFICULTY_SETTINGS,JSON.stringify({types:savedTypeSelection,auto:difficultyPreferences.auto,adaptive:difficultyPreferences.adaptive,delay:$('recallDelay').checked,seconds:delayValue()}));}catch{}}
+function restoreDifficultySettings(){try{const settings=JSON.parse(localStorage.getItem(DIFFICULTY_SETTINGS)||'null');if(settings){if(settings.types&&typeof settings.types==='object')savedTypeSelection=settings.types;difficultyPreferences.auto=settings.auto!==false;difficultyPreferences.adaptive=!!settings.adaptive;$('autoHard').checked=difficultyPreferences.auto;$('adaptiveDifficulty').checked=difficultyPreferences.adaptive;$('recallDelay').checked=!!settings.delay;$('delaySeconds').value=Math.max(1,Math.min(30,Math.round(Number(settings.seconds)||5)));}}catch{}$('delaySeconds').disabled=!$('recallDelay').checked;}
+for(const id of ['autoHard','adaptiveDifficulty','recallDelay','delaySeconds'])$(id).addEventListener('change',()=>{if(id==='autoHard'&&!$(id).disabled)difficultyPreferences.auto=$(id).checked;if(id==='adaptiveDifficulty'&&!$(id).disabled)difficultyPreferences.adaptive=$(id).checked;$('delaySeconds').value=delayValue();$('delaySeconds').disabled=!$('recallDelay').checked;saveDifficultySettings();updateAvailability();});
+restoreDifficultySettings();
+function shuffled(arr){const a=[...arr];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+function buildQueue(source=words){const adaptive=$('adaptiveDifficulty').checked&&difficultyOptionsAvailable().adaptive,latest=new Map();if(adaptive){for(const r of [...testHistory].filter(r=>r.mode!=='ai-c1').sort((a,b)=>b.finishedAt.localeCompare(a.finishedAt)))for(const a of [...(r.answers||[])].reverse()){const key=optionKey(a.term),list=latest.get(key)||[];if(list.length<2){list.push(a.ok);latest.set(key,list);}}}return shuffled(eligibleWords(source)).slice(0,requestedCount()).map(w=>{let qs=w.questions;if(adaptive){const hits=latest.get(optionKey(w.term))||[],level=hits.length===2&&hits.every(Boolean)?'hard':'easy',preferred=qs.filter(q=>questionDifficulty(q)===level);if(preferred.length)qs=preferred;}return {id:w.id,term:w.term,tags:[...(w.tags||[])],q:applyAutoMechanic(w,qs[Math.floor(Math.random()*qs.length)])};});}
+let audioContext=null;
+const SOUND_SETTINGS=languageKey('language-trainer-audio-settings-v1');
+let roundAdaptive=false,roundMusicMuted=false,musicPreview=false,musicSource=null,musicGain=null,musicBuffer=null,musicRequest=0;
+function primeCelebrationAudio(force=false){if(!force&&!$('celebrationSound').checked&&!$('answerSound').checked&&!$('adaptiveMusic').checked)return;try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;if(!audioContext||audioContext.state==='closed'){audioContext=new Audio();musicBuffer=null;}if(audioContext.state==='suspended')audioContext.resume().catch(()=>{});}catch{}}
+function effectLevel(){return Number($('effectVolume').value)/100;}
+function musicLevel(){return Number($('musicVolume').value)/100;}
+function updateSoundControls(){for(const id of ['effectVolume','musicVolume'])$(id+'Value').textContent=$(id).value+'%';$('effectVolume').disabled=!$('answerSound').checked&&!$('celebrationSound').checked;$('previewCorrect').disabled=$('previewWrong').disabled=!$('answerSound').checked;$('previewCelebration').disabled=!$('celebrationSound').checked;}
+function saveSoundSettings(){try{localStorage.setItem(SOUND_SETTINGS,JSON.stringify({answer:$('answerSound').checked,celebration:$('celebrationSound').checked,music:$('adaptiveMusic').checked,effects:effectLevel()*100,volume:musicLevel()*100}));}catch{}}
+function restoreSoundSettings(){try{const p=JSON.parse(localStorage.getItem(SOUND_SETTINGS)||'null');if(p){$('answerSound').checked=p.answer!==false;$('celebrationSound').checked=p.celebration!==false;$('adaptiveMusic').checked=p.music!==false;for(const [id,key] of [['effectVolume','effects'],['musicVolume','volume']])if(Number.isFinite(p[key]))$(id).value=Math.max(0,Math.min(100,p[key]));}}catch{}updateSoundControls();}
+// Original instrumental loop: warm keys, soft bass and a quiet arpeggio. No external files.
+function makeMusicBuffer(ctx){const rate=22050,beat=.75,bar=beat*4,bars=16,duration=bar*bars,len=Math.round(rate*duration),buffer=ctx.createBuffer(1,len,rate),out=buffer.getChannelData(0);
+ const chords=[[48,55,59,64],[45,52,55,60],[41,48,52,57],[43,50,53,59],[48,55,62,64],[45,52,57,60],[41,48,55,57],[43,50,55,62]];
+ const melody=[[72,76,79,76],[72,74,76,74],[69,72,76,72],[71,74,79,74],[76,79,81,79],[72,76,79,76],[69,72,74,72],[71,74,76,74]];
+ function note(midi,at,seconds,amp,kind){const f=440*2**((midi-69)/12),n=Math.floor(seconds*rate),start=Math.round(at*rate);for(let i=0;i<n;i++){const t=i/rate,attack=kind==='pad'?.25:.035,release=kind==='pad'?.55:.25;const env=Math.min(1,t/attack)*Math.min(1,(seconds-t)/release)*Math.exp(-t*(kind==='pad'?.15:1.35));const phase=2*Math.PI*f*t;const wave=Math.sin(phase)+(kind==='bass'?.08:.18)*Math.sin(2*phase)+(kind==='keys'?.06:0)*Math.sin(3*phase);out[(start+i)%len]+=amp*env*wave;}}
+ for(let b=0;b<bars;b++){const c=chords[b%8],m=melody[(b+(b>=8?2:0))%8],at=b*bar;for(const n of c.slice(1))note(n,at,bar+.4,.026,'pad');note(c[0]-12,at,beat*1.8,.07,'bass');note(c[0],at+2*beat,beat*1.6,.035,'bass');for(let i=0;i<8;i++){const n=c[[1,2,3,2,1,3,2,3][i]]+12;note(n,at+i*beat/2,beat*.95,.038,'keys');}for(let i=0;i<4;i++){const t=at+i*beat;note(m[i],t,beat*1.2,.045,'keys');note(m[i],t+.28,beat,.009,'keys');}}
+ return buffer;}
+function wantsMusic(){return !document.hidden&&((musicPreview&&!$('settings').hidden)||(roundAdaptive&&startedAt!==null&&!$('test').hidden&&!$('testRound').hidden&&$('adaptiveMusic').checked&&!roundMusicMuted));}
+function stopMusic(){const source=musicSource,gain=musicGain;musicSource=null;musicGain=null;if(source&&gain){try{const t=audioContext.currentTime;gain.gain.cancelScheduledValues(t);gain.gain.setTargetAtTime(0,t,.035);source.stop(t+.16);}catch{try{source.stop();}catch{}}}}
+function syncMusic(){const request=++musicRequest,want=wantsMusic();$('roundMusicControls').hidden=!roundAdaptive||startedAt===null||!$('adaptiveMusic').checked;$('roundMusicToggle').textContent=roundMusicMuted?'Увімкнути музику':'Вимкнути музику';$('roundMusicToggle').setAttribute('aria-pressed',String(roundMusicMuted));$('previewMusic').textContent=musicPreview?'Зупинити прослуховування':'Прослухати мелодію';$('previewMusic').setAttribute('aria-pressed',String(musicPreview));if(!want){stopMusic();$('musicStatus').textContent='';return;}if(musicSource){musicGain.gain.setTargetAtTime(musicLevel()*.75,audioContext.currentTime,.08);$('musicStatus').textContent=musicLevel()?'Мелодія відтворюється.':'Гучність музики — 0%.';return;}primeCelebrationAudio(true);const ctx=audioContext;if(!ctx){$('musicStatus').textContent='Браузер не підтримує відтворення звуку.';return;}const begin=()=>{if(request!==musicRequest||!wantsMusic()||musicSource)return;try{if(!musicBuffer)musicBuffer=makeMusicBuffer(ctx);const source=ctx.createBufferSource(),gain=ctx.createGain();source.buffer=musicBuffer;source.loop=true;source.connect(gain);gain.connect(ctx.destination);gain.gain.setValueAtTime(0,ctx.currentTime);gain.gain.setTargetAtTime(musicLevel()*.75,ctx.currentTime,.15);source.onended=()=>{source.disconnect();gain.disconnect();};source.start();musicSource=source;musicGain=gain;$('musicStatus').textContent=musicLevel()?'Мелодія відтворюється.':'Гучність музики — 0%.';}catch{$('musicStatus').textContent='Не вдалося відтворити мелодію.';}};if(ctx.state==='running')begin();else ctx.resume().then(begin).catch(()=>{$('musicStatus').textContent='Браузер заблокував звук. Натисни кнопку прослуховування.';});}
+restoreSoundSettings();
+for(const id of ['answerSound','celebrationSound','adaptiveMusic','effectVolume','musicVolume'])$(id).addEventListener(id.endsWith('Volume')?'input':'change',()=>{updateSoundControls();saveSoundSettings();syncMusic();});
+$('previewCorrect').addEventListener('click',()=>playAnswerSound(true));$('previewWrong').addEventListener('click',()=>playAnswerSound(false));$('previewCelebration').addEventListener('click',playCelebration);$('previewMusic').addEventListener('click',()=>{musicPreview=!musicPreview;syncMusic();});$('roundMusicToggle').addEventListener('click',()=>{roundMusicMuted=!roundMusicMuted;syncMusic();});document.addEventListener('visibilitychange',syncMusic);window.addEventListener('pagehide',()=>{musicPreview=false;++musicRequest;stopMusic();});window.addEventListener('pageshow',syncMusic);
+function playCelebration(){if(!$('celebrationSound').checked||!effectLevel())return;primeCelebrationAudio();if(!audioContext)return;const ctx=audioContext;function play(){try{const t=ctx.currentTime+.03;[523.25,659.25,783.99,1046.5].forEach((freq,i)=>{const osc=ctx.createOscillator(),gain=ctx.createGain(),start=t+i*.105,duration=i===3?.38:.23;osc.type='sine';osc.frequency.value=freq;gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(.075*effectLevel(),start+.025);gain.gain.exponentialRampToValueAtTime(.0001,start+duration);osc.connect(gain);gain.connect(ctx.destination);osc.start(start);osc.stop(start+duration+.01);});}catch{}}if(ctx.state==='running')play();else ctx.resume().then(play).catch(()=>{});}
+function showPerfect(perfect){const banner=$('perfectBanner'),layer=$('confettiLayer');banner.hidden=!perfect;layer.replaceChildren();if(!perfect)return;if(!matchMedia('(prefers-reduced-motion: reduce)').matches){const colors=['#58cc02','#ffc800','#1cb0f6','#ff8c66','#b98aff'];for(let i=0;i<42;i++){const piece=element('span','','confetti-piece');piece.style.left=Math.random()*100+'%';piece.style.background=colors[i%colors.length];piece.style.setProperty('--fall',(1.2+Math.random()*.9)+'s');piece.style.setProperty('--delay',(Math.random()*.45)+'s');piece.style.setProperty('--drift',(Math.random()*100-50)+'px');layer.append(piece);}setTimeout(()=>layer.replaceChildren(),2800);}playCelebration();}
+function start(source=words){if(pendingResult){if(!confirm('Попередній результат не збережено. Почати новий тест і втратити цей результат?'))return;pendingResult=null;}const next=buildQueue(source);if(!next.length)return;roundAdaptive=$('adaptiveDifficulty').checked&&difficultyOptionsAvailable().adaptive;roundMusicMuted=false;musicPreview=false;primeCelebrationAudio();$('perfectBanner').hidden=true;queue=next;index=0;correct=0;errors=[];roundAnswers=[];startedAt=new Date().toISOString();startedTick=performance.now();$('testSetup').hidden=true;$('testResult').hidden=true;$('testRound').hidden=false;showQuestion();syncMusic();}
+let delayTimer=null,delayReveal=null,roundMode='standard',tileParts=[],tileSelected=[];
+function cancelDelay(){if(delayTimer!==null)clearInterval(delayTimer);delayTimer=null;delayReveal=null;$('delayPanel').hidden=true;}
+function revealNow(){if(delayReveal)delayReveal();}
+$('revealChoices').addEventListener('click',revealNow);
+function beginDelay(reveal){cancelDelay();if(!$('recallDelay').checked){reveal();return;}const total=delayValue(),deadline=performance.now()+total*1000;$('delayPanel').hidden=false;$('delayProgress').max=total;$('delayProgress').value=0;
+ delayReveal=()=>{cancelDelay();if(!checked&&startedAt!==null)reveal();};
+ const tick=()=>{const left=Math.max(0,(deadline-performance.now())/1000);$('delayMessage').textContent='Спробуй пригадати відповідь · '+Math.ceil(left)+' с';$('delayProgress').value=total-left;if(left<=0)revealNow();};tick();delayTimer=setInterval(tick,100);$('revealChoices').focus();}
+function splitParts(text){const chunks=[];for(const token of normalize(text).match(/\s+|[^\s]+/gu)||[]){if(/^\s+$/.test(token)){chunks.push(' ');continue;}const chars=Array.from(token);let i=0;while(i<chars.length){const remaining=chars.length-i,size=remaining<=3?remaining:2+Math.floor(Math.random()*2);chunks.push(chars.slice(i,i+size).join(''));i+=size;}}if(chunks.length===1&&Array.from(chunks[0]).length>1)return Array.from(chunks[0]);return chunks;}
+function buildTiles(w){const correct=splitParts(answersFor(w,w.q)[0]),extras=[],seen=new Set(correct);for(const candidate of choiceOptions(w)){if(answersFor(w,w.q).map(optionKey).includes(optionKey(candidate)))continue;for(const part of shuffled(splitParts(candidate)))if(part.trim()&&!seen.has(part)){seen.add(part);extras.push(part);break;}if(extras.length>=3)break;}const fallback=/\p{Script=Cyrillic}/u.test(correct.join(''))?['ти','не','по','ся','ли','на']:(w.q.type==='to_de'||(!IS_EN&&w.q.type!=='to_en')?['en','er','be','t','s','ung']:['ing','ed','re','un','s','ly']);for(const ch of fallback){if(extras.length>=3)break;if(!seen.has(ch)){seen.add(ch);extras.push(ch);}}return shuffled([...correct,...extras]).map((text,id)=>({id,text}));}
+function tileLabel(text){return text===' '?'␣':text;}
+function renderTiles(){const built=$('tileBuilt'),bank=$('tileBank');built.replaceChildren();bank.replaceChildren();for(const id of tileSelected){const part=tileParts.find(t=>t.id===id);const b=makeButton(tileLabel(part.text),()=>{if(checked)return;tileSelected=tileSelected.filter(x=>x!==id);renderTiles();},'tile-btn');b.disabled=checked;built.append(b);}if(!tileSelected.length)built.append(element('span','Склади відповідь тут…','muted'));for(const part of tileParts){const b=makeButton(tileLabel(part.text),()=>{if(checked||tileSelected.includes(part.id))return;tileSelected.push(part.id);renderTiles();},'tile-btn');b.disabled=checked||tileSelected.includes(part.id);bank.append(b);}$('answer').value=tileSelected.map(id=>tileParts.find(t=>t.id===id).text).join('');$('checkAnswer').disabled=checked||!$('answer').value.trim();$('clearTiles').disabled=checked;}
+$('clearTiles').addEventListener('click',()=>{if(!checked){tileSelected=[];renderTiles();}});
+function showQuestion(){
+ cancelDelay();checked=false;const w=queue[index],q=w.q;roundMode=questionMechanic(q);$('progress').textContent=`Запитання ${index+1} з ${queue.length}`;$('testProgress').max=queue.length;$('testProgress').value=index;$('questionType').textContent=TYPES[q.type].label+' · '+questionDifficultyLabel(q)+(q.generated?' · Авто':'');$('instruction').textContent=q.autoMechanic?((TYPES[q.type].user||q.type==='custom')?TYPES[q.type].instruction+' · ':'')+({spelling:'Обери правильну відповідь серед схожих за написанням.',tiles:'Склади правильну відповідь із частин.'}[q.autoMechanic]):choiceInstruction(q.type);$('prompt').textContent=q.prompt;
+ const photo=$('questionPhoto');photo.hidden=!q.photo;if(photo.hidden)photo.removeAttribute('src');else photo.src=q.photo;
+ const input=$('answer'),choices=$('gapChoices');input.value='';input.disabled=false;input.hidden=true;$('answerLabel').hidden=true;choices.hidden=true;choices.replaceChildren();$('tilePanel').hidden=true;tileSelected=[];tileParts=[];$('gapShortage').hidden=true;$('checkAnswer').hidden=false;$('checkAnswer').disabled=true;$('skipAnswer').hidden=false;$('nextAnswer').hidden=true;$('feedback').textContent='';$('feedback').className='';$('review').hidden=true;$('review').replaceChildren();
+ if(roundMode==='tiles'){tileParts=buildTiles(w);beginDelay(()=>{$('tilePanel').hidden=false;renderTiles();$('tileBank').querySelector('button')?.focus();});return;}
+ const options=choiceOptions(w);beginDelay(()=>{choices.hidden=false;for(const [i,value] of options.entries()){const button=makeButton('',()=>{if(checked)return;input.value=value;for(const b of choices.children)b.setAttribute('aria-pressed',String(b===button));$('checkAnswer').disabled=false;},'gap-choice');button.dataset.value=value;button.setAttribute('aria-pressed','false');button.append(element('span',String(i+1),'choice-number'),element('span',value));choices.append(button);}if(options.length<5){$('gapShortage').textContent='У словнику недостатньо відповідних унікальних відповідей.'+' Доступно: '+options.length+'.';$('gapShortage').hidden=false;}choices.firstElementChild?.focus();});
+}
+function normalize(s){return s.normalize('NFC').trim().replace(/\s+/g,' ');}
+function check(skip=false){if(checked)return;const w=queue[index],q=w.q,answer=$('answer').value.trim(),accepted=answersFor(w,q);if(!skip&&(!answer||$('checkAnswer').disabled))return;cancelDelay();checked=true;if(roundMode==='tiles'&&!$('tilePanel').hidden)renderTiles();const ok=!skip&&accepted.some(a=>normalize(a)===normalize(answer));playAnswerSound(ok);if(ok)correct++;else errors.push({...w,answer:skip?'':answer});roundAnswers.push({term:w.term,type:TYPES[q.type].label,prompt:q.prompt,answer:skip?'':answer,accepted:[...accepted],ok,note:q.note,difficulty:questionDifficulty(q),mechanic:roundMode,...(q.photo?{photo:q.photo}:{})});$('feedback').textContent=(ok?'Правильно!':skip?'Без відповіді.':'Неправильно за записаними варіантами.')+'\n'+(accepted.length>1?'Допустимі відповіді: ':'Правильна відповідь: ')+accepted.join(' / ');$('feedback').className=ok?'good':'bad';$('review').append(element('strong','Слово: '+w.term));if(q.prompt.includes('___')&&(q.type==='gap'||q.baseType==='gap'))$('review').append(element('p',q.prompt.replaceAll('___',()=>accepted[0])));if(q.note){const n=element('p',q.note);n.style.whiteSpace='pre-wrap';$('review').append(n);}$('review').hidden=false;$('testProgress').value=index+1;$('answer').disabled=true;for(const button of $('gapChoices').children){button.disabled=true;if(accepted.some(a=>normalize(a)===normalize(button.dataset.value)))button.classList.add('is-correct');else if(!skip&&button.dataset.value===answer)button.classList.add('is-wrong');}$('checkAnswer').hidden=true;$('skipAnswer').hidden=true;$('nextAnswer').hidden=false;$('nextAnswer').textContent=index===queue.length-1?'Показати результат':'Далі';$('nextAnswer').focus();}
+async function finish(){if(startedAt===null)return;roundAdaptive=false;syncMusic();cancelDelay();const answered=correct+errors.length;const finishedAt=new Date().toISOString(),durationMs=Math.max(0,Math.round(performance.now()-startedTick));const record={id:globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2),startedAt,finishedAt,durationMs,total:queue.length,answered,correct,answers:roundAnswers};startedAt=null;delete $('resultSaveStatus').dataset.recordId;$('resultMeta').textContent=dateText(record.startedAt)+' · '+durationText(durationMs)+' · '+accuracy(correct,answered);$('retrySaveResult').hidden=true;$('resultSaveStatus').textContent=answered?'':'Тест без відповідей не додається до історії.';let saving=null;if(answered){pendingResult=record;saving=savePendingResult();}$('testRound').hidden=true;$('testResult').hidden=false;showPerfect(answered>0&&answered===queue.length&&correct===answered);$('score').textContent=`Правильних відповідей: ${correct} з ${answered}. Пройдено: ${answered} з ${queue.length}.`;$('mistakes').replaceChildren();$('retryMistakes').hidden=!errors.length;updateAvailability();if(errors.length){const title=element('h3','Слова для повторення'),ul=element('ul');for(const w of errors){const li=element('li','','error-item');li.append(element('strong',w.term+' · '+TYPES[w.q.type].label),element('p',w.q.prompt),element('p','Твоя відповідь: '+(w.answer||'—'),'bad'),element('p','Правильні відповіді: '+answersFor(w,w.q).join(' / '),'good'));if(w.q.type==='photo'&&w.q.photo)li.insertBefore(photoPreview(w.q),li.children[2]);ul.append(li);}$('mistakes').append(title,ul);}if(saving)await saving;}
+$('startTest').addEventListener('click',()=>start());$('restartTest').addEventListener('click',()=>start());$('retryMistakes').addEventListener('click',()=>{const ids=new Set(errors.map(e=>e.id));const source=words.filter(w=>ids.has(w.id));if(eligibleWords(source).length)start(source);else alert('Немає доступних запитань для цих слів.');});$('backToSetup').addEventListener('click',()=>{$('testResult').hidden=true;$('testSetup').hidden=false;updateAvailability();});$('answerForm').addEventListener('submit',e=>{e.preventDefault();check();});$('skipAnswer').addEventListener('click',()=>check(true));$('nextAnswer').addEventListener('click',()=>{if(!checked)return;index++;if(index===queue.length)finish();else showQuestion();});$('stopTest').addEventListener('click',finish);
+
+// Analytics are derived from saved vocabulary attempts; no database migration is needed.
+let chartDays=365,chartMode='cumulative',chartPoints=[],chartGeometry=null;
+function learningData(){
+ const map=new Map(),daily=new Map(),firstDays=new Map(),tagsByTerm=new Map();
+ for(const w of words){const k=normalize(w.term);const tags=tagsByTerm.get(k)||new Set();for(const t of w.tags||[])tags.add(t);tagsByTerm.set(k,tags);}
+ const records=testHistory.filter(r=>r.mode!=='ai-c1'&&Number.isFinite(Date.parse(r.finishedAt))).sort((a,b)=>Date.parse(a.finishedAt)-Date.parse(b.finishedAt));
+ for(const r of records){const day=localDay(r.finishedAt);let d=daily.get(day);if(!d){d={correct:new Set(),attempts:0};daily.set(day,d);}
+ for(const a of r.answers||[]){if(typeof a.term!=='string'||!a.term.trim())continue;const key=normalize(a.term);let w=map.get(key);if(!w){w={term:key,first:null,last:r.finishedAt,right:0,total:0,attempts:[],tags:[...(tagsByTerm.get(key)||[])]};map.set(key,w);}w.last=r.finishedAt;w.total++;d.attempts++;w.attempts.push({date:r.finishedAt,a});if(a.ok){w.right++;d.correct.add(key);if(!w.first){w.first=r.finishedAt;firstDays.set(day,(firstDays.get(day)||0)+1);}}}}
+ return {items:[...map.values()].filter(w=>w.right>0),daily,firstDays};
+}
+function learningPeriod(days,data){const now=new Date(),start=new Date(now.getFullYear(),now.getMonth(),now.getDate());start.setDate(start.getDate()-days+1);const first=localDay(start);let sum=0;for(const [d,n] of data.firstDays)if(d<first)sum+=n;const baseline=sum,points=[];for(let i=0;i<days;i++){const date=new Date(start);date.setDate(start.getDate()+i);const key=localDay(date),newWords=data.firstDays.get(key)||0,day=data.daily.get(key);sum+=newWords;points.push({date,key,newWords,total:sum,daily:day?.correct.size||0,attempts:day?.attempts||0});}return {points,baseline};}
+function svgNode(tag,attrs={},text=''){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text)e.textContent=text;return e;}
+function drawLearningChart(data){const {points,baseline}=learningPeriod(chartDays,data);chartPoints=points;const values=points.map(p=>chartMode==='daily'?p.daily:p.total);const max=Math.max(1,...values);const step=Math.max(1,Math.ceil(max/4));const upper=step*4;const left=48,right=740,top=12,bottom=232;const x=i=>left+(right-left)*i/Math.max(1,points.length-1);const y=v=>bottom-(bottom-top)*v/upper;chartGeometry={x,y,values};const grid=$('chartGrid');grid.replaceChildren();for(let i=0;i<=4;i++){const value=i*step;grid.append(svgNode('line',{x1:left,x2:right,y1:y(value),y2:y(value),stroke:'#e6ece2','stroke-width':1}),svgNode('text',{x:left-9,y:y(value)+4,'text-anchor':'end',fill:'#718072'},String(value)));}for(let i=0;i<=4;i++){const j=Math.round(i*(points.length-1)/4);grid.append(svgNode('text',{x:x(j),y:256,'text-anchor':i===0?'start':i===4?'end':'middle',fill:'#718072'},points[j].date.toLocaleDateString('uk-UA',{day:'numeric',month:'short'})));}const path=values.map((v,i)=>(i?'L':'M')+x(i).toFixed(2)+' '+y(v).toFixed(2)).join(' ');$('chartLine').setAttribute('d',path);$('chartArea').setAttribute('d',path+` L${right} ${bottom} L${left} ${bottom} Z`);$('chartDay').max=points.length-1;$('chartDay').value=points.length-1;$('chartMetricLabel').textContent=chartMode==='daily'?'Правильно відгадано сьогодні':'Усього відгаданих слів';$('chartValue').textContent=values.at(-1);$('chartChange').textContent=chartMode==='daily'?`За період: ${points.reduce((n,p)=>n+p.daily,0)}`:`+${points.at(-1).total-baseline} за період`;$('learningChart').setAttribute('aria-label',`Графік: ${chartDays} днів, ${chartMode==='daily'?'правильно відгадані різні слова за день':'накопичена кількість відгаданих слів'}`);for(const b of document.querySelectorAll('[data-chart-days]'))b.setAttribute('aria-pressed',String(Number(b.dataset.chartDays)===chartDays));for(const b of document.querySelectorAll('[data-chart-mode]'))b.setAttribute('aria-pressed',String(b.dataset.chartMode===chartMode));selectChartDay(points.length-1);}
+function selectChartDay(i){if(!chartGeometry||!chartPoints.length)return;i=Math.max(0,Math.min(chartPoints.length-1,Math.round(Number(i)||0)));const p=chartPoints[i],{x,y,values}=chartGeometry;const line=$('chartCursor').querySelector('line'),dot=$('chartCursor').querySelector('circle');line.setAttribute('x1',x(i));line.setAttribute('x2',x(i));line.setAttribute('y1',12);line.setAttribute('y2',232);dot.setAttribute('cx',x(i));dot.setAttribute('cy',y(values[i]));$('chartDay').value=i;$('chartSelectedDate').textContent=p.date.toLocaleDateString('uk-UA',{day:'numeric',month:'long',year:'numeric'});$('chartSelectedInfo').textContent=`Усього: ${p.total} · Нових: ${p.newWords} · За день: ${p.daily}`;$('chartDay').setAttribute('aria-valuetext',$('chartSelectedDate').textContent+' · '+$('chartSelectedInfo').textContent);}
+function chartPointer(e){const svg=$('learningChart'),matrix=svg.getScreenCTM();if(!matrix||!chartPoints.length)return;const pos=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());selectChartDay((pos.x-48)/692*(chartPoints.length-1));}
+function renderLearnedList(data=learningData()){const q=$('learnedSearch').value.trim().toLocaleLowerCase();const mode=$('learnedSort').value;const filtered=data.items.filter(w=>!q||[w.term,...w.tags].some(t=>t.toLocaleLowerCase().includes(q)));const cmp={recent:(a,b)=>Date.parse(b.last)-Date.parse(a.last),first:(a,b)=>Date.parse(b.first)-Date.parse(a.first),az:(a,b)=>a.term.localeCompare(b.term),accuracy:(a,b)=>a.right/a.total-b.right/b.total,attempts:(a,b)=>b.total-a.total};filtered.sort((a,b)=>cmp[mode](a,b)||a.term.localeCompare(b.term));$('learnedCount').textContent=`(${filtered.length}${q?' / '+data.items.length:''})`;$('learnedEmpty').textContent=q?'Нічого не знайдено.':'Поки що немає вивчених слів. Пройди тест, щоб почати.';$('learnedEmpty').hidden=!!filtered.length;$('learnedTableWrap').hidden=!filtered.length;const body=$('learnedRows');body.replaceChildren();for(const w of filtered){const row=element('tr'),term=element('td');term.append(element('strong',w.term));if(w.tags.length){const tags=element('div','','learned-tags');for(const t of w.tags)tags.append(element('span',t,'badge'));term.append(tags);}row.append(term);for(const [v,c] of [[dateText(w.first),''],[dateText(w.last),''],[String(w.total),''],[`${w.right} / ${w.total}`,'good'],[accuracy(w.right,w.total),'history-percent']])row.append(element('td',v,c));const cell=element('td','','learned-detail'),details=element('details'),content=element('div');details.append(element('summary','Історія'),content);details.addEventListener('toggle',()=>{if(!details.open||content.childElementCount)return;for(const {date,a} of [...w.attempts].reverse()){const item=element('div','','history-answer');item.append(element('strong',dateText(date)+' · '+(a.ok?'Правильно':'Помилка'),a.ok?'good':'bad'),element('p',a.type||''),element('p',a.prompt||''));if(a.photo)item.append(photoPreview({photo:a.photo}));item.append(element('p','Твоя відповідь: '+(a.answer||'—')),element('p','Допустимі: '+(a.accepted||[]).join(' / ')));if(a.note)item.append(element('p',a.note,'muted'));content.append(item);}});cell.append(details);row.append(cell);body.append(row);}}
+function renderLearned(){const data=learningData(),{points}=learningPeriod(365,data);$('learnedTotal').textContent=data.items.length;$('learnedNew').textContent=points.reduce((n,p)=>n+p.newWords,0);$('learnedDays').textContent=points.filter(p=>p.attempts>0).length;drawLearningChart(data);renderLearnedList(data);}
+for(const b of document.querySelectorAll('[data-chart-days]'))b.addEventListener('click',()=>{chartDays=Number(b.dataset.chartDays);drawLearningChart(learningData());});for(const b of document.querySelectorAll('[data-chart-mode]'))b.addEventListener('click',()=>{chartMode=b.dataset.chartMode;drawLearningChart(learningData());});$('chartHit').addEventListener('pointermove',chartPointer);$('chartHit').addEventListener('pointerdown',chartPointer);$('chartDay').addEventListener('input',e=>selectChartDay(e.target.value));$('learnedSearch').addEventListener('input',()=>renderLearnedList());$('learnedSort').addEventListener('change',()=>renderLearnedList());
+// Short original offline sound cues, not audio assets from Duolingo.
+function playAnswerSound(ok){if(!$('answerSound').checked||!effectLevel())return;primeCelebrationAudio();const ctx=audioContext;if(!ctx)return;const play=()=>{try{const start=ctx.currentTime+.015;const notes=ok?[[659.25,0,.13],[880,.085,.19]]:[[329.63,0,.14],[246.94,.09,.19]];for(const [f,offset,duration] of notes){const t=start+offset,osc=ctx.createOscillator(),gain=ctx.createGain();osc.type=ok?'sine':'triangle';osc.frequency.value=f;gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime((ok?.055:.035)*effectLevel(),t+.016);gain.gain.exponentialRampToValueAtTime(.0001,t+duration);osc.connect(gain);gain.connect(ctx.destination);osc.start(t);osc.stop(t+duration+.01);}}catch{}};if(ctx.state==='running')play();else ctx.resume().then(play).catch(()=>{});}
+
+const WORKSPACE_KEY=languageKey('language-trainer-workspace-v1');
+const TAB_NAMES=['dictionary','test','history','learned','settings'];
+function currentTab(){return TAB_NAMES.find(n=>!$(n).hidden)||'dictionary';}
+function saveWorkspace(){try{localStorage.setItem(WORKSPACE_KEY,JSON.stringify({count:$('testWordCount').value,tags:[...$('tagFilters').querySelectorAll('input:checked')].map(i=>i.value),dictionaryTag:$('dictionaryTag').value,dictionarySort:$('dictionarySort').value,dictionarySearch:$('dictionarySearch').value,learnedSort:$('learnedSort').value,learnedSearch:$('learnedSearch').value,chartDays,chartMode}));}catch{}}
+function restoreWorkspace(){try{const p=JSON.parse(localStorage.getItem(WORKSPACE_KEY)||'null');if(!p)return;if(typeof p.count==='string'&&(p.count===''||/^\d+$/.test(p.count)&&Number(p.count)>=1&&Number(p.count)<=100))$('testWordCount').value=p.count;const tags=new Set(Array.isArray(p.tags)?p.tags:[]);for(const i of $('tagFilters').querySelectorAll('input'))i.checked=tags.has(i.value);for(const id of ['dictionaryTag','dictionarySort','learnedSort'])if([...$(id).options].some(o=>o.value===p[id]))$(id).value=p[id];for(const id of ['dictionarySearch','learnedSearch'])if(typeof p[id]==='string')$(id).value=p[id];if([30,90,180,365].includes(p.chartDays))chartDays=p.chartDays;if(['cumulative','daily'].includes(p.chartMode))chartMode=p.chartMode;}catch{}render();}
+let switchingLanguage=false;
+function hasDraft(){return editing!==null||!!($('term').value.trim()||$('tagInput').value.trim()||draftTags.length||editors().some(b=>b.photoData||b.photoBusy||['.q-prompt','.q-answers','.q-note','.q-distractors'].some(sel=>b.querySelector(sel).value.trim())));}
+async function switchLanguage(target){
+ if(target===LANGUAGE||writeBusy||switchingLanguage)return;
+ if(editors().some(b=>b.photoBusy)){alert('Фото ще обробляється. Спробуй після завершення.');return;}
+ if(hasDraft()&&!confirm('У редакторі є незбережені зміни або відкрите слово. Перемкнути мову без збереження чернетки?'))return;
+ if(startedAt!==null&&!confirm('Завершити поточний тест, зберегти вже перевірені відповіді та перемкнути мову?'))return;
+ switchingLanguage=true;
+ try{
+  if(startedAt!==null)await finish();
+  if(pendingResult){alert('Результат тесту ще не збережено. Спочатку повтори збереження результату.');showTab('test');return;}
+  saveWorkspace();
+  try{localStorage.setItem(LANGUAGE_KEY,target);}catch{}
+  try{sessionStorage.setItem('language-trainer-switch-tab',currentTab());}catch{}
+  // Reinitialize all runtime state on the same document URL, with no cross-language objects or timers.
+  history.replaceState(null,'','#'+target);location.reload();
+ }catch(err){alert('Не вдалося перемкнути мову: '+err.message);}finally{switchingLanguage=false;}
+}
+$('languageDE').addEventListener('click',()=>switchLanguage('de'));
+$('languageEN').addEventListener('click',()=>switchLanguage('en'));
+function saveWorkspaceOnChange(e){if(e.target.closest('#testSetup,#dictionarySearch,#dictionaryTag,#dictionarySort,#learnedSearch,#learnedSort,.chart-controls,.chart-mode'))saveWorkspace();}
+document.addEventListener('change',saveWorkspaceOnChange);document.addEventListener('input',saveWorkspaceOnChange);document.addEventListener('click',e=>{if(e.target.closest('[data-count],#clearTestTags,#allTestTags,#clearDictionarySearch,[data-chart-days],[data-chart-mode]'))saveWorkspace();});
+$('addTag').replaceChildren(icon('plus'));$('addQuestion').replaceChildren(icon('plus'),document.createTextNode('Додати запитання'));initializeStorage().then(()=>{drawTypeFilters();resetForm();render();restoreWorkspace();renderHistory();let tab=null;try{tab=sessionStorage.getItem('language-trainer-switch-tab');sessionStorage.removeItem('language-trainer-switch-tab');}catch{}if(TAB_NAMES.includes(tab))showTab(tab);lastDailyDay=localDay(new Date());setInterval(refreshDailyDate,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDailyDate();});document.querySelector('main').inert=false;window.addEventListener('pagehide',saveWorkspace);}).catch(err=>{$('storageStatus').textContent='База даних недоступна';$('storageWarning').textContent='Не вдалося відкрити або перенести дані. Онови сторінку або перевір налаштування сховища браузера. '+err.message;$('storageWarning').hidden=false;});
+</script>
+</body>
+</html>
