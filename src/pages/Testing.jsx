@@ -29,8 +29,8 @@ export default function Testing() {
             <div className="setting-heading">
               <h3>Теги слів</h3>
               <div className="setting-actions">
-                <button id="clearTestTags" type="button">Очистити фільтри</button>
-                <button id="allTestTags" type="button">Обрати всі фільтри</button>
+                <button id="clearTestTags" type="button">Очистити всі</button>
+                <button id="allTestTags" type="button">Обрати всі</button>
               </div>
             </div>
             <div id="tagFilters"></div>
