@@ -1,0 +1,55 @@
+import React from "react";
+
+export default function Settings() {
+  return (
+    <section id="settings" role="tabpanel" aria-labelledby="settingsTab" hidden>
+      <div className="card">
+        <div className="list-head">
+          <h2>Налаштування</h2>
+          <span className="badge">Локально</span>
+        </div>
+        <p className="muted">Налаштуй звук для навчання. Вибір зберігається у цьому браузері.</p>
+        <div className="audio-settings-grid">
+          <div className="setting-block">
+            <h3 className="setting-title">Звукові ефекти</h3>
+            <label className="sound-toggle">
+              <input id="answerSound" type="checkbox" defaultChecked />
+              {" Звуки правильних і неправильних відповідей"}
+            </label>
+            <label className="sound-toggle">
+              <input id="celebrationSound" type="checkbox" defaultChecked />
+              {" Мелодія за ідеальний результат"}
+            </label>
+            <div className="audio-volume">
+              <label htmlFor="effectVolume">Гучність ефектів</label>
+              <output id="effectVolumeValue" htmlFor="effectVolume">70%</output>
+              <input id="effectVolume" type="range" min="0" max="100" defaultValue="70" />
+            </div>
+            <div className="actions audio-preview">
+              <button id="previewCorrect" type="button">Правильна відповідь</button>
+              <button id="previewWrong" type="button">Неправильна відповідь</button>
+              <button id="previewCelebration" type="button">Ідеальний результат</button>
+            </div>
+          </div>
+          <div className="setting-block">
+            <h3 className="setting-title">Фонова музика</h3>
+            <label className="sound-toggle">
+              <input id="adaptiveMusic" type="checkbox" defaultChecked />
+              {" Музика під час адаптивного тесту"}
+            </label>
+            <p className="hint">Спокійна інструментальна мелодія без слів. Грає по колу лише в адаптивному тесті; при виході з тесту або завершенні вимикається. Працює без інтернету.</p>
+            <div className="audio-volume">
+              <label htmlFor="musicVolume">Гучність музики</label>
+              <output id="musicVolumeValue" htmlFor="musicVolume">25%</output>
+              <input id="musicVolume" type="range" min="0" max="100" defaultValue="25" />
+            </div>
+            <div className="actions audio-preview">
+              <button id="previewMusic" type="button" aria-pressed="false">Прослухати мелодію</button>
+            </div>
+            <p id="musicStatus" className="hint" role="status"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

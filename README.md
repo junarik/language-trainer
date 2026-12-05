@@ -1,7 +1,74 @@
-# language-trainer
-Interactive vocabulary trainer for German and English with adaptive learning and progress tracking.
+# Language Trainer — міграція на React, етап 1
 
-## Event creator
+Це **проміжна версія**, а не завершене переписування. Джерело — архів `language-trainer-step-2.zip`. Уся статична розмітка перенесена в JSX-компоненти. Навігація використовує стан React, але старі контролери все ще керують вмістом сторінок через DOM, зберігають дані та виконують навчальні алгоритми. Не перемикай вкладки через демонтування компонентів: старі контролери очікують, що всі вкладки постійно присутні в DOM.
+
+## Запуск у VS Code
+
+Встанови Node.js 22 LTS (або сумісну новішу версію). Розпакуй архів, відкрий папку з `package.json` у VS Code і виконай в терміналі:
+
+```sh
+npm install
+npm run dev
+```
+
+Відкрий адресу, яку покаже Vite (зазвичай http://localhost:5173/). Для збірки і локальної перевірки зібраної версії:
+
+```sh
+npm run build
+npm run preview
+```
+
+Результат збірки лежить у `dist/`. Не відкривай вихідний `index.html` подвійним кліком: його тепер обробляє Vite. Не додавай `node_modules/` до Git. Після першого `npm install` збережи `package-lock.json` у репозиторії.
+
+## Структура
+
+| Файл | Відповідальність |
+| --- | --- |
+| `index.html` | Точка монтування React |
+| `src/main.jsx` | Запуск React |
+| `src/App.jsx` | Загальна композиція сторінок і початкова ініціалізація |
+| `src/components/Navigation.jsx` | Навігація, стан активної вкладки |
+| `src/components/Header.jsx` | Шапка і кнопки DE/EN (логіка перемикання ще стара) |
+| `src/components/DailySidebar.jsx` | Розмітка щоденної статистики |
+| `src/components/TypeManager.jsx`, `TypeDialog.jsx` | Діалоги типів запитань |
+| `src/pages/Dictionary.jsx` | Розмітка словника |
+| `src/pages/Testing.jsx` | Розмітка тестування |
+| `src/pages/History.jsx` | Розмітка історії |
+| `src/pages/Progress.jsx` | Розмітка графіків і списку вивчених слів |
+| `src/pages/Events.jsx` | Розмітка Events |
+| `src/pages/Settings.jsx` | Розмітка налаштувань |
+| `src/styles.css` | Початковий CSS без змін |
+| `src/loadLegacy.js` | Тимчасовий адаптер для завантаження старих контролерів |
+| `public/legacy/script.js` | Словник, IndexedDB, тести, історія, статистика, мови |
+| `public/legacy/audio.js` | Звуки, музика, налаштування гучності |
+| `public/legacy/events.js` | Промпт, імпорт JSON, вправи, карта, збереження Events |
+| `public/legacy/main.js` | Ініціалізація даних і міст навігації |
+
+## Як продовжити міграцію
+
+1. Виділити сховище IndexedDB і чисті алгоритми в ES-модулі з явними import/export.
+2. Перенести мовний режим і спільний стан до React.
+3. Переносити контролери вкладок окремо: спочатку Settings, потім Dictionary, Testing, History, Progress, Events. Кожну вкладку перевіряти окремо.
+4. Прибрати DOM-обробники старої вкладки перед тим, як передати управління React. Не дозволяти двом системам одночасно змінювати ті самі елементи.
+5. Після перенесення всіх контролерів прибрати `public/legacy/` і `loadLegacy.js`.
+
+## Git і дані
+
+Рекомендовано працювати в окремій гілці `react-migration`. Не замінюй робочу версію на GitHub Pages, поки не перевіриш збірку. Для публікації React/Vite на GitHub Pages потрібно розгортати вміст `dist/`, а не вихідний `index.html`. Vite налаштований на відносні шляхи до ресурсів (`base: "./"`). У цьому архіві немає автоматичного workflow розгортання.
+
+Назви баз IndexedDB, версія, схеми та ключі локального сховища не змінені. Інший origin (наприклад localhost замість github.io) має незалежне сховище. Порожній словник при локальному тестуванні не означає втрату слів на старому сайті. Дані IndexedDB не знаходяться в Git. За можливості зроби резервну копію даних перед зміною опублікованої версії.
+
+## Перевірки, виконані при підготовці
+
+- Синтаксис 12 JSX-файлів перевірено через TypeScript transpileModule; синтаксис старих контролерів — через `node --check`.
+- Усі початкові 228 HTML ID збережено (222 явні у JSX та 6 згенерованих навігацією).
+- `audio.js`, `events.js` і CSS побайтово ідентичні етапу 2. У `script.js` змінено тільки навігаційні обробники; у `main.js` додано міст до React.
+- Встановлення пакетів npm у середовищі підготовки недоступне (DNS EAI_AGAIN). Повноцінну Vite-збірку не виконано. Спроба браузерної перевірки також заблокована політикою середовища. Тому сумісність виконання і зовнішній вигляд ще не підтверджені.
+
+Перед публікацією перевір: додавання/редагування/видалення слів, збереження після оновлення сторінки, DE/EN, тест і запис результату, статистику, імпорт і проходження Event, звук і музику. Особливо перевір, що зміни у формах не скидаються при переходах між вкладками.
+
+## Event creator (документація початкового застосунку)
+
 
 Create a themed course with **one section and 1–12 connected units**, independently for German and English. The winding course map shows completed units, the next available lesson, locked levels, and a final trophy.
 
@@ -15,50 +82,3 @@ Events and their progress are stored in the browser's IndexedDB, separately for 
 
 The import format is generated by the prompt. It requires `version: 1`, the active `language` (`de` or `en`), `title`, `description`, `level`, and a single `section` with `title` and `units`. Each unit has `title`, `goal`, `vocabulary`, and `exercises`. Supported exercise types are `choice`, `translate`, `gap`, and `order`. Imports are limited to 1 MB, 12 units, 20 vocabulary entries and 20 exercises per unit. A small optional school example is available through **Спробувати приклад**; it is never added automatically.
 
-## Validation
-
-Run the dependency-free import, progression, and markup checks with Node.js:
-
-```sh
-node tests/events.test.cjs
-```
-
-For browser testing, serve the repository through a local static HTTP server and open `index.html`. The application has no build step.
-
-## Структура коду — етап 2
-
-| Файл | За що відповідає |
-| --- | --- |
-| `index.html` | HTML-розмітка всіх вкладок і підключення скриптів. |
-| `styles.css` | Зовнішній вигляд усіх вкладок. Без змін. |
-| `script.js` | Спільний стан, мови DE/EN, IndexedDB, словник, типи запитань, тести, історія, графік прогресу, анімація конфеті. |
-| `audio.js` | Звуки відповідей, мелодія за ідеальний тест, фонова музика, гучність і збереження налаштувань звуку. |
-| `events.js` | Event creator: промпт, перевірка JSON, імпорт, бібліотека, карта юнітів, вправи, відповіді, збереження прогресу Events. |
-| `main.js` | Початковий запуск: відкриття бази, завантаження Events, відновлення налаштувань та оновлення інтерфейсу. |
-
-### Де змінювати Events
-
-- `EVENT_LIMITS` — обмеження кількості юнітів, вправ, лексики та розміру імпорту. Під час зміни лімітів також звіряй промпт і відповідні HTML-поля.
-- `buildEventPrompt()` — текст запиту до ChatGPT.
-- `validateEventCourse()` — правила прийняття JSON.
-- `renderEventTrail()` — побудова карти юнітів (кольори й розміри залишаються у `styles.css`).
-- `showEventExercise()` і `checkEventAnswer()` — показ вправи та перевірка відповіді.
-- `saveEventProgress()` — збереження результатів юніту.
-
-Порядок підключення: `script.js` → `audio.js` → `events.js` → `main.js`. Це звичайні JavaScript-скрипти, а не ES-модулі: поки що вони використовують спільні глобальні змінні й функції. Не змінюй порядок і не додавай `async` до тегів `script`. На цьому етапі алгоритми й схема IndexedDB залишені без змін.
-
-Для перевірки використовуй той самий origin (протокол, домен, порт), якщо хочеш бачити свої наявні локальні дані. Новий origin має окреме браузерне сховище.
-
-Примітка: `tests/events.test.cjs` не був серед наданих файлів. Якщо цей тест у репозиторії читає код Events безпосередньо з `script.js`, його потрібно адаптувати до `events.js`.
-
-### Де змінювати звук (audio.js)
-
-- `playAnswerSound(ok)` — короткі звуки правильної та неправильної відповіді (частоти, затримки, тривалість). Використовується і у словниковому тесті, і в Events.
-- `playCelebration()` — мелодія за ідеальний результат.
-- `makeMusicBuffer(ctx)` — генерація фонової мелодії (акорди, ноти, темп).
-- `wantsMusic()` / `syncMusic()` / `stopMusic()` — умови запуску, оновлення і зупинка музики.
-- `effectLevel()` / `musicLevel()` — поточна гучність.
-- `saveSoundSettings()` / `restoreSoundSettings()` — збереження та відновлення налаштувань DE/EN у localStorage.
-- `showPerfect()` залишено у `script.js`: це відображення банера та конфеті, яке викликає `playCelebration()`.
-
-На етапі 2 аудіокод перенесено без зміни алгоритмів, ключів сховища або дизайну. Скрипти досі звичайні, зі спільним станом.
