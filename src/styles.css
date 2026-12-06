@@ -738,7 +738,7 @@ dialog label {
   font-size: 12px;
   color: var(--muted);
 }
-/* Question type management */
+/* Question type picker */
 .type-picker-toggle {
   display: flex;
   align-items: center;
@@ -746,131 +746,19 @@ dialog label {
   z-index: 2;
   cursor: pointer;
 }
-.type-picker-toggle:hover,
-.type-manage-trigger:hover {
+.type-picker-toggle:hover {
   background: #e9effb;
   color: var(--accent);
 }
 .type-picker-toggle[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
-.type-manage-trigger {
-  padding: 0;
-  width: 32px;
-  height: 32px;
-  border: 1px solid #dce5f3;
-  background: #f2f6fc;
-  color: #31599d;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.type-manage-trigger .type-icon {
-  border: 0;
-  background: transparent;
-  width: auto;
-  height: auto;
-}
 .section-head .section-tools {
   display: flex;
   align-items: center;
   gap: 9px;
 }
-#manageTypes {
-  padding: 5px 8px;
-  font-size: 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-#manageTypes .icon svg {
-  width: 15px;
-  height: 15px;
-}
-#typeManager {
-  width: min(620px, calc(100% - 24px));
-  max-height: 85vh;
-}
-.manager-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-.manager-head h2 {
-  margin: 0;
-}
-.manager-tools {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 10px;
-}
-.manager-tools input {
-  min-width: 0;
-  padding: 8px 10px;
-}
-.manager-tools button {
-  white-space: nowrap;
-  padding: 8px 10px;
-}
-#managerList {
-  max-height: 48vh;
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.manager-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 9px;
-  border-bottom: 1px solid var(--line);
-}
-.manager-row:last-child {
-  border-bottom: 0;
-}
-.manager-info {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.manager-info strong {
-  display: block;
-  font-size: 14px;
-}
-.manager-info small {
-  display: block;
-  font-size: 12px;
-  color: var(--muted);
-}
-.manager-row .icon-btn {
-  width: 30px;
-  height: 30px;
-}
-.manager-row.archived {
-  background: #f8fafc;
-}
-#managerStatus,
-#typeStatus {
-  font-size: 13px;
-  margin: 9px 0 0;
-}
-@media (max-width: 480px) {
-  .manager-row {
-    gap: 5px;
-    padding: 7px;
-  }
-  .manager-row .icon-btn {
-    width: 27px;
-    height: 28px;
-  }
-  #manageTypes {
-    font-size: 11px;
-  }
-}
+
 /* Local test history */
 nav {
   flex-wrap: wrap;
@@ -1355,19 +1243,11 @@ input[type='checkbox'] {
 .q-snippet {
   font-size: 11px;
 }
-.type-icon,
-.type-manage-trigger {
+.type-icon {
   color: var(--accent);
   background: #e9f6ff;
   border: 1px solid #bce2f8;
   border-radius: 9px;
-}
-.type-manage-trigger .type-icon {
-  background: transparent;
-  border: 0;
-}
-.type-manage-trigger:hover {
-  background: #d9f0ff;
 }
 .icon-btn {
   border-radius: 10px;
@@ -1682,13 +1562,6 @@ dialog {
 }
 dialog::backdrop {
   background: #1b332f65;
-}
-#managerList {
-  border: 2px solid var(--line);
-  border-radius: 12px;
-}
-.manager-row.archived {
-  background: #f2f4ef;
 }
 @media (max-width: 720px) {
   main {
@@ -2559,10 +2432,6 @@ nav {
 #review p {
   white-space: pre-wrap;
 }
-#typeDialog {
-  max-height: 90vh;
-  overflow: auto;
-}
 #answer:not([hidden]) {
   display: block;
   width: 100%;
@@ -2743,8 +2612,8 @@ nav {
 .setting-block .setting-title {
   margin: 0 0 8px;
 }
-#typeManager .manager-description {
-  font-size: 13px;
-}
 
 
+
+/* Non-interactive type icon in the editor. */
+.type-static-badge { display: inline-flex; flex: none; align-items: center; }

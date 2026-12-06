@@ -2,8 +2,8 @@ import React from "react";
 import Header from "./components/Header.jsx";
 import Navigation from "./components/Navigation.jsx";
 import DailySidebar from "./components/DailySidebar.jsx";
-import TypeManager from "./components/TypeManager.jsx";
-import TypeDialog from "./components/TypeDialog.jsx";
+
+
 import Dictionary from "./pages/Dictionary.jsx";
 import Testing from "./pages/Testing.jsx";
 import History from "./pages/History.jsx";
@@ -41,8 +41,6 @@ export default class App extends React.Component {
             <DailySidebar />
           </div>
         </main>
-        <TypeManager />
-        <TypeDialog />
       </>
     );
   }

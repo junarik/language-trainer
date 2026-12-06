@@ -1,3 +1,4 @@
+import { migrateStoredWords } from './questionTypes.js';
 // Dictionary-only export, independent of the full backup service.
 const DATABASES = { de: 'LanguageTrainerDB', en: 'LanguageTrainerDB-EN' };
 
@@ -30,7 +31,7 @@ export async function createDictionaryExport(language) {
       tx.oncomplete = () => resolve(request.result);
       tx.onabort = tx.onerror = () => reject(tx.error || new Error('Не вдалося прочитати словник.'));
     });
-    if (!Array.isArray(state?.words) || !Array.isArray(state?.types)) {
+    if (!Array.isArray(state?.words)) {
       throw new Error('Словник ще не завантажено або його структура не підтримується.');
     }
     if (!state.words.length) throw new Error('Словник порожній. Немає слів для експорту.');
@@ -39,8 +40,8 @@ export async function createDictionaryExport(language) {
       version: 1,
       exportedAt: new Date().toISOString(),
       language,
-      words: state.words,
-      types: state.types,
+
+      words: migrateStoredWords(state.words).words,
     };
   } finally {
     db.close();

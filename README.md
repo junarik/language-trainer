@@ -30,7 +30,7 @@ npm run preview
 | `src/components/Navigation.jsx` | Навігація, стан активної вкладки |
 | `src/components/Header.jsx` | Шапка і кнопки DE/EN (логіка перемикання ще стара) |
 | `src/components/DailySidebar.jsx` | Розмітка щоденної статистики |
-| `src/components/TypeManager.jsx`, `TypeDialog.jsx` | Діалоги типів запитань |
+| `src/services/questionTypes.js` | Стандартні типи запитань, визначені в коді |
 | `src/pages/Dictionary.jsx` | Розмітка словника |
 | `src/pages/Testing.jsx` | Розмітка тестування |
 | `src/pages/History.jsx` | Розмітка історії |

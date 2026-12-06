@@ -23,9 +23,6 @@ $('term').placeholder = IS_EN
   : 'Наприклад, sich bemühen'
 $('term').lang = LANGUAGE
 $('answer').lang = LANGUAGE
-$('typeInstruction').placeholder = IS_EN
-  ? 'Наприклад, напиши форму Past Simple'
-  : 'Наприклад, напиши форму в Dativ'
 document.title = 'Вивчення мов · ' + LANGUAGE.toUpperCase()
 const starterWords = [
   {
@@ -79,97 +76,22 @@ const starterWords = [
     meaning: 'Einkäufe und andere kleine Aufgaben, die man außer Haus erledigt'
   }
 ]
-const TYPES = Object.assign(Object.create(null), {
-  definition: {
-    label: 'Пояснення слова',
-    instruction: 'Обери слово, яке підпадає під пояснення.',
-    placeholder: IS_EN
-      ? 'to successfully deal with a problem or difficulty'
-      : 'einen Fehler oder ein Problem beseitigen'
-  },
-  photo: {
-    label: 'Фото → слово або вираз',
-    instruction: 'Обери слово або вираз, який відповідає зображенню.',
-    placeholder: 'Необов’язкова підказка або контекст…'
-  },
-  gap: {
-    label: 'Пропущене слово',
-    instruction: 'Обери слово або вираз, який підходить до пропуску.',
-    placeholder: IS_EN
-      ? 'She managed to ___ her fear.'
-      : 'Wir müssen den Fehler ___.'
-  },
-})
-const TYPE_KEY = KEY + '-custom-types-v1'
-// Former standalone types are retired; IDs are used only for one-time data migration.
-const RETIRED_TYPES = new Set([
-  'similar_meaning',
-  'similar_spelling',
-  'grammar',
-  'multi_context',
-  'reconstruct',
-  'recall'
-])
-const difficultyOf = type =>
-  TYPES[type]?.difficulty ||
-  (['definition', 'custom'].includes(type) || TYPES[type]?.user
-    ? 'hard'
-    : 'easy')
-const difficultyLabel = type =>
-  difficultyOf(type) === 'hard' ? 'Складний' : 'Легкий'
+const TYPES = window.languageTrainerQuestionTypes.getQuestionTypes(IS_EN)
+const difficultyOf = type => TYPES[type]?.difficulty || 'easy'
 const questionMechanic = q => q.autoMechanic || 'standard'
 const questionDifficulty = q => (q.generated ? 'hard' : difficultyOf(q.type))
 const questionDifficultyLabel = q =>
   questionDifficulty(q) === 'hard' ? 'Складний' : 'Легкий'
-const DEFAULT_TYPES = Object.fromEntries(
-  Object.entries(TYPES).map(([id, t]) => [id, { ...t }])
-)
-function loadTypes (saved) {
-  if (Array.isArray(saved))
-    for (const t of saved) {
-      if (!t || typeof t.label !== 'string' || !t.label.trim()) continue
-      if (RETIRED_TYPES.has(t.id)) continue
-      const builtin = Object.hasOwn(DEFAULT_TYPES, t.id)
-      if (!builtin && !/^user-[a-z0-9-]+$/.test(t.id)) continue
-      TYPES[t.id] = {
-        ...(builtin
-          ? DEFAULT_TYPES[t.id]
-          : { placeholder: 'Введи запитання…', user: true }),
-        label: t.label,
-        instruction:
-          typeof t.instruction === 'string'
-            ? t.instruction
-            : 'Дай відповідь на запитання.',
-        archived: !!t.archived,
-        deleted: !!t.deleted,
-        ...(['easy', 'hard'].includes(t.difficulty)
-          ? { difficulty: t.difficulty }
-          : {})
-      }
-    }
+const hiddenQuestionTypes = new Set()
+function normalizeHiddenTypes(ids) {
+  const hidden = [...new Set(Array.isArray(ids) ? ids.filter(id => Object.hasOwn(TYPES, id)) : [])]
+  // The editor always needs at least one selectable type.
+  return hidden.length === Object.keys(TYPES).length ? hidden.slice(1) : hidden
 }
-function serializeTypes () {
-  return Object.entries(TYPES).map(([id, t]) => ({
-    id,
-    label: t.label,
-    instruction: t.instruction,
-    archived: !!t.archived,
-    deleted: !!t.deleted,
-    difficulty: difficultyOf(id)
-  }))
+function availableTypes(selected) {
+  return Object.entries(TYPES).filter(([id]) => id === selected || !hiddenQuestionTypes.has(id))
 }
-function persistTypes () {
-  return save()
-}
-function availableTypes (selected) {
-  return Object.entries(TYPES).filter(
-    ([id, t]) => id === selected || (!t.archived && !t.deleted)
-  )
-}
-function defaultType () {
-  return availableTypes()[0]?.[0] || 'definition'
-}
-
+function defaultType() { return availableTypes()[0][0] }
 const examples = [
   [
     'to fix / remedy',
@@ -406,42 +328,8 @@ let words = [],
   checked = false
 const ENRICH_KEY = KEY + '-questions-v2'
 function migrateRemovedQuestion (q, term) {
-  if (!RETIRED_TYPES.has(q?.type)) return q
-  const isGap =
-    ['grammar', 'multi_context'].includes(q.type) || q.prompt?.includes('___')
-  const active = id => TYPES[id] && !TYPES[id].deleted && !TYPES[id].archived
-  let type =
-    isGap && q.prompt?.includes('___') && active('gap')
-      ? 'gap'
-      : !isGap && active('definition')
-      ? 'definition'
-      : active('custom')
-      ? 'custom'
-      : null
-  if (!type) {
-    type = 'user-legacy-questions'
-    if (!active(type)) {
-      let i = 1
-      while (TYPES[type]) type = 'user-legacy-questions-' + i++
-      TYPES[type] = {
-        label: 'Перенесені запитання',
-        instruction: 'Обери правильну відповідь.',
-        placeholder: 'Введи запитання…',
-        user: true,
-        difficulty: 'hard'
-      }
-    }
-  }
-  return {
-    ...q,
-    type,
-    answers:
-      Array.isArray(q.answers) && q.answers.length
-        ? q.answers
-        : ['definition', 'gap'].includes(type)
-        ? []
-        : [term]
-  }
+  if (!q) return q
+  return window.languageTrainerQuestionTypes.migrateStoredWords([{ term, questions: [q] }]).words[0].questions[0]
 }
 function cleanQuestion (q) {
   return q &&
@@ -549,7 +437,7 @@ function dbOperation (store, mode, operation) {
 }
 function writeDictionary (next = words) {
   return dbOperation('dictionary', 'readwrite', store =>
-    store.put({ words: next, types: serializeTypes() }, 'current')
+    store.put({ words: next }, 'current')
   )
 }
 async function initializeStorage () {
@@ -558,19 +446,24 @@ async function initializeStorage () {
     store.get('current')
   )
   if (state !== undefined) {
-    if (!Array.isArray(state.words) || !Array.isArray(state.types))
-      throw new Error('Не вдалося прочитати словник.')
-    loadTypes(state.types)
-    words = state.words
-    const needsMigration =
-      state.types.some(t => RETIRED_TYPES.has(t?.id)) ||
-      words.some(w => w.questions?.some(q => RETIRED_TYPES.has(q.type)))
-    if (needsMigration) {
-      words = words.map(w => ({
-        ...w,
-        questions: w.questions.map(q => migrateRemovedQuestion(q, w.term))
-      }))
-      await writeDictionary()
+    const migrated = window.languageTrainerQuestionTypes.migrateStoredWords(state.words)
+    if (Array.isArray(state.types)) {
+      let hasVisibility = false
+      try {
+        const prefs = JSON.parse(localStorage.getItem(DIFFICULTY_SETTINGS) || 'null')
+        hasVisibility = !!prefs && Object.hasOwn(prefs, 'hiddenTypes')
+      } catch {}
+      if (!hasVisibility) {
+        for (const id of normalizeHiddenTypes(state.types.filter(t => t?.archived || t?.deleted).map(t => t.id))) hiddenQuestionTypes.add(id)
+        syncQuestionTypeVisibility()
+        if (hiddenQuestionTypes.size) saveDifficultySettings()
+      }
+    }
+    words = migrated.words
+    if (migrated.changed || Object.hasOwn(state, 'types')) await writeDictionary()
+    if (migrated.changed) {
+      $('storageWarning').textContent = 'Старі типи прибрано. Перенесені запитання вимкнено до перевірки у словнику.'
+      $('storageWarning').hidden = false
     }
   } else {
     words = []
@@ -880,24 +773,10 @@ function updateDuplicate () {
     : ''
   return duplicate
 }
-// The answer-choice mechanism is shared by every built-in and user-defined type.
-const reverseTranslations = { to_en: 'en', to_de: 'de', to_uk: 'uk' }
+// The answer-choice mechanism is shared by the supported question types.
 function dictionaryCandidates (word, type) {
-  const qs = word.questions || []
-  if (Object.hasOwn(reverseTranslations, type)) {
-    // Do not mix headwords from the learning language into a translation answer list.
-    const translations = uniqueOptions(
-      qs.filter(q => q.type === type).flatMap(q => q.answers || [])
-    )
-    if (translations.length) return translations
-    return uniqueOptions(
-      qs.filter(q => q.type === reverseTranslations[type]).map(q => q.prompt)
-    )
-  }
   if (explicitType(type)) {
-    const same = uniqueOptions(
-      qs.filter(q => q.type === type).flatMap(q => q.answers || [])
-    )
+    const same = uniqueOptions((word.questions || []).filter(q => q.type === type).flatMap(q => q.answers || []))
     if (same.length) return same
   }
   return uniqueOptions([word.term])
@@ -977,6 +856,14 @@ function initTrainingMechanics() {
     $('includeNewQuestions').checked = false
     $('includeOldQuestions').checked = false
     for (const i of $('tagFilters').querySelectorAll('input[type=checkbox]')) i.checked = false
+    hiddenQuestionTypes.clear()
+    drawTypeFilters()
+    syncQuestionTypeVisibility()
+    for (const box of editors()) {
+      const select = box.querySelector('.q-type')
+      fillTypes(select, select.value)
+    }
+    $('questionTypeVisibilityStatus').textContent = ''
     for (const i of $('typeFilters').querySelectorAll('input[type=checkbox]')) i.checked = true
     difficultyPreferences.auto = true
     difficultyPreferences.adaptive = false
@@ -986,7 +873,7 @@ function initTrainingMechanics() {
     $('delaySeconds').value = '5'
     $('delaySeconds').disabled = true
     saveDifficultySettings()
-    updateAvailability()
+    render()
     saveWorkspace()
     for (const id of ['answerSound', 'celebrationSound', 'adaptiveMusic']) $(id).checked = true
     $('effectVolume').value = '70'
@@ -1054,47 +941,7 @@ function choiceOptions (w, source = words) {
     }
   return shuffled(options)
 }
-function choiceInstruction (type) {
-  const current = TYPES[type].instruction
-  const defaults = {
-    definition: [
-      'Відгадай слово за його поясненням.',
-      'Обери слово за його поясненням.'
-    ],
-    en: [
-      'Переклади з англійської мовою навчання.',
-      'Обери правильний переклад з англійської мовою навчання.'
-    ],
-    de: [
-      'Переклади з німецької англійською.',
-      'Обери правильний переклад з німецької англійською.'
-    ],
-    uk: [
-      'Переклади з української мовою навчання.',
-      'Обери правильний переклад з української мовою навчання.'
-    ],
-    photo: [
-      'Напиши слово або вираз, який відповідає зображенню.',
-      'Обери слово або вираз, який відповідає зображенню.'
-    ],
-    gap: [
-      'Встав слово в потрібній граматичній формі.',
-      'Обери слово або вираз, який підходить до пропуску.'
-    ],
-    to_en: ['Переклади англійською.', 'Обери правильний переклад англійською.'],
-    to_de: ['Переклади німецькою.', 'Обери правильний переклад німецькою.'],
-    to_uk: ['Переклади українською.', 'Обери правильний переклад українською.']
-  }
-  const pair = defaults[type]
-  if (pair && (current === pair[0] || current === pair[1])) return pair[1]
-  if (
-    !current ||
-    current === 'Дай відповідь на запитання.' ||
-    current === 'Обери правильну відповідь.'
-  )
-    return 'Обери правильну відповідь.'
-  return current + ' · Обери правильний варіант.'
-}
+function choiceInstruction (type) { return TYPES[type].instruction }
 const iconPaths = {
   flag: '<path d="M5 21V4"/><path class="flag-fill" d="M5 4c5-4 10 4 15 0v10c-5 4-10-4-15 0z"/>',
   photo:
@@ -1104,7 +951,6 @@ const iconPaths = {
   edit: '<path d="m14 5 5 5M4 20l5-1L20 8l-5-5L4 14z"/>',
   definition: '<path d="M4 5h16M4 10h16M4 15h11M4 20h8"/>',
   gap: '<path d="M3 7h6m6 0h6M3 13h18M3 19h12"/>',
-  custom: '<path d="M12 18v.1M9 8a3 3 0 1 1 4 3c-1 .6-1 1-1 3"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   settings:
@@ -1141,26 +987,10 @@ function flagButton (enabled, handler) {
 function typeIcon (type) {
   const el = element('span', '', 'type-icon icon')
   el.setAttribute('aria-hidden', 'true')
-  const text = {
-    en: 'EN→',
-    de: 'DE→',
-    uk: 'UA→',
-    to_en: '→EN',
-    to_de: '→DE',
-    to_uk: '→UA'
-  }[type]
-  if (text) el.textContent = text
-  else
-    el.append(
-      icon(['definition', 'gap', 'photo'].includes(type) ? type : 'custom')
-    )
+  el.append(icon(Object.hasOwn(iconPaths, type) ? type : 'definition'))
   return el
 }
-function explicitType (type) {
-  return (
-    ['to_en', 'to_de', 'to_uk', 'custom'].includes(type) || !!TYPES[type]?.user
-  )
-}
+function explicitType (type) { return TYPES[type]?.explicitAnswer === true }
 function fillTypes (select, selected) {
   select.replaceChildren()
   for (const [key, t] of availableTypes(selected)) {
@@ -1241,7 +1071,7 @@ function makeTypePicker (select) {
       menu.append(
         element(
           'div',
-          'Нічого не знайдено. Створити новий тип можна кнопкою +.',
+          'Нічого не знайдено.',
           'type-picker-empty'
         )
       )
@@ -1321,9 +1151,7 @@ function makeTypePicker (select) {
   return wrap
 }
 let activeEditor = null,
-  draftTags = [],
-  typeTarget = null,
-  typeEditing = null
+  draftTags = []
 function editors () {
   return [...$('questionEditors').children]
 }
@@ -1354,18 +1182,8 @@ function addEditor (q = null, activate = true) {
   select.setAttribute('aria-label', 'Тип запитання')
   fillTypes(select, q.type)
   const typeLine = element('div', '', 'q-type-line')
-  const typeBadge = makeButton(
-    '',
-    () => openTypeForm(select.value, null),
-    'type-manage-trigger'
-  )
-  typeLine.append(
-    typeBadge,
-    makeTypePicker(select),
-    iconButton('plus', 'Створити власний тип запитання', () =>
-      openTypeForm(null, select)
-    )
-  )
+  const typeBadge = element('span', '', 'type-static-badge')
+  typeLine.append(typeBadge, makeTypePicker(select))
   box.append(typeLine)
   const prompt = document.createElement('textarea')
   prompt.className = 'q-prompt'
@@ -1552,9 +1370,7 @@ function addEditor (q = null, activate = true) {
     distractorField.hidden = false
     distractorHint.textContent =
       'Необов’язково · до 9 унікальних варіантів, кожен з нового рядка. ' +
-      (Object.hasOwn(reverseTranslations, type)
-        ? 'Решту добере зі збережених перекладів відповідною мовою.'
-        : 'Решту добере словник, спочатку за спільними тегами.')
+      'Решту добере словник, спочатку за спільними тегами.'
     box.syncAnswer()
     photoField.hidden = type !== 'photo'
     promptLabel.textContent =
@@ -1573,8 +1389,7 @@ function addEditor (q = null, activate = true) {
         ? 'Вкажи всі допустимі варіанти.'
         : 'За замовчуванням відповідь — слово зі словника.'
     typeBadge.replaceChildren(typeIcon(type))
-    typeBadge.title = 'Редагувати тип: ' + TYPES[type].label
-    typeBadge.setAttribute('aria-label', typeBadge.title)
+    typeBadge.title = TYPES[type].label
     renumber()
   }
   select.addEventListener('change', update)
@@ -1881,7 +1696,7 @@ function photoPreview (q) {
   return img
 }
 function updateQuestionSummary (summary, w) {
-  const active = w.questions.filter(q => q.enabled !== false).length
+  const active = w.questions.filter(q => q.enabled !== false && !hiddenQuestionTypes.has(q.type)).length
   summary.replaceChildren(
     document.createTextNode(`Запитань: ${w.questions.length}`),
     element('span', `· у тесті ${active}`, 'question-summary')
@@ -1965,7 +1780,7 @@ function render () {
       )
       const content = element('div', '', 'preview-content')
       content.append(
-        element('span', TYPES[q.type].label, 'badge'),
+        element('span', TYPES[q.type].label + (hiddenQuestionTypes.has(q.type) ? ' · Приховано' : ''), 'badge'),
         element('div', q.prompt),
         element('div', 'Відповідь: ' + answersFor(w, q).join(' / '), 'muted')
       )
@@ -2069,200 +1884,6 @@ $('cancelEdit').addEventListener('click', resetForm)
 $('term').addEventListener('input', () => {
   for (const box of editors()) box.syncAnswer()
   updateDuplicate()
-})
-function typeUsage (id) {
-  return words.reduce(
-    (n, w) => n + w.questions.filter(q => q.type === id).length,
-    0
-  )
-}
-function refreshTypes (target = null, id = null) {
-  for (const box of editors()) {
-    const select = box.querySelector('.q-type')
-    const selected = select === target ? id : select.value
-    fillTypes(select, TYPES[selected]?.deleted ? defaultType() : selected)
-    select.dispatchEvent(new Event('change'))
-  }
-  drawTypeFilters()
-  render()
-  if ($('typeManager').open) renderManager()
-}
-function openTypeForm (id = null, target = null) {
-  typeEditing = id
-  typeTarget = target
-  $('typeForm').reset()
-  $('typeStatus').textContent = ''
-  $('typeDialogTitle').textContent = id
-    ? 'Редагувати тип запитання'
-    : 'Новий тип запитання'
-  $('typeDialogHelp').textContent = id
-    ? 'Назва, складність та інструкція застосуються до всіх запитань цього типу.'
-    : 'Створи власний тег для завдань. Він з’явиться в переліку типів і фільтрах тесту.'
-  $('typeSubmit').textContent = id ? 'Зберегти' : 'Створити'
-  $('typeDifficulty').value = id ? difficultyOf(id) : 'hard'
-  if (id) {
-    $('typeName').value = TYPES[id].label
-    $('typeInstruction').value = TYPES[id].instruction
-  }
-  $('typeDialog').showModal()
-  $('typeName').focus()
-}
-function openManager () {
-  $('managerSearch').value = ''
-  $('managerStatus').textContent = ''
-  renderManager()
-  $('typeManager').showModal()
-  $('managerSearch').focus()
-}
-function renderManager () {
-  const query = $('managerSearch').value.trim().toLocaleLowerCase()
-  const list = $('managerList')
-  list.replaceChildren()
-  const entries = Object.entries(TYPES).filter(
-    ([, t]) => !t.deleted && t.label.toLocaleLowerCase().includes(query)
-  )
-  for (const [id, t] of entries) {
-    const row = element(
-      'div',
-      '',
-      'manager-row' + (t.archived ? ' archived' : '')
-    )
-    const info = element('div', '', 'manager-info')
-    const count = typeUsage(id)
-    info.append(
-      element('strong', t.label),
-      element(
-        'small',
-        `${count} збережених · ${difficultyLabel(id)}${
-          t.archived ? ' · Приховано' : ''
-        }${t.derived ? ' · Автозавдання' : ''}`
-      )
-    )
-    const edit = iconButton('edit', 'Редагувати ' + t.label, () =>
-      openTypeForm(id)
-    )
-    const archive = iconButton(
-      t.archived ? 'restore' : 'archive',
-      (t.archived ? 'Відновити ' : 'Приховати ') + t.label,
-      () => toggleArchive(id)
-    )
-    const del = iconButton(
-      'trash',
-      'Видалити ' + t.label,
-      () => deleteType(id),
-      'danger'
-    )
-    row.append(typeIcon(id), info, edit, archive, del)
-    list.append(row)
-  }
-  if (!entries.length)
-    list.append(element('div', 'Типів не знайдено.', 'type-picker-empty'))
-}
-async function toggleArchive (id) {
-  const t = TYPES[id]
-  if (!t.archived && availableTypes().length <= 1) {
-    $('managerStatus').textContent = 'Залиш хоча б один активний тип.'
-    return
-  }
-  const previous = !!t.archived
-  t.archived = !previous
-  if (!(await persistTypes())) {
-    t.archived = previous
-    $('managerStatus').textContent = 'Не вдалося зберегти зміни.'
-    return
-  }
-  refreshTypes()
-  $('managerStatus').textContent = t.archived
-    ? 'Тип приховано зі списку нових запитань. Наявні завдання збережено.'
-    : 'Тип відновлено.'
-}
-async function deleteType (id) {
-  const t = TYPES[id]
-  if (!t.archived && availableTypes().length <= 1) {
-    $('managerStatus').textContent = 'Залиш хоча б один активний тип.'
-    return
-  }
-  const count = typeUsage(id),
-    draft = editors().filter(box => box.querySelector('.q-type').value === id)
-  if (
-    !confirm(
-      count || draft.length
-        ? `Видалити тип «${t.label}»? Буде видалено ${count} збережених та ${draft.length} відкритих у редакторі запитань цього типу. Самі слова залишаться. Щоб зберегти запитання, натисни «Скасувати» та скористайся приховуванням.`
-        : `Видалити тип «${t.label}»?`
-    )
-  )
-    return
-  const oldWords = words
-  const next = words.map(w => ({
-    ...w,
-    questions: w.questions.filter(q => q.type !== id)
-  }))
-  const prev = { ...t }
-  t.deleted = true
-  t.archived = true
-  if (!(await save(next))) {
-    Object.assign(t, prev)
-    $('managerStatus').textContent =
-      'Не вдалося зберегти словник. Видалення скасовано.'
-    return
-  }
-  words = count ? next : oldWords
-  for (const box of draft) box.remove()
-  if (!editors().length) addEditor()
-  else if (!editors().includes(activeEditor)) selectEditor(editors()[0])
-  refreshTypes()
-  $('managerStatus').textContent = 'Тип видалено.'
-}
-$('manageTypes').replaceChildren(
-  icon('settings'),
-  document.createTextNode('Типи запитань')
-)
-$('manageTypes').addEventListener('click', openManager)
-$('closeManager').addEventListener('click', () => $('typeManager').close())
-$('managerSearch').addEventListener('input', renderManager)
-$('managerAdd').addEventListener('click', () => openTypeForm())
-$('closeType').addEventListener('click', () => $('typeDialog').close())
-$('typeForm').addEventListener('submit', async e => {
-  e.preventDefault()
-  const label = $('typeName').value.trim()
-  if (!label) return
-  if (
-    Object.entries(TYPES).some(
-      ([id, t]) =>
-        id !== typeEditing &&
-        !t.deleted &&
-        t.label.toLocaleLowerCase() === label.toLocaleLowerCase()
-    )
-  ) {
-    $('typeStatus').textContent = 'Такий тип уже існує.'
-    return
-  }
-  const id =
-    typeEditing ||
-    'user-' +
-      (globalThis.crypto?.randomUUID?.() ||
-        Date.now().toString(36) + Math.random().toString(36).slice(2))
-  const previous = TYPES[id]
-  TYPES[id] = {
-    ...(previous || { placeholder: 'Введи запитання…', user: true }),
-    label,
-    instruction:
-      $('typeInstruction').value.trim() || 'Дай відповідь на запитання.',
-    difficulty: $('typeDifficulty').value
-  }
-  if (!(await persistTypes())) {
-    if (previous) TYPES[id] = previous
-    else delete TYPES[id]
-    $('typeStatus').textContent = 'Не вдалося зберегти тип у браузері.'
-    return
-  }
-  refreshTypes(typeTarget, id)
-  $('typeDialog').close()
-  if ($('typeManager').open) {
-    $('managerStatus').textContent = typeEditing
-      ? 'Тип оновлено.'
-      : 'Тип створено.'
-  }
 })
 $('wordForm').addEventListener('submit', async e => {
   e.preventDefault()
@@ -2406,11 +2027,7 @@ function drawTypeFilters () {
       )
     )
     for (const [key, t] of Object.entries(TYPES)) {
-      if (
-        t.deleted ||
-        (t.archived && !typeUsage(key)) ||
-        difficultyOf(key) !== level
-      )
+      if (hiddenQuestionTypes.has(key) || difficultyOf(key) !== level)
         continue
       const l = element('label')
       const input = document.createElement('input')
@@ -2428,14 +2045,14 @@ function drawTypeFilters () {
 }
 function activeTypes () {
   return new Set(
-    [...$('typeFilters').querySelectorAll('input:checked')].map(x => x.value)
+    [...$('typeFilters').querySelectorAll('input:checked')].map(x => x.value).filter(id => !hiddenQuestionTypes.has(id))
   )
 }
 function difficultyOptionsAvailable (types = activeTypes()) {
   const levels = new Set([...types].map(difficultyOf))
   return {
     adaptive: levels.has('easy') && levels.has('hard'),
-    auto: [...types].some(type => TYPES[type] && !TYPES[type].deleted)
+    auto: [...types].some(type => Object.hasOwn(TYPES, type))
   }
 }
 function syncDifficultyOptions () {
@@ -2597,24 +2214,22 @@ function delayValue () {
   )
 }
 function saveDifficultySettings () {
-  savedTypeSelection = Object.fromEntries(
-    [...$('typeFilters').querySelectorAll('input')].map(i => [
-      i.value,
-      i.checked
-    ])
-  )
+  const current = new Map([...$('typeFilters').querySelectorAll('input')].map(i => [i.value, i.checked]))
+  savedTypeSelection = Object.fromEntries(Object.keys(TYPES).map(id => [id, current.get(id) ?? savedTypeSelection?.[id] ?? true]))
   try {
     localStorage.setItem(
       DIFFICULTY_SETTINGS,
       JSON.stringify({
         types: savedTypeSelection,
+        hiddenTypes: [...hiddenQuestionTypes],
         auto: difficultyPreferences.auto,
         adaptive: difficultyPreferences.adaptive,
         delay: $('recallDelay').checked,
         seconds: delayValue()
       })
     )
-  } catch {}
+    return true
+  } catch { return false }
 }
 function restoreDifficultySettings () {
   try {
@@ -2622,6 +2237,7 @@ function restoreDifficultySettings () {
       localStorage.getItem(DIFFICULTY_SETTINGS) || 'null'
     )
     if (settings) {
+      for (const id of normalizeHiddenTypes(settings.hiddenTypes)) hiddenQuestionTypes.add(id)
       if (settings.types && typeof settings.types === 'object')
         savedTypeSelection = settings.types
       difficultyPreferences.auto = settings.auto !== false
@@ -2654,6 +2270,51 @@ for (const id of [
     updateAvailability()
   })
 restoreDifficultySettings()
+function syncQuestionTypeVisibility() {
+  for (const input of $('questionTypeVisibility').querySelectorAll('input'))
+    input.checked = !hiddenQuestionTypes.has(input.value)
+}
+function initQuestionTypeVisibility() {
+  const root = $('questionTypeVisibility')
+  for (const [id, type] of Object.entries(TYPES)) {
+    const label = element('label', '', 'sound-toggle')
+    const input = document.createElement('input')
+    input.type = 'checkbox'
+    input.value = id
+    label.append(input, typeIcon(id), document.createTextNode(type.label))
+    root.append(label)
+    input.addEventListener('change', () => {
+      const status = $('questionTypeVisibilityStatus')
+      if (writeBusy || startedAt !== null || pendingResult || hasDraft()) {
+        syncQuestionTypeVisibility()
+        status.textContent = 'Заверши тест і збережи або скасуй чернетку слова.'
+        return
+      }
+      if (!input.checked && availableTypes().length <= 1) {
+        syncQuestionTypeVisibility()
+        status.textContent = 'Залиш хоча б один видимий тип запитань.'
+        return
+      }
+      const wasHidden = hiddenQuestionTypes.has(id)
+      if (input.checked) hiddenQuestionTypes.delete(id)
+      else hiddenQuestionTypes.add(id)
+      if (!saveDifficultySettings()) {
+        if (wasHidden) hiddenQuestionTypes.add(id)
+        else hiddenQuestionTypes.delete(id)
+        syncQuestionTypeVisibility()
+        status.textContent = 'Не вдалося зберегти налаштування.'
+        return
+      }
+      drawTypeFilters()
+      resetForm() // hasDraft() was checked above; no user content is discarded.
+      render()
+      syncQuestionTypeVisibility()
+      status.textContent = input.checked ? 'Тип знову доступний.' : 'Тип приховано. Збережені запитання та історія не змінені.'
+    })
+  }
+  syncQuestionTypeVisibility()
+}
+initQuestionTypeVisibility()
 function shuffled (arr) {
   const a = [...arr]
   for (let i = a.length - 1; i > 0; i--) {
@@ -2922,10 +2583,7 @@ function showQuestion () {
     questionDifficultyLabel(q) +
     (q.generated ? ' · Авто' : '')
   $('instruction').textContent = q.autoMechanic
-    ? (TYPES[q.type].user || q.type === 'custom'
-        ? TYPES[q.type].instruction + ' · '
-        : '') +
-      {
+    ? {
         spelling: 'Обери правильну відповідь серед схожих за написанням.',
         tiles: 'Склади правильну відповідь із частин.'
       }[q.autoMechanic]
@@ -3429,14 +3087,14 @@ document.addEventListener('click', e => {
     saveWorkspace()
 })
 
-// Import only dictionary export v1. Keep the existing words and type settings.
-function prepareDictionaryImport (data, currentWords, currentTypes, language) {
+// Import dictionary v1. Only types defined in the program are accepted.
+function prepareDictionaryImport (data, currentWords, language) {
   const importedAt = new Date().toISOString()
   const fail = message => { throw new Error(message) }
   const text = value => typeof value === 'string' && value.trim().length > 0
   const strings = value => Array.isArray(value) && value.every(text)
   if (!data || data.format !== 'language-trainer-dictionary' || data.version !== 1 ||
-      !Array.isArray(data.words) || !Array.isArray(data.types))
+      !Array.isArray(data.words))
     fail('Потрібен JSON-файл експорту словника версії 1.')
   if (data.language !== language)
     fail('Мова файлу не відповідає активному словнику (DE / EN).')
@@ -3444,7 +3102,7 @@ function prepareDictionaryImport (data, currentWords, currentTypes, language) {
   const next = [...currentWords]
   const terms = new Set(currentWords.map(w => optionKey(w.term)))
   const ids = new Set(currentWords.map(w => w.id))
-  const newTypes = Object.create(null)
+
   let skipped = 0
 
   for (const w of data.words) {
@@ -3467,23 +3125,8 @@ function prepareDictionaryImport (data, currentWords, currentTypes, language) {
       if (q.type === 'gap' && !q.prompt.includes('___'))
         fail(`У запитанні слова «${term}» відсутній пропуск ___.`)
 
-      if (!Object.hasOwn(currentTypes, q.type) && !Object.hasOwn(newTypes, q.type)) {
-        const matches = data.types.filter(t => t?.id === q.type)
-        const t = matches[0]
-        if (!/^user-[a-z0-9-]+$/.test(q.type) || matches.length !== 1 ||
-            !text(t?.label) || typeof t.instruction !== 'string' || t.deleted ||
-            !['easy', 'hard'].includes(t.difficulty))
-          fail(`Невідомий або непідтримуваний тип «${q.type}» у слові «${term}».`)
-        newTypes[q.type] = {
-          label: t.label, instruction: t.instruction,
-          placeholder: 'Введи запитання…', user: true,
-          archived: !!t.archived, deleted: false, difficulty: t.difficulty
-        }
-      }
-      const type = Object.hasOwn(currentTypes, q.type) ? currentTypes[q.type] : newTypes[q.type]
-      if (type.deleted) fail(`Тип «${q.type}» видалено в поточному словнику.`)
-      if ((type.user || ['custom', 'to_en', 'to_de', 'to_uk'].includes(q.type)) && !q.answers.length)
-        fail(`Для типу «${q.type}» потрібна явна відповідь у слові «${term}».`)
+      if (!Object.hasOwn(TYPES, q.type)) fail(`Непідтримуваний тип «${q.type}» у слові «${term}».`)
+      if (explicitType(q.type) && !q.answers.length) fail(`Для типу «${q.type}» потрібна явна відповідь.`)
     }
     // Retain every exported field; do not rebuild or discard questions.
     next.push({ ...w, term,
@@ -3495,7 +3138,7 @@ function prepareDictionaryImport (data, currentWords, currentTypes, language) {
     terms.add(key)
     ids.add(w.id)
   }
-  return { next, newTypes, skipped, added: next.length - currentWords.length }
+  return { next, skipped, added: next.length - currentWords.length }
 }
 
 const dictionaryImportButton = $('importDictionary')
@@ -3512,32 +3155,28 @@ if (dictionaryImportButton && dictionaryImportFile) {
     dictionaryImportBusy = true
     dictionaryImportButton.disabled = true
     let committed = false
-    const addedTypeIds = []
+
     try {
       const data = JSON.parse(await file.text())
       if (!db || !$('storageStatus').hidden || document.querySelector('main').inert ||
           writeBusy || switchingLanguage || startedAt !== null || pendingResult)
         throw new Error('Дочекайся завантаження словника та завершення поточного тесту.')
       if (hasDraft()) throw new Error('Спочатку збережи або скасуй редагування слова.')
-      const result = prepareDictionaryImport(data, words, TYPES, LANGUAGE)
+      const result = prepareDictionaryImport(data, words, LANGUAGE)
       if (!result.added) {
         alert(`Нових слів немає. Пропущено: ${result.skipped}.`)
         return
       }
       if (!confirm(`Додати слів: ${result.added}. Пропустити дублікати: ${result.skipped}. ` +
-          `Нових типів: ${Object.keys(result.newTypes).length}. Наявні записи не замінюються.`)) return
-      for (const [id, type] of Object.entries(result.newTypes)) {
-        TYPES[id] = type
-        addedTypeIds.push(id)
-      }
+          `Наявні записи не замінюються.`)) return
       if (!(await save(result.next))) throw new Error('Не вдалося записати словник.')
       committed = true
       words = result.next
-      refreshTypes()
+      render()
       alert(`Імпортовано: ${result.added}. Пропущено: ${result.skipped}.`)
     } catch (error) {
       if (!committed) {
-        for (const id of addedTypeIds) delete TYPES[id]
+
         alert(`Імпорт не виконано. ${error?.message || 'Невідома помилка.'}`)
       } else {
         alert('Дані збережено, але не вдалося оновити інтерфейс. Перезавантаж сторінку.')

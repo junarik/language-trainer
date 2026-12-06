@@ -1,3 +1,4 @@
+import { isQuestionType, migrateStoredWords } from './questionTypes.js';
 // Separate learning data and application settings backups, both v1.
 export const BACKUP_VERSION = 1;
 const FORMAT = 'language-trainer-data';
@@ -28,10 +29,8 @@ function uniqueIds(items, label) {
   return ids;
 }
 function validateLanguage(d, lang) {
-  assert(obj(d) && Array.isArray(d.words) && Array.isArray(d.types) && Array.isArray(d.testHistory), `Відсутні дані ${lang}.`);
+  assert(obj(d) && Array.isArray(d.words) && Array.isArray(d.testHistory), `Відсутні дані ${lang}.`);
   uniqueIds(d.words, `${lang}: слова`);
-  const typeIds = uniqueIds(d.types, `${lang}: типи`);
-  for (const t of d.types) assert(text(t.label) && str(t.instruction) && (t.difficulty === undefined || ['easy','hard'].includes(t.difficulty)), `${lang}: некоректний тип ${t.id}.`);
   const terms = new Set();
   for (const w of d.words) {
     assert(text(w.term) && strings(w.tags) && Array.isArray(w.questions) && optionalDate(w.createdAt), `${lang}: некоректне слово ${w.id}.`);
@@ -40,7 +39,6 @@ function validateLanguage(d, lang) {
     terms.add(term);
     for (const q of w.questions) {
       assert(obj(q) && text(q.type) && str(q.prompt) && strings(q.answers) && str(q.note) && (q.enabled === undefined || typeof q.enabled === 'boolean') && (q.distractors === undefined || strings(q.distractors)) && optionalDate(q.createdAt), `${lang}: некоректне запитання «${w.term}».`);
-      assert(typeIds.has(q.type) || ['definition','gap','photo','similar_meaning','similar_spelling','grammar','multi_context','reconstruct','recall'].includes(q.type), `${lang}: невідомий тип ${q.type}.`);
       assert(q.type === 'photo' ? photo(q.photo) : !!q.prompt.trim(), `${lang}: відсутній текст або фото «${w.term}».`);
       assert(!q.photo || photo(q.photo), `${lang}: некоректне фото «${w.term}».`);
     }
@@ -53,6 +51,12 @@ function validateLanguage(d, lang) {
     for (const a of r.answers) assert(obj(a) && text(a.term) && str(a.type) && str(a.prompt) && str(a.answer) && strings(a.accepted) && typeof a.ok === 'boolean' && (!a.photo || photo(a.photo)), `${lang}: пошкоджена відповідь у тесті ${r.id}.`);
     assert(r.answers.filter(a=>a.ok).length === r.correct, `${lang}: не збігається кількість правильних відповідей у тесті ${r.id}.`);
   }
+  for (const w of d.words) {
+    assert(Array.isArray(w.questions), `${lang}: відсутні запитання слова ${w.term}.`);
+    for (const q of w.questions) {
+      assert(q && isQuestionType(q.type), `${lang}: непідтримуваний тип ${q?.type} у слові ${w.term}.`);
+    }
+  }
 }
 export function validateBackup(data) {
   const legacy = data?.format === 'language-trainer-backup' && [1,2,3].includes(data.version);
@@ -63,7 +67,7 @@ export function validateBackup(data) {
     const d = data.languages[lang];
     validateLanguage(d,lang.toUpperCase());
     // Legacy full backups may contain preferences. Never restore them here.
-    result[lang] = {words:d.words,types:d.types,testHistory:d.testHistory};
+    result[lang] = {words:d.words,testHistory:d.testHistory};
   }
   return {format:FORMAT,version:BACKUP_VERSION,exportedAt:data.exportedAt,languages:result};
 }
@@ -115,8 +119,8 @@ function replaceDatabase(db, dictionary, records) {
   });
 }
 function snapshotLanguage(lang, state) {
-  if (state.dictionary !== undefined) assert(obj(state.dictionary) && Array.isArray(state.dictionary.words) && Array.isArray(state.dictionary.types), `Некоректний словник ${lang}.`);
-  return { words: state.dictionary?.words ?? [], types: state.dictionary?.types ?? [], testHistory: state.testHistory };
+  if (state.dictionary !== undefined) assert(obj(state.dictionary) && Array.isArray(state.dictionary.words), `Некоректний словник ${lang}.`);
+  return { words: migrateStoredWords(state.dictionary?.words ?? []).words, testHistory: state.testHistory };
 }
 async function readLanguage(lang) {
   const db = await openDatabase(DATABASES[lang]);
@@ -155,7 +159,7 @@ export async function restoreBackup(data, selection, schemaVersion, beforeWrite 
     for (const lang of selected) {
       if (!handles.get(lang)) handles.set(lang, await openDatabase(DATABASES[lang], schemaVersion));
       const d = data.languages[lang];
-      await replaceDatabase(handles.get(lang), { words: d.words, types: d.types }, d.testHistory);
+      await replaceDatabase(handles.get(lang), { words: d.words }, d.testHistory);
       committed.push(lang);
     }
   } catch (error) {
@@ -199,7 +203,7 @@ function validateSettingGroup(group, value) {
   const range = (x, a, b) => Number.isFinite(x) && x >= a && x <= b;
   const intRange = (x,a,b) => Number.isInteger(x) && range(x,a,b);
   const schemas = {
-    difficulty: { auto: bool, adaptive: bool, delay: bool, seconds: x=>intRange(x,1,30), types: x=>x===null || (obj(x) && Object.values(x).every(bool)) },
+    difficulty: { auto: bool, adaptive: bool, delay: bool, seconds: x=>intRange(x,1,30), types: x=>x===null || (obj(x) && Object.values(x).every(bool)), hiddenTypes: x=>strings(x) && new Set(x).size===x.length },
     mechanics: { choiceMin: x=>intRange(x,4,10), choiceMax: x=>intRange(x,4,10), tileMin: x=>intRange(x,1,3), tileMax: x=>intRange(x,1,3), tileExtras: x=>intRange(x,0,15) },
     audio: { answer: bool, celebration: bool, music: bool, effects: x=>range(x,0,100), volume: x=>range(x,0,100) },
     workspace: { count: x=>str(x) && (x==='' || (/^\d+$/.test(x) && range(Number(x),1,100))), creationPeriod: x=>['all','today','week','month'].includes(x), includeNewQuestions: bool, includeOldQuestions: bool, tags: strings, dictionaryTag: str, dictionarySearch: str, wordRankingSort: str, learnedSearch: str }

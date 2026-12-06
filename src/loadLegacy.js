@@ -1,8 +1,10 @@
+import { getQuestionTypes, migrateStoredWords } from './services/questionTypes.js';
 // Temporary compatibility layer. Execute classic scripts in their original order.
 // This keeps shared state and initialization timing intact during migration.
 let loading;
 
 export function loadLegacy() {
+  window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords });
   if (!loading) {
     loading = (async () => {
       for (const file of ["script.js", "audio.js", "main.js"]) {

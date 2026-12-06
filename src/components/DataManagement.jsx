@@ -4,7 +4,7 @@ import './DataManagement.css';
 
 const GROUPS = { difficulty: 'Складність', mechanics: 'Механіки', audio: 'Звук', workspace: 'Фільтри' };
 const PANELS = {
-  data: { title: 'Навчальні дані', description: 'Словник, запитання, фото, теги, власні типи та історія тестів.', file: 'language-trainer-data', icon: 'data', note: 'Налаштування програми не входять у цей файл.' },
+  data: { title: 'Навчальні дані', description: 'Словник, запитання, фото, теги та історія тестів.', file: 'language-trainer-data', icon: 'data', note: 'Налаштування програми не входять у цей файл.' },
   settings: { title: 'Налаштування програми', description: 'Складність, кількість відповідей, частини слів, звук і фільтри.', file: 'language-trainer-settings', icon: 'settings', note: 'Словник, фотографії та історія тестів не входять у цей файл.' }
 };
 function BackupIcon({kind}) {

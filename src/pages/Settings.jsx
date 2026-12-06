@@ -30,6 +30,12 @@ export default function Settings () {
             <p className='hint'>Усі необхідні частини зберігаються; зайві додаються окремо. Кінцева частина слова може бути коротшою.</p>
           </div>
         </div>
+        <div className='setting-block' style={{ marginTop: 12 }}>
+          <h3 className='setting-title'>Типи запитань</h3>
+          <p className='hint'>Зніми галочку, щоб приховати тип у редакторі нових запитань та тестуванні. Збережені запитання залишаються у словнику.</p>
+          <div id='questionTypeVisibility' role='group' aria-label='Видимі типи запитань'></div>
+          <p id='questionTypeVisibilityStatus' className='hint' role='status'></p>
+        </div>
         <p id='trainingSettingsStatus' className='hint' role='status'></p>
       </div>
 

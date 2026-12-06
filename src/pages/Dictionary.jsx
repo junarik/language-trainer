@@ -79,9 +79,6 @@ export default function Dictionary () {
               <span className='muted'>
                 Одне випадкове завдання на слово за раунд
               </span>
-              <button type='button' id='manageTypes'>
-                Типи запитань
-              </button>
             </div>
           </div>
           <div className='editor-layout'>
