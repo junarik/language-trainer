@@ -1829,6 +1829,7 @@ function render () {
         'danger'
       )
     )
+    row.classList.add('dictionary-compact-row')
     row.append(details, actions)
     $('wordList').append(row)
   }

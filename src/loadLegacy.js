@@ -10,7 +10,9 @@ export function loadLegacy() {
       for (const file of ["script.js", "audio.js", "main.js"]) {
         await new Promise((resolve, reject) => {
           const script = document.createElement("script");
-          script.src = new URL(`legacy/${file}`, document.baseURI).href;
+          const legacyUrl = new URL(`legacy/${file}`, document.baseURI);
+          if (file === 'script.js') legacyUrl.searchParams.set('ui', 'dict-compact-3');
+          script.src = legacyUrl.href;
           script.async = false;
           script.onload = resolve;
           script.onerror = () => reject(new Error(`Не вдалося завантажити ${file}`));
