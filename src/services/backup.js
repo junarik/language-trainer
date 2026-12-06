@@ -1,9 +1,8 @@
-// Full local backup v1. Older exported files remain readable.
+// Separate learning data and application settings backups, both v1.
 export const BACKUP_VERSION = 1;
-const FORMAT = 'language-trainer-backup';
+const FORMAT = 'language-trainer-data';
 const DATABASES = { de: 'LanguageTrainerDB', en: 'LanguageTrainerDB-EN' };
 const STORES = ['dictionary', 'testHistory'];
-const SETTINGS = ['language-trainer-workspace-v1', 'language-trainer-difficulty-settings-v1', 'language-trainer-audio-settings-v1', 'language-trainer-mechanics-v1'];
 const own = (o,k) => Object.hasOwn(o,k);
 const obj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = v => typeof v === 'string';
@@ -20,30 +19,6 @@ function languages(selection) {
   assert(['all','de','en'].includes(selection), 'Некоректний вибір мови.');
   return selection === 'all' ? ['de','en'] : [selection];
 }
-function readSettings(lang) {
-  return Object.fromEntries(SETTINGS.map(k => [k, localStorage.getItem(key(k,lang))]));
-}
-function writeSettings(lang, data) {
-  for (const k of SETTINGS) if (own(data,k)) {
-    if (data[k] === null) localStorage.removeItem(key(k,lang));
-    else localStorage.setItem(key(k,lang),data[k]);
-  }
-}
-function validateSettings(settings, lang) {
-  assert(obj(settings), `Некоректні налаштування ${lang}.`);
-  for (const k of Object.keys(settings)) {
-    assert(SETTINGS.includes(k), `Невідомий ключ налаштувань ${lang}.`);
-    const v = settings[k];
-    if (v !== null) {
-      assert(str(v), `Некоректне значення налаштувань ${lang}.`);
-      let p;
-      try { p = JSON.parse(v); } catch { fail(`Пошкоджені налаштування ${lang}.`); }
-      assert(obj(p), `Некоректні налаштування ${lang}.`);
-      if (k.includes('difficulty') && own(p,'types')) assert(p.types === null || (obj(p.types) && Object.values(p.types).every(x=>typeof x==='boolean')), `Некоректні типи налаштувань ${lang}.`);
-      if (k.includes('workspace') && own(p,'tags')) assert(strings(p.tags), `Некоректні теги налаштувань ${lang}.`);
-    }
-  }
-}
 function uniqueIds(items, label) {
   const ids = new Set();
   for (const item of items) {
@@ -52,7 +27,7 @@ function uniqueIds(items, label) {
   }
   return ids;
 }
-function validateLanguage(d, lang, version) {
+function validateLanguage(d, lang) {
   assert(obj(d) && Array.isArray(d.words) && Array.isArray(d.types) && Array.isArray(d.testHistory), `Відсутні дані ${lang}.`);
   uniqueIds(d.words, `${lang}: слова`);
   const typeIds = uniqueIds(d.types, `${lang}: типи`);
@@ -78,23 +53,19 @@ function validateLanguage(d, lang, version) {
     for (const a of r.answers) assert(obj(a) && text(a.term) && str(a.type) && str(a.prompt) && str(a.answer) && strings(a.accepted) && typeof a.ok === 'boolean' && (!a.photo || photo(a.photo)), `${lang}: пошкоджена відповідь у тесті ${r.id}.`);
     assert(r.answers.filter(a=>a.ok).length === r.correct, `${lang}: не збігається кількість правильних відповідей у тесті ${r.id}.`);
   }
-  if (own(d,'settings')) validateSettings(d.settings,lang);
-  else assert(version !== 3, `Відсутні налаштування ${lang}.`);
 }
 export function validateBackup(data) {
-  assert(obj(data) && data.format === FORMAT && [1,2,3].includes(data.version) && date(data.exportedAt) && obj(data.languages), 'Потрібна повна резервна копія Language Trainer (JSON v1–v3).');
-  // Avoid special property names being passed to legacy object consumers.
-  const stack = [data];
-  while (stack.length) {
-    const item = stack.pop();
-    if (!item || typeof item !== 'object') continue;
-    for (const k of Object.keys(item)) {
-      assert(!['__proto__','constructor','prototype'].includes(k), 'Небезпечний ключ у файлі.');
-      if (item[k] && typeof item[k] === 'object') stack.push(item[k]);
-    }
+  const legacy = data?.format === 'language-trainer-backup' && [1,2,3].includes(data.version);
+  assert(obj(data) && (legacy || (data.format === FORMAT && data.version === 1)) && date(data.exportedAt) && obj(data.languages), 'Потрібен файл навчальних даних, а не налаштувань.');
+  noSpecialKeys(data);
+  const result = {};
+  for (const lang of ['de','en']) {
+    const d = data.languages[lang];
+    validateLanguage(d,lang.toUpperCase());
+    // Legacy full backups may contain preferences. Never restore them here.
+    result[lang] = {words:d.words,types:d.types,testHistory:d.testHistory};
   }
-  for (const lang of ['de','en']) validateLanguage(data.languages[lang], lang.toUpperCase(), data.version);
-  return data;
+  return {format:FORMAT,version:BACKUP_VERSION,exportedAt:data.exportedAt,languages:result};
 }
 function openDatabase(name, createVersion = null) {
   return new Promise((resolve,reject) => {
@@ -116,7 +87,7 @@ function openDatabase(name, createVersion = null) {
 }
 function checkSchema(db) {
   const names = Array.from(db.objectStoreNames);
-  assert(db.version === 1 && STORES.every(n=>names.includes(n)) && names.every(n=>STORES.includes(n)), `Непідтримувана структура ${db.name}.`);
+  assert([1, 3].includes(db.version) && STORES.every(n=>names.includes(n)) && names.every(n=>STORES.includes(n)), `Непідтримувана структура ${db.name}.`);
 }
 function readDatabase(db) {
   if (!db) return Promise.resolve({dictionary:undefined,testHistory:[]});
@@ -143,70 +114,168 @@ function replaceDatabase(db, dictionary, records) {
     } catch (error) { tx.abort(); reject(error); }
   });
 }
-function snapshotLanguage(lang, db, state) {
+function snapshotLanguage(lang, state) {
   if (state.dictionary !== undefined) assert(obj(state.dictionary) && Array.isArray(state.dictionary.words) && Array.isArray(state.dictionary.types), `Некоректний словник ${lang}.`);
-  return {databaseVersion:db?.version ?? null,words:state.dictionary?.words ?? [],types:state.dictionary?.types ?? [],testHistory:state.testHistory,settings:readSettings(lang)};
+  return { words: state.dictionary?.words ?? [], types: state.dictionary?.types ?? [], testHistory: state.testHistory };
 }
 async function readLanguage(lang) {
   const db = await openDatabase(DATABASES[lang]);
-  try { return snapshotLanguage(lang,db,await readDatabase(db)); }
+  try { return snapshotLanguage(lang, await readDatabase(db)); }
   finally { db?.close(); }
 }
-function makeBackup(de,en) {
-  const hash = location.hash.toLowerCase();
-  return {format:FORMAT,version:BACKUP_VERSION,exportedAt:new Date().toISOString(),activeLanguage:hash==='#en'||hash==='#de'?hash.slice(1):localStorage.getItem('language-trainer-active-language-v1')==='en'?'en':'de',languages:{de,en}};
+function envelope(format, de, en) {
+  return { format, version: BACKUP_VERSION, exportedAt: new Date().toISOString(), languages: { de, en } };
 }
 export async function createBackup() {
-  return makeBackup(await readLanguage('de'),await readLanguage('en'));
+  return envelope(FORMAT, await readLanguage('de'), await readLanguage('en'));
 }
-export function downloadBackup(backup, prefix='language-trainer-backup') {
-  const blob = new Blob([JSON.stringify(backup)],{type:'application/json;charset=utf-8'});
+export function downloadBackup(backup, prefix = backup.format) {
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob), link = document.createElement('a');
   link.href = url;
-  link.download = `${prefix}-${backup.exportedAt.replace(/[:.]/g,'-')}.json`;
+  link.download = `${prefix}-${backup.exportedAt.replace(/[:.]/g, '-')}.json`;
   try { document.body.append(link); link.click(); }
-  finally { link.remove(); setTimeout(()=>URL.revokeObjectURL(url),30000); }
+  finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); }
 }
-export async function restoreBackup(data, selection, schemaVersion, beforeWrite=downloadBackup) {
-  validateBackup(data);
+export async function restoreBackup(data, selection, schemaVersion, beforeWrite = downloadBackup) {
+  data = validateBackup(data);
   const selected = languages(selection);
-  assert(schemaVersion === 1, 'Невідома версія схеми програми.');
-  const handles = new Map(), previous = new Map(), committed = [], settingsTouched = [];
+  assert([1, 3].includes(schemaVersion), 'Невідома версія схеми програми.');
+  const handles = new Map(), previous = new Map(), committed = [];
   try {
-    // Preflight both databases before any writes; keep raw snapshots for rollback.
     const snapshot = {};
-    for (const lang of ['de','en']) {
+    for (const lang of ['de', 'en']) {
       const db = await openDatabase(DATABASES[lang]);
-      handles.set(lang,db);
+      handles.set(lang, db);
       const state = await readDatabase(db);
-      snapshot[lang] = snapshotLanguage(lang,db,state);
-      previous.set(lang,{...state,settings:snapshot[lang].settings});
-      if (db && db.version > schemaVersion) fail('База новіша за програму. Онови програму.');
+      snapshot[lang] = snapshotLanguage(lang, state);
+      previous.set(lang, state);
     }
-    await beforeWrite(makeBackup(snapshot.de,snapshot.en),'language-trainer-before-import');
+    await beforeWrite(envelope(FORMAT, snapshot.de, snapshot.en), 'language-trainer-data-before-import');
     for (const lang of selected) {
-      if (!handles.get(lang)) handles.set(lang,await openDatabase(DATABASES[lang],schemaVersion));
+      if (!handles.get(lang)) handles.set(lang, await openDatabase(DATABASES[lang], schemaVersion));
       const d = data.languages[lang];
-      await replaceDatabase(handles.get(lang),{words:d.words,types:d.types},d.testHistory);
+      await replaceDatabase(handles.get(lang), { words: d.words, types: d.types }, d.testHistory);
       committed.push(lang);
-    }
-    for (const lang of selected) {
-      if (!own(data.languages[lang], 'settings')) continue;
-      settingsTouched.push(lang); writeSettings(lang,data.languages[lang].settings);
     }
   } catch (error) {
     const failures = [];
-    for (const lang of settingsTouched.reverse()) {
-      try { writeSettings(lang,previous.get(lang).settings); } catch { failures.push(lang+' (налаштування)'); }
-    }
     for (const lang of committed.reverse()) {
       const old = previous.get(lang);
-      try { await replaceDatabase(handles.get(lang),old.dictionary,old.testHistory); } catch { failures.push(lang+' (база)'); }
+      try { await replaceDatabase(handles.get(lang), old.dictionary, old.testHistory); }
+      catch { failures.push(lang); }
     }
     if (failures.length) {
-      const e = new Error(`Не вдалося повністю відкотити зміни: ${failures.join(', ')}. Використай резервну копію before-import.`);
+      const e = new Error(`Не вдалося відкотити зміни ${failures.join(', ')}. Використай копію data-before-import.`);
       e.rollbackFailed = true; throw e;
     }
     throw error;
   } finally { for (const db of handles.values()) db?.close(); }
+}
+
+// Settings backups use readable JSON objects, not JSON strings inside JSON.
+const SETTINGS_FORMAT = 'language-trainer-settings';
+const SETTINGS_KEYS = Object.freeze({
+  difficulty: 'language-trainer-difficulty-settings-v1',
+  mechanics: 'language-trainer-mechanics-v1',
+  audio: 'language-trainer-audio-settings-v1',
+  workspace: 'language-trainer-workspace-v1'
+});
+function noSpecialKeys(value) {
+  const stack = [value];
+  while (stack.length) {
+    const item = stack.pop();
+    if (!item || typeof item !== 'object') continue;
+    for (const k of Object.keys(item)) {
+      assert(!['__proto__', 'constructor', 'prototype'].includes(k), 'Небезпечний ключ у файлі.');
+      if (item[k] && typeof item[k] === 'object') stack.push(item[k]);
+    }
+  }
+}
+function validateSettingGroup(group, value) {
+  if (value === null) return;
+  assert(obj(value), `Некоректна група ${group}.`);
+  const bool = x => typeof x === 'boolean';
+  const range = (x, a, b) => Number.isFinite(x) && x >= a && x <= b;
+  const intRange = (x,a,b) => Number.isInteger(x) && range(x,a,b);
+  const schemas = {
+    difficulty: { auto: bool, adaptive: bool, delay: bool, seconds: x=>intRange(x,1,30), types: x=>x===null || (obj(x) && Object.values(x).every(bool)) },
+    mechanics: { choiceMin: x=>intRange(x,4,10), choiceMax: x=>intRange(x,4,10), tileMin: x=>intRange(x,1,3), tileMax: x=>intRange(x,1,3), tileExtras: x=>intRange(x,0,15) },
+    audio: { answer: bool, celebration: bool, music: bool, effects: x=>range(x,0,100), volume: x=>range(x,0,100) },
+    workspace: { count: x=>str(x) && (x==='' || (/^\d+$/.test(x) && range(Number(x),1,100))), creationPeriod: x=>['all','today','week','month'].includes(x), includeNewQuestions: bool, includeOldQuestions: bool, tags: strings, dictionaryTag: str, dictionarySearch: str, wordRankingSort: str, learnedSearch: str }
+  };
+  for (const [k,v] of Object.entries(value)) {
+    assert(own(schemas[group], k) && schemas[group][k](v), `Некоректне налаштування ${group}.${k}.`);
+  }
+  if (group === 'mechanics') {
+    assert((value.choiceMin ?? 5) <= (value.choiceMax ?? 8) && (value.tileMin ?? 2) <= (value.tileMax ?? 3), 'Мінімум не може перевищувати максимум.');
+  }
+}
+function parseStored(raw, label) {
+  if (raw === null) return null;
+  assert(str(raw), `Некоректне значення ${label}.`);
+  try { return JSON.parse(raw); } catch { fail(`Пошкоджені налаштування ${label}.`); }
+}
+function readRawSettings(lang) {
+  return Object.fromEntries(Object.entries(SETTINGS_KEYS).map(([group,base])=>[group,localStorage.getItem(key(base,lang))]));
+}
+function decodeSettings(raw) {
+  return Object.fromEntries(Object.entries(raw).map(([group,value])=>[group,parseStored(value,group)]));
+}
+function writeRawSettings(lang, raw) {
+  for (const [group,base] of Object.entries(SETTINGS_KEYS)) {
+    if (!own(raw,group)) continue;
+    if (raw[group] === null) localStorage.removeItem(key(base,lang));
+    else localStorage.setItem(key(base,lang),raw[group]);
+  }
+}
+export function createSettingsBackup() {
+  return envelope(SETTINGS_FORMAT,decodeSettings(readRawSettings('de')),decodeSettings(readRawSettings('en')));
+}
+export function validateSettingsBackup(data) {
+  assert(obj(data) && obj(data.languages) && date(data.exportedAt), 'Некоректний JSON налаштувань.');
+  const legacy = data.format === 'language-trainer-backup' && [1,2,3].includes(data.version);
+  assert(legacy || (data.format === SETTINGS_FORMAT && data.version === 1), 'Потрібен файл налаштувань, а не навчальних даних.');
+  noSpecialKeys(data);
+  const result = {};
+  for (const lang of ['de','en']) {
+    const d = data.languages[lang];
+    assert(obj(d), `Відсутні налаштування ${lang.toUpperCase()}.`);
+    let groups = d;
+    if (legacy) {
+      assert(obj(d.settings), `У старій копії немає налаштувань ${lang.toUpperCase()}.`);
+      groups = Object.fromEntries(Object.entries(SETTINGS_KEYS).filter(([,base])=>own(d.settings,base)).map(([group,base])=>[group,parseStored(d.settings[base],group)]));
+    }
+    noSpecialKeys(groups);
+    assert(Object.keys(groups).length > 0, `Немає груп налаштувань ${lang.toUpperCase()}.`);
+    for (const [group,value] of Object.entries(groups)) {
+      assert(own(SETTINGS_KEYS,group), `Невідома група ${group}.`);
+      validateSettingGroup(group,value);
+    }
+    result[lang] = groups;
+  }
+  return {format: SETTINGS_FORMAT, version: BACKUP_VERSION, exportedAt: data.exportedAt, languages: result};
+}
+export async function restoreSettingsBackup(data, selection, beforeWrite = downloadBackup) {
+  data = validateSettingsBackup(data);
+  const selected = languages(selection), previous = {}, touched = [];
+  for (const lang of ['de','en']) previous[lang] = readRawSettings(lang);
+  await beforeWrite(envelope(SETTINGS_FORMAT,decodeSettings(previous.de),decodeSettings(previous.en)), 'language-trainer-settings-before-import');
+  try {
+    for (const lang of selected) {
+      touched.push(lang);
+      const raw = Object.fromEntries(Object.entries(data.languages[lang]).map(([group,value])=>[group,value===null?null:JSON.stringify(value)]));
+      writeRawSettings(lang,raw);
+    }
+  } catch (error) {
+    const failures=[];
+    for (const lang of touched.reverse()) {
+      try { writeRawSettings(lang,previous[lang]); } catch { failures.push(lang); }
+    }
+    if (failures.length) {
+      const e = new Error(`Не вдалося відкотити налаштування ${failures.join(', ')}. Використай копію settings-before-import.`);
+      e.rollbackFailed=true; throw e;
+    }
+    throw error;
+  }
 }

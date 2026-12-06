@@ -3555,6 +3555,8 @@ window.languageTrainerBeginBackupRestore = function () {
   if (!db || !$('storageStatus').hidden || document.querySelector('main').inert ||
       writeBusy || switchingLanguage || startedAt !== null || pendingResult)
     throw new Error('Спочатку заверши тест і збережи його результат.');
+  if (typeof dictionaryImportBusy !== 'undefined' && dictionaryImportBusy)
+    throw new Error('Спочатку заверши імпорт словника.');
   if (hasDraft()) throw new Error('Спочатку збережи або скасуй чернетку слова.');
   setWriteBusy(true);
   // main.js saves the old DOM preferences on pagehide; suppress that write
