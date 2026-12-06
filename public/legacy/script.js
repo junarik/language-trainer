@@ -3056,7 +3056,7 @@ function learningData () {
     const day = localDay(r.finishedAt)
     let d = daily.get(day)
     if (!d) {
-      d = { correct: new Set(), attempts: 0 }
+      d = { attempts: 0 }
       daily.set(day, d)
     }
     for (const a of r.answers || []) {
@@ -3066,7 +3066,7 @@ function learningData () {
       if (!w) {
         w = {
           term: key,
-          first: null,
+          first: r.finishedAt,
           last: r.finishedAt,
           right: 0,
           total: 0,
@@ -3074,22 +3074,16 @@ function learningData () {
           tags: [...(tagsByTerm.get(key) || [])]
         }
         map.set(key, w)
+        firstDays.set(day, (firstDays.get(day) || 0) + 1)
       }
       w.last = r.finishedAt
       w.total++
       d.attempts++
       w.attempts.push({ date: r.finishedAt, a })
-      if (a.ok) {
-        w.right++
-        d.correct.add(key)
-        if (!w.first) {
-          w.first = r.finishedAt
-          firstDays.set(day, (firstDays.get(day) || 0) + 1)
-        }
-      }
+      if (a.ok) w.right++
     }
   }
-  return { items: [...map.values()].filter(w => w.right > 0), daily, firstDays }
+  return { items: [...map.values()], daily, firstDays }
 }
 function learningPeriod (days, data) {
   const now = new Date(),
@@ -3097,7 +3091,7 @@ function learningPeriod (days, data) {
   start.setDate(start.getDate() - days + 1)
   const first = localDay(start)
   let sum = 0
-  for (const [d, n] of data.firstDays) if (d < first) sum += n
+  for (const [d, day] of data.daily) if (d < first) sum += day.attempts
   const baseline = sum,
     points = []
   for (let i = 0; i < days; i++) {
@@ -3106,13 +3100,13 @@ function learningPeriod (days, data) {
     const key = localDay(date),
       newWords = data.firstDays.get(key) || 0,
       day = data.daily.get(key)
-    sum += newWords
+    sum += day?.attempts || 0
     points.push({
       date,
       key,
       newWords,
       total: sum,
-      daily: day?.correct.size || 0,
+      daily: day?.attempts || 0,
       attempts: day?.attempts || 0
     })
   }
@@ -3188,8 +3182,8 @@ function drawLearningChart (data) {
   $('chartDay').value = points.length - 1
   $('chartMetricLabel').textContent =
     chartMode === 'daily'
-      ? 'Правильно відгадано сьогодні'
-      : 'Усього відгаданих слів'
+      ? 'Відповідей сьогодні'
+      : 'Усього відповідей'
   $('chartValue').textContent = values.at(-1)
   $('chartChange').textContent =
     chartMode === 'daily'
@@ -3199,8 +3193,8 @@ function drawLearningChart (data) {
     'aria-label',
     `Графік: ${chartDays} днів, ${
       chartMode === 'daily'
-        ? 'правильно відгадані різні слова за день'
-        : 'накопичена кількість відгаданих слів'
+        ? 'кількість відповідей за день'
+        : 'накопичена кількість відповідей'
     }`
   )
   for (const b of document.querySelectorAll('[data-chart-days]'))
@@ -3233,7 +3227,7 @@ function selectChartDay (i) {
   })
   $(
     'chartSelectedInfo'
-  ).textContent = `Усього: ${p.total} · Нових: ${p.newWords} · За день: ${p.daily}`
+  ).textContent = `Усього відповідей: ${p.total} · За день: ${p.daily}`
   $('chartDay').setAttribute(
     'aria-valuetext',
     $('chartSelectedDate').textContent +
@@ -3261,15 +3255,19 @@ function renderLearnedList (data = learningData()) {
     first: (a, b) => Date.parse(b.first) - Date.parse(a.first),
     az: (a, b) => a.term.localeCompare(b.term),
     accuracy: (a, b) => a.right / a.total - b.right / b.total,
-    attempts: (a, b) => b.total - a.total
+    attempts: (a, b) => b.total - a.total,
+    correct: (a, b) => b.right - a.right,
+    errors: (a, b) => (b.total - b.right) - (a.total - a.right)
   }
-  filtered.sort((a, b) => cmp[mode](a, b) || a.term.localeCompare(b.term))
+  const byAttempts = (a, b) => cmp.attempts(a, b) || a.term.localeCompare(b.term)
+  const ranks = new Map([...data.items].sort(byAttempts).map((w, i) => [w, i + 1]))
+  filtered.sort((a, b) => (cmp[mode] || cmp.attempts)(a, b) || a.term.localeCompare(b.term))
   $('learnedCount').textContent = `(${filtered.length}${
     q ? ' / ' + data.items.length : ''
   })`
   $('learnedEmpty').textContent = q
     ? 'Нічого не знайдено.'
-    : 'Поки що немає вивчених слів. Пройди тест, щоб почати.'
+    : 'Поки що немає відповідей. Пройди тест, щоб почати.'
   $('learnedEmpty').hidden = !!filtered.length
   $('learnedTableWrap').hidden = !filtered.length
   const body = $('learnedRows')
@@ -3277,7 +3275,7 @@ function renderLearnedList (data = learningData()) {
   for (const w of filtered) {
     const row = element('tr'),
       term = element('td')
-    term.append(element('strong', w.term))
+    term.append(element('strong', `${ranks.get(w)}. ${w.term}`))
     if (w.tags.length) {
       const tags = element('div', '', 'learned-tags')
       for (const t of w.tags) tags.append(element('span', t, 'badge'))
@@ -3288,7 +3286,8 @@ function renderLearnedList (data = learningData()) {
       [dateText(w.first), ''],
       [dateText(w.last), ''],
       [String(w.total), ''],
-      [`${w.right} / ${w.total}`, 'good'],
+      [String(w.right), 'good'],
+      [String(w.total - w.right), 'bad'],
       [accuracy(w.right, w.total), 'history-percent']
     ])
       row.append(element('td', v, c))
@@ -3372,7 +3371,7 @@ function saveWorkspace () {
         ),
         dictionaryTag: $('dictionaryTag').value,
         dictionarySearch: $('dictionarySearch').value,
-        learnedSort: $('learnedSort').value,
+        wordRankingSort: $('learnedSort').value,
         learnedSearch: $('learnedSearch').value,
         chartDays,
         chartMode
@@ -3395,8 +3394,10 @@ function restoreWorkspace () {
     const tags = new Set(Array.isArray(p.tags) ? p.tags : [])
     for (const i of $('tagFilters').querySelectorAll('input'))
       i.checked = tags.has(i.value)
-    for (const id of ['dictionaryTag', 'learnedSort'])
-      if ([...$(id).options].some(o => o.value === p[id])) $(id).value = p[id]
+    for (const id of ['dictionaryTag', 'learnedSort']) {
+      const value = id === 'learnedSort' ? p.wordRankingSort : p[id]
+      if ([...$(id).options].some(o => o.value === value)) $(id).value = value
+    }
     for (const id of ['dictionarySearch', 'learnedSearch'])
       if (typeof p[id] === 'string') $(id).value = p[id]
     if ([30, 90, 180, 365].includes(p.chartDays)) chartDays = p.chartDays

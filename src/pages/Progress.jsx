@@ -7,18 +7,18 @@ export default function Progress() {
         <div className="list-head">
           <div>
             <h2>Мій прогрес</h2>
-            <p className="muted">Історія засвоєння лексики за результатами тестів</p>
+            <p className="muted">Статистика відповідей у тестах</p>
           </div>
           <span className="badge">Статистика</span>
         </div>
         <div className="history-summary">
           <div className="history-stat">
             <strong id="learnedTotal">0</strong>
-            <span>Слів із правильною відповіддю</span>
+            <span>Слів із відповідями</span>
           </div>
           <div className="history-stat">
             <strong id="learnedNew">0</strong>
-            <span>Вперше відгадано за рік</span>
+            <span>Вперше перевірено за рік</span>
           </div>
           <div className="history-stat">
             <strong id="learnedDays">0</strong>
@@ -28,7 +28,7 @@ export default function Progress() {
         <div className="learning-chart-card">
           <div className="learning-chart-head">
             <div>
-              <span className="muted" id="chartMetricLabel">Усього відгаданих слів</span>
+              <span className="muted" id="chartMetricLabel">Усього відповідей</span>
               <div className="chart-value">
                 <strong id="chartValue">0</strong>
                 <span id="chartChange">+0</span>
@@ -42,10 +42,10 @@ export default function Progress() {
             </div>
           </div>
           <div className="chart-mode" aria-label="Показник графіка">
-            <button type="button" data-chart-mode="cumulative" aria-pressed="true">Загальний прогрес</button>
-            <button type="button" data-chart-mode="daily" aria-pressed="false">Слова за день</button>
+            <button type="button" data-chart-mode="cumulative" aria-pressed="true">Усі відповіді</button>
+            <button type="button" data-chart-mode="daily" aria-pressed="false">Відповіді за день</button>
           </div>
-          <svg id="learningChart" viewBox="0 0 760 270" role="img" aria-label="Графік навчання за рік">
+          <svg id="learningChart" viewBox="0 0 760 270" role="img" aria-label="Графік відповідей">
             <defs>
               <linearGradient id="learningFill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#58cc02" stopOpacity=".25"></stop>
@@ -73,31 +73,34 @@ export default function Progress() {
       <div className="card">
         <div className="list-head learned-list-head">
           <h2>
-            {"Вивчені слова "}
+            {"Рейтинг слів "}
             <span id="learnedCount" className="muted"></span>
           </h2>
           <div className="learned-tools">
-            <input id="learnedSearch" type="search" placeholder="Пошук слова або тегу…" aria-label="Пошук вивчених слів" />
-            <select id="learnedSort" aria-label="Сортування вивчених слів">
+            <input id="learnedSearch" type="search" placeholder="Пошук слова або тегу…" aria-label="Пошук слів у рейтингу" />
+            <select id="learnedSort" aria-label="Сортування рейтингу слів" defaultValue="attempts">
+              <option value="attempts">Найбільше відповідей</option>
+              <option value="correct">Найбільше правильних</option>
+              <option value="errors">Найбільше помилок</option>
               <option value="recent">Остання перевірка</option>
-              <option value="first">Нещодавно вивчені</option>
+              <option value="first">Перша перевірка (найновіші)</option>
               <option value="az">A → Z</option>
               <option value="accuracy">Найнижча точність</option>
-              <option value="attempts">Найбільше спроб</option>
             </select>
           </div>
         </div>
-        <p className="muted">Слово потрапляє сюди після першої правильної відповіді. Це показник перевіреного пригадування, а не гарантія довготривалого запам’ятовування.</p>
-        <p id="learnedEmpty" className="muted">Поки що немає вивчених слів.</p>
+        <p className="muted">Рейтинг за кількістю спроб, включно з правильними, неправильними та пропущеними відповідями. Номер біля слова — його місце за кількістю спроб.</p>
+        <p id="learnedEmpty" className="muted">Поки що немає відповідей.</p>
         <div id="learnedTableWrap" className="history-scroll" hidden>
           <table className="history-table learned-table">
             <thead>
               <tr>
-                <th>Слово / теги</th>
-                <th>Перша правильна</th>
+                <th>Місце · Слово / теги</th>
+                <th>Перша спроба</th>
                 <th>Остання перевірка</th>
                 <th>Спроби</th>
                 <th>Правильно</th>
+                <th>Помилки / пропуски</th>
                 <th>Точність</th>
                 <th>Деталі</th>
               </tr>
