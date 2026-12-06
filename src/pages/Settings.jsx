@@ -4,6 +4,35 @@ import DataManagement from '../components/DataManagement.jsx'
 export default function Settings () {
   return (
     <section id='settings' role='tabpanel' aria-labelledby='settingsTab' hidden>
+      <div className='card' id='trainingMechanicsSettings'>
+        <div className='list-head'>
+          <h2>Налаштування тестування</h2>
+          <button type='button' id='resetTrainingSettings'>Скинути налаштування (Reset)</button>
+        </div>
+        <p className='hint'>Reset повертає стандартні параметри тестування, механіки й звуку для поточної мови. Словник, історія та Events не видаляються.</p>
+        <div className='audio-settings-grid'>
+          <div className='setting-block'>
+            <h3 className='setting-title'>Вибір відповіді</h3>
+            <label htmlFor='trainingChoiceMin'>Мінімум варіантів (4–10)</label>
+            <input id='trainingChoiceMin' type='number' min='4' max='10' step='1' defaultValue='5' />
+            <label htmlFor='trainingChoiceMax'>Максимум варіантів (4–10)</label>
+            <input id='trainingChoiceMax' type='number' min='4' max='10' step='1' defaultValue='8' />
+            <p className='hint'>Одна правильна відповідь, решта неправильні. Кількість випадкова в межах діапазону; якщо бракує слів, може бути менше. Власні неправильні варіанти мають пріоритет.</p>
+          </div>
+          <div className='setting-block'>
+            <h3 className='setting-title'>Складання з частин</h3>
+            <label htmlFor='trainingTileMin'>Мінімум літер у частині (1–3)</label>
+            <input id='trainingTileMin' type='number' min='1' max='3' step='1' defaultValue='2' />
+            <label htmlFor='trainingTileMax'>Максимум літер у частині (1–3)</label>
+            <input id='trainingTileMax' type='number' min='1' max='3' step='1' defaultValue='3' />
+            <label htmlFor='trainingTileExtras'>Кількість зайвих частин (0–15)</label>
+            <input id='trainingTileExtras' type='number' min='0' max='15' step='1' defaultValue='3' />
+            <p className='hint'>Усі необхідні частини зберігаються; зайві додаються окремо. Кінцева частина слова може бути коротшою.</p>
+          </div>
+        </div>
+        <p id='trainingSettingsStatus' className='hint' role='status'></p>
+      </div>
+
       <div className='card'>
         <div className='list-head'>
           <h2>Налаштування</h2>

@@ -951,6 +951,87 @@ function spellingScore (a, b) {
   }
   return 1 - prev[b.length] / Math.max(1, a.length, b.length)
 }
+
+// User-configurable training mechanics (separate for each language).
+const TRAINING_MECHANICS_KEY = languageKey('language-trainer-mechanics-v1')
+const TRAINING_DEFAULTS = Object.freeze({ choiceMin: 5, choiceMax: 8, tileMin: 2, tileMax: 3, tileExtras: 3 })
+const trainingMechanics = { ...TRAINING_DEFAULTS }
+function clampTraining(value, min, max, fallback) {
+  const n = value === '' || value == null ? NaN : Number(value)
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback
+}
+function normalizeTraining(p = {}) {
+  const choiceMin = clampTraining(p.choiceMin, 4, 10, 5)
+  const tileMin = clampTraining(p.tileMin, 1, 3, 2)
+  return { choiceMin,
+    choiceMax: Math.max(choiceMin, clampTraining(p.choiceMax, 4, 10, 8)),
+    tileMin, tileMax: Math.max(tileMin, clampTraining(p.tileMax, 1, 3, 3)),
+    tileExtras: clampTraining(p.tileExtras, 0, 15, 3) }
+}
+function randomTrainingCount(min, max) {
+  return min + Math.floor(Math.random() * (max - min + 1))
+}
+const trainingFields = { choiceMin: 'trainingChoiceMin', choiceMax: 'trainingChoiceMax',
+  tileMin: 'trainingTileMin', tileMax: 'trainingTileMax', tileExtras: 'trainingTileExtras' }
+function syncTrainingFields() {
+  for (const [key, id] of Object.entries(trainingFields)) $(id).value = String(trainingMechanics[key])
+  $('trainingChoiceMax').min = String(trainingMechanics.choiceMin)
+  $('trainingTileMax').min = String(trainingMechanics.tileMin)
+}
+function saveTrainingMechanics() {
+  try { localStorage.setItem(TRAINING_MECHANICS_KEY, JSON.stringify(trainingMechanics)) }
+  catch { $('trainingSettingsStatus').textContent = 'Не вдалося зберегти налаштування у браузері.'; return false }
+  return true
+}
+function initTrainingMechanics() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TRAINING_MECHANICS_KEY) || 'null')
+    if (saved && typeof saved === 'object') Object.assign(trainingMechanics, normalizeTraining(saved))
+  } catch {}
+  syncTrainingFields()
+  for (const id of Object.values(trainingFields)) $(id).addEventListener('change', () => {
+    const draft = Object.fromEntries(Object.entries(trainingFields).map(([k, field]) => [k, $(field).value]))
+    // If the user lowers a maximum below its minimum, lower the minimum too.
+    if (id === 'trainingChoiceMax' && Number(draft.choiceMax) < Number(draft.choiceMin)) draft.choiceMin = draft.choiceMax
+    if (id === 'trainingTileMax' && Number(draft.tileMax) < Number(draft.tileMin)) draft.tileMin = draft.tileMax
+    Object.assign(trainingMechanics, normalizeTraining(draft))
+    syncTrainingFields()
+    if (saveTrainingMechanics()) $('trainingSettingsStatus').textContent = 'Збережено.'
+  })
+  $('resetTrainingSettings').addEventListener('click', () => {
+    if (startedAt !== null) { $('trainingSettingsStatus').textContent = 'Спочатку заверши поточний тест.'; return }
+    if (!confirm('Повернути налаштування механіки, тестування та звуку для поточної мови? Словник та історія залишаться.')) return
+    Object.assign(trainingMechanics, TRAINING_DEFAULTS)
+    syncTrainingFields()
+    const saved = saveTrainingMechanics()
+    $('testWordCount').value = '100'
+    $('creationPeriod').value = 'today'
+    $('includeNewQuestions').checked = false
+    $('includeOldQuestions').checked = false
+    for (const i of $('tagFilters').querySelectorAll('input[type=checkbox]')) i.checked = false
+    for (const i of $('typeFilters').querySelectorAll('input[type=checkbox]')) i.checked = true
+    difficultyPreferences.auto = true
+    difficultyPreferences.adaptive = false
+    $('autoHard').checked = true
+    $('adaptiveDifficulty').checked = false
+    $('recallDelay').checked = false
+    $('delaySeconds').value = '5'
+    $('delaySeconds').disabled = true
+    saveDifficultySettings()
+    updateAvailability()
+    saveWorkspace()
+    for (const id of ['answerSound', 'celebrationSound', 'adaptiveMusic']) $(id).checked = true
+    $('effectVolume').value = '70'
+    $('musicVolume').value = '25'
+    musicPreview = false
+    updateSoundControls()
+    saveSoundSettings()
+    syncMusic()
+    if (saved) $('trainingSettingsStatus').textContent = 'Відновлено стандартні налаштування поточної мови.'
+  })
+}
+initTrainingMechanics()
+
 function choiceOptions (w, source = words) {
   const accepted = answersFor(w, w.q),
     main = normalize(accepted[0]),
@@ -968,9 +1049,9 @@ function choiceOptions (w, source = words) {
   }
   for (const value of uniqueOptions(w.q.distractors)
     .filter(v => !excluded.has(optionKey(v)))
-    .slice(0, 7))
+    .slice(0, trainingMechanics.choiceMax - 1))
     add(value)
-  const target = Math.max(options.length, 5 + Math.floor(Math.random() * 4))
+  const target = Math.max(options.length, randomTrainingCount(trainingMechanics.choiceMin, trainingMechanics.choiceMax))
   const tags = new Set((w.tags || []).map(optionKey))
   const ranked = shuffled(source.filter(x => x.id !== w.id))
     .map(word => {
@@ -998,7 +1079,7 @@ function choiceOptions (w, source = words) {
     if (options.length >= target) break
     if (!tags.size || entry.score > 0) addWord(entry)
   }
-  if (options.length < 5 && tags.size)
+  if (options.length < trainingMechanics.choiceMin && tags.size)
     for (const entry of ranked) {
       if (options.length >= target) break
       if (!entry.score) addWord(entry)
@@ -1502,7 +1583,7 @@ function addEditor (q = null, activate = true) {
     previousType = type
     distractorField.hidden = false
     distractorHint.textContent =
-      'Необов’язково · до 7 унікальних варіантів, кожен з нового рядка. ' +
+      'Необов’язково · до 9 унікальних варіантів, кожен з нового рядка. ' +
       (Object.hasOwn(reverseTranslations, type)
         ? 'Решту добере зі збережених перекладів відповідною мовою.'
         : 'Решту добере словник, спочатку за спільними тегами.')
@@ -2286,9 +2367,9 @@ $('wordForm').addEventListener('submit', async e => {
         [term, ...answersFor({ term }, q)].map(optionKey)
       )
       q.distractors = q.distractors.filter(a => !excluded.has(optionKey(a)))
-      if (q.distractors.length > 7) {
+      if (q.distractors.length > 9) {
         fail(
-          `Запитання ${i + 1}: максимум 7 неправильних варіантів.`,
+          `Запитання ${i + 1}: максимум 9 неправильних варіантів.`,
           all[i],
           '.q-distractors'
         )
@@ -2451,6 +2532,7 @@ function syncCreationQuestionOptions() {
   const second = $('includeOldQuestions');
   first.disabled = period.value === 'all';
   second.disabled = first.disabled || !first.checked;
+  if (second.disabled) second.checked = false;
 }
 function updateAvailability () {
   syncCreationQuestionOptions()
@@ -2752,7 +2834,7 @@ function splitParts (text) {
     let i = 0
     while (i < chars.length) {
       const remaining = chars.length - i,
-        size = remaining <= 3 ? remaining : 2 + Math.floor(Math.random() * 2)
+        size = remaining <= trainingMechanics.tileMax ? remaining : randomTrainingCount(trainingMechanics.tileMin, trainingMechanics.tileMax)
       chunks.push(chars.slice(i, i + size).join(''))
       i += size
     }
@@ -2765,7 +2847,7 @@ function buildTiles (w) {
   const correct = splitParts(answersFor(w, w.q)[0]),
     extras = [],
     seen = new Set(correct)
-  for (const candidate of choiceOptions(w)) {
+  for (const candidate of trainingMechanics.tileExtras ? choiceOptions(w) : []) {
     if (answersFor(w, w.q).map(optionKey).includes(optionKey(candidate)))
       continue
     for (const part of shuffled(splitParts(candidate)))
@@ -2774,7 +2856,7 @@ function buildTiles (w) {
         extras.push(part)
         break
       }
-    if (extras.length >= 3) break
+    if (extras.length >= trainingMechanics.tileExtras) break
   }
   const fallback = /\p{Script=Cyrillic}/u.test(correct.join(''))
     ? ['ти', 'не', 'по', 'ся', 'ли', 'на']
@@ -2782,11 +2864,30 @@ function buildTiles (w) {
     ? ['en', 'er', 'be', 't', 's', 'ung']
     : ['ing', 'ed', 're', 'un', 's', 'ly']
   for (const ch of fallback) {
-    if (extras.length >= 3) break
+    if (extras.length >= trainingMechanics.tileExtras) break
     if (!seen.has(ch)) {
       seen.add(ch)
       extras.push(ch)
     }
+  }
+  // If the original candidates are exhausted, add other unique dictionary fragments.
+  if (extras.length < trainingMechanics.tileExtras) {
+    for (const word of shuffled(words)) {
+      if (extras.length >= trainingMechanics.tileExtras) break
+      for (const candidate of dictionaryCandidates(word, w.q.baseType || w.q.type)) {
+        for (const part of shuffled(splitParts(candidate))) {
+          if (extras.length >= trainingMechanics.tileExtras) break
+          if (part.trim() && !seen.has(part)) { seen.add(part); extras.push(part) }
+        }
+      }
+    }
+  }
+  // Single characters provide a bounded fallback when the dictionary is tiny.
+  const alphabet = /\p{Script=Cyrillic}/u.test(correct.join(''))
+    ? 'абвгдеєжзиіїйклмнопрстуфхцчшщьюя' : IS_EN ? 'abcdefghijklmnopqrstuvwxyz' : 'abcdefghijklmnopqrstuvwxyzäöüß'
+  for (const part of shuffled(Array.from(alphabet))) {
+    if (extras.length >= trainingMechanics.tileExtras) break
+    if (!seen.has(part)) { seen.add(part); extras.push(part) }
   }
   return shuffled([...correct, ...extras]).map((text, id) => ({ id, text }))
 }
@@ -2919,7 +3020,7 @@ function showQuestion () {
       )
       choices.append(button)
     }
-    if (options.length < 5) {
+    if (options.length < trainingMechanics.choiceMin) {
       $('gapShortage').textContent =
         'У словнику недостатньо відповідних унікальних відповідей.' +
         ' Доступно: ' +
@@ -3235,7 +3336,7 @@ function saveWorkspace () {
         count: $('testWordCount').value,
         creationPeriod: $('creationPeriod').value,
         includeNewQuestions: $('includeNewQuestions').checked,
-        includeOldQuestions: $('includeOldQuestions').checked,
+        includeOldQuestions: $('creationPeriod').value !== 'all' && $('includeNewQuestions').checked && $('includeOldQuestions').checked,
         tags: [...$('tagFilters').querySelectorAll('input:checked')].map(
           i => i.value
         ),
@@ -3262,7 +3363,7 @@ function restoreWorkspace () {
     if (['all', 'today', 'week', 'month'].includes(p.creationPeriod))
       $('creationPeriod').value = p.creationPeriod
     $('includeNewQuestions').checked = p.includeNewQuestions === true
-    $('includeOldQuestions').checked = p.includeOldQuestions === true
+    $('includeOldQuestions').checked = $('creationPeriod').value !== 'all' && $('includeNewQuestions').checked && p.includeOldQuestions === true
     const tags = new Set(Array.isArray(p.tags) ? p.tags : [])
     for (const i of $('tagFilters').querySelectorAll('input'))
       i.checked = tags.has(i.value)
@@ -3402,7 +3503,7 @@ function prepareDictionaryImport (data, currentWords, currentTypes, language) {
       if (!q || !text(q.type) || typeof q.prompt !== 'string' ||
           !strings(q.answers) || typeof q.note !== 'string' ||
           typeof q.enabled !== 'boolean' || !strings(q.distractors) ||
-          q.distractors.length > 7)
+          q.distractors.length > 9)
         fail(`Некоректне запитання слова «${term}».`)
       if (q.type === 'photo' ? !validPhoto(q.photo) : !q.prompt.trim())
         fail(`Відсутній текст або фото запитання слова «${term}».`)
