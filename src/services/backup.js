@@ -1,5 +1,5 @@
-// Full local backup, without Events. v1/v2 files are accepted for restoration.
-export const BACKUP_VERSION = 3;
+// Full local backup v1. Older exported files remain readable.
+export const BACKUP_VERSION = 1;
 const FORMAT = 'language-trainer-backup';
 const DATABASES = { de: 'LanguageTrainerDB', en: 'LanguageTrainerDB-EN' };
 const STORES = ['dictionary', 'testHistory'];
@@ -78,7 +78,8 @@ function validateLanguage(d, lang, version) {
     for (const a of r.answers) assert(obj(a) && text(a.term) && str(a.type) && str(a.prompt) && str(a.answer) && strings(a.accepted) && typeof a.ok === 'boolean' && (!a.photo || photo(a.photo)), `${lang}: пошкоджена відповідь у тесті ${r.id}.`);
     assert(r.answers.filter(a=>a.ok).length === r.correct, `${lang}: не збігається кількість правильних відповідей у тесті ${r.id}.`);
   }
-  if (version === 3) validateSettings(d.settings,lang);
+  if (own(d,'settings')) validateSettings(d.settings,lang);
+  else assert(version !== 3, `Відсутні налаштування ${lang}.`);
 }
 export function validateBackup(data) {
   assert(obj(data) && data.format === FORMAT && [1,2,3].includes(data.version) && date(data.exportedAt) && obj(data.languages), 'Потрібна повна резервна копія Language Trainer (JSON v1–v3).');
@@ -107,9 +108,6 @@ function openDatabase(name, createVersion = null) {
       const db = request.result;
       db.createObjectStore('dictionary');
       db.createObjectStore('testHistory',{keyPath:'id'}).createIndex('finishedAt','finishedAt');
-      // Do not create Events in the post-removal schema. Older app versions
-      // still require the store; leave it empty if the database is new.
-      if (createVersion === 2) db.createObjectStore('events',{keyPath:'id'});
     };
     request.onsuccess = () => { if (blocked) request.result.close(); else resolve(request.result); };
     request.onerror = () => { if (missing && request.error?.name === 'AbortError') resolve(null); else reject(request.error || new Error(`Не вдалося відкрити ${name}.`)); };
@@ -118,7 +116,7 @@ function openDatabase(name, createVersion = null) {
 }
 function checkSchema(db) {
   const names = Array.from(db.objectStoreNames);
-  assert([1,2,3].includes(db.version) && STORES.every(n=>names.includes(n)) && names.every(n=>STORES.includes(n) || (n==='events' && db.version<3)), `Непідтримувана структура ${db.name}.`);
+  assert(db.version === 1 && STORES.every(n=>names.includes(n)) && names.every(n=>STORES.includes(n)), `Непідтримувана структура ${db.name}.`);
 }
 function readDatabase(db) {
   if (!db) return Promise.resolve({dictionary:undefined,testHistory:[]});
@@ -146,7 +144,6 @@ function replaceDatabase(db, dictionary, records) {
   });
 }
 function snapshotLanguage(lang, db, state) {
-  if (lang === 'de' && !state.dictionary && ['language-trainer-words-v1','language-trainer-words-v1-custom-types-v1'].some(k=>localStorage.getItem(k)!==null)) fail('Спочатку відкрий DE, щоб перенести старий словник.');
   if (state.dictionary !== undefined) assert(obj(state.dictionary) && Array.isArray(state.dictionary.words) && Array.isArray(state.dictionary.types), `Некоректний словник ${lang}.`);
   return {databaseVersion:db?.version ?? null,words:state.dictionary?.words ?? [],types:state.dictionary?.types ?? [],testHistory:state.testHistory,settings:readSettings(lang)};
 }
@@ -173,7 +170,7 @@ export function downloadBackup(backup, prefix='language-trainer-backup') {
 export async function restoreBackup(data, selection, schemaVersion, beforeWrite=downloadBackup) {
   validateBackup(data);
   const selected = languages(selection);
-  assert([2,3].includes(schemaVersion), 'Невідома версія схеми програми.');
+  assert(schemaVersion === 1, 'Невідома версія схеми програми.');
   const handles = new Map(), previous = new Map(), committed = [], settingsTouched = [];
   try {
     // Preflight both databases before any writes; keep raw snapshots for rollback.
@@ -193,7 +190,8 @@ export async function restoreBackup(data, selection, schemaVersion, beforeWrite=
       await replaceDatabase(handles.get(lang),{words:d.words,types:d.types},d.testHistory);
       committed.push(lang);
     }
-    if (data.version === 3) for (const lang of selected) {
+    for (const lang of selected) {
+      if (!own(data.languages[lang], 'settings')) continue;
       settingsTouched.push(lang); writeSettings(lang,data.languages[lang].settings);
     }
   } catch (error) {

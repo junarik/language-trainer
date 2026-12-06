@@ -495,9 +495,9 @@ function upgrade (w, enrich) {
       : []
   }
 }
-// IndexedDB is the source of truth. The legacy localStorage copy is left intact.
+// IndexedDB is the source of truth. New workspaces start empty.
 const DB_NAME = IS_EN ? 'LanguageTrainerDB-EN' : 'LanguageTrainerDB',
-  DB_VERSION = 3
+  DB_VERSION = 1
 let db = null,
   testHistory = [],
   writeBusy = false,
@@ -510,8 +510,6 @@ function openDatabase () {
     const req = indexedDB.open(DB_NAME, DB_VERSION)
     req.onupgradeneeded = () => {
       const d = req.result
-      if (d.objectStoreNames.contains('events'))
-        d.deleteObjectStore('events')
       if (!d.objectStoreNames.contains('dictionary'))
         d.createObjectStore('dictionary')
       if (!d.objectStoreNames.contains('testHistory')) {
@@ -574,38 +572,8 @@ async function initializeStorage () {
       }))
       await writeDictionary()
     }
-  } else if (IS_EN) {
-    // A new English workspace starts empty. Never import or seed German data here.
-    await writeDictionary()
   } else {
-    // Migrate only once, including a deliberately empty dictionary and custom types.
-    let raw = null,
-      savedTypes = null,
-      enrich = true
-    try {
-      raw = localStorage.getItem(KEY)
-      savedTypes = localStorage.getItem(TYPE_KEY)
-      enrich = localStorage.getItem(ENRICH_KEY) !== '1'
-    } catch (err) {
-      throw new Error('Немає доступу до попереднього сховища. ' + err.message)
-    }
-    if (savedTypes !== null) {
-      const parsed = JSON.parse(savedTypes)
-      if (!Array.isArray(parsed))
-        throw new Error('Некоректні попередні типи запитань.')
-      loadTypes(parsed)
-    }
-    if (raw !== null) {
-      const parsed = JSON.parse(raw)
-      if (!Array.isArray(parsed))
-        throw new Error('Некоректний попередній словник.')
-      words = parsed
-        .filter(
-          w => w && typeof w.id === 'string' && typeof w.term === 'string'
-        )
-        .map(w => upgrade(w, enrich))
-    }
-    // Without a legacy dictionary, keep a new workspace empty.
+    words = []
     await writeDictionary()
   }
   testHistory = await dbOperation('testHistory', 'readonly', store =>
@@ -3587,8 +3555,6 @@ window.languageTrainerBeginBackupRestore = function () {
   if (!db || !$('storageStatus').hidden || document.querySelector('main').inert ||
       writeBusy || switchingLanguage || startedAt !== null || pendingResult)
     throw new Error('Спочатку заверши тест і збережи його результат.');
-  if (typeof eventSaving !== 'undefined' && eventSaving)
-    throw new Error('Спочатку дочекайся завершення запису.');
   if (hasDraft()) throw new Error('Спочатку збережи або скасуй чернетку слова.');
   setWriteBusy(true);
   // main.js saves the old DOM preferences on pagehide; suppress that write

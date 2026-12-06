@@ -69,13 +69,13 @@ export default function DataManagement() {
       </div>
       <div className='setting-block' style={{marginTop:12}}>
         <h3 className='setting-title'>Імпорт резервної копії</h3>
-        <p className='hint'>Закрий інші вкладки тренажера, заверши тест і збережи чернетки. Імпорт замінює дані вибраних мов, а не об'єднує їх. Файли JSON v1–v3 підтримуються; Events не відновлюються.</p>
+        <p className='hint'>Закрий інші вкладки тренажера, заверши тест і збережи чернетки. Імпорт замінює дані вибраних мов, а не об'єднує їх. Формат JSON v1. Раніше створені резервні копії також підтримуються.</p>
         <label htmlFor='fullBackupFile'>Вибрати JSON-файл</label>{' '}
         <input id='fullBackupFile' type='file' accept='.json,application/json' disabled={busy} onChange={chooseFile} />
         {candidate && <div style={{marginTop:12}}>
           <p><strong>{candidate.name}</strong> · v{candidate.data.version}</p>
           <p>{summary(candidate.data)}</p>
-          <p className='hint'>Створено: {new Date(candidate.data.exportedAt).toLocaleString('uk-UA')}. {candidate.data.version < 3 ? 'У цій версії файлу налаштування не збережені; поточні налаштування залишаться.' : 'Збережені налаштування вибраних мов також буде відновлено.'}</p>
+          <p className='hint'>Створено: {new Date(candidate.data.exportedAt).toLocaleString('uk-UA')}. {['de','en'].every(lang=>Object.hasOwn(candidate.data.languages[lang], 'settings')) ? 'Збережені налаштування вибраних мов також буде відновлено.' : 'Якщо для мови у файлі немає налаштувань, поточні налаштування цієї мови залишаться.'}</p>
           <label htmlFor='backupScope'>Відновити</label>{' '}
           <select id='backupScope' disabled={busy} value={scope} onChange={e=>{setScope(e.target.value);setAccepted(false);}}>
             <option value='all'>Обидві мови (DE + EN)</option><option value='de'>Тільки DE</option><option value='en'>Тільки EN</option>
