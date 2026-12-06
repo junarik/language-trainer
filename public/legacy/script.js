@@ -258,6 +258,36 @@ function validPhoto (value) {
     /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value)
   )
 }
+function creationDate (value) {
+  if (typeof value !== 'string' || !value.trim()) return null
+  const time = Date.parse(value)
+  return Number.isFinite(time) ? new Date(time).toISOString() : null
+}
+function creationPeriodStart (period, now = new Date()) {
+  if (!['today', 'week', 'month'].includes(period)) return null
+  const start = new Date(now.getTime())
+  start.setHours(0, 0, 0, 0)
+  if (period === 'week') start.setDate(start.getDate() - (start.getDay() + 6) % 7)
+  if (period === 'month') start.setDate(1)
+  return start.getTime()
+}
+function createdWithin (value, start, end) {
+  const date = creationDate(value)
+  if (!date) return false
+  const time = Date.parse(date)
+  return time >= start && time <= end
+}
+function questionInCreationPeriod (w, q, start, end, includeNewQuestions) {
+  return start === null || createdWithin(w.createdAt, start, end) ||
+    (includeNewQuestions && createdWithin(q.createdAt, start, end))
+}
+function importedCreationDate (value, importedAt) {
+  // Explicit null means unknown (e.g. an old record exported by the new app).
+  return value === null ? null : creationDate(value) || importedAt
+}
+function savedQuestionCreationDate (isNew, original, savedAt) {
+  return isNew ? savedAt : creationDate(original?.createdAt)
+}
 function question (
   type,
   prompt,
@@ -265,7 +295,8 @@ function question (
   note = '',
   photo = '',
   enabled = true,
-  distractors = []
+  distractors = [],
+  createdAt = null
 ) {
   return {
     type,
@@ -274,7 +305,8 @@ function question (
     note,
     enabled: enabled !== false,
     ...(type === 'photo' && validPhoto(photo) ? { photo } : {}),
-    distractors: uniqueOptions(distractors)
+    distractors: uniqueOptions(distractors),
+    createdAt: creationDate(createdAt)
   }
 }
 async function compressPhoto (file) {
@@ -423,7 +455,8 @@ function cleanQuestion (q) {
         typeof q.note === 'string' ? q.note : '',
         q.photo,
         q.enabled,
-        q.distractors
+        q.distractors,
+        q.createdAt
       )
     : null
 }
@@ -448,6 +481,7 @@ function upgrade (w, enrich) {
     id: w.id,
     term: w.term,
     questions: qs,
+    createdAt: creationDate(w.createdAt),
     tags: Array.isArray(w.tags)
       ? [
           ...new Set(
@@ -1247,9 +1281,12 @@ function selectEditor (box) {
   for (const e of editors()) e.hidden = e !== box
   renumber()
 }
-function addEditor (q = question(defaultType(), ''), activate = true) {
+function addEditor (q = null, activate = true) {
+  const isNewQuestion = q === null
+  if (isNewQuestion) q = question(defaultType(), '')
   const box = element('div', '', 'question-editor')
   box.sourceQuestion = q
+  box.isNewQuestion = isNewQuestion
   box.questionEnabled = q.enabled !== false
   const head = element('div', '', 'question-head')
   box.flagControl = flagButton(box.questionEnabled, () => {
@@ -1259,6 +1296,8 @@ function addEditor (q = question(defaultType(), ''), activate = true) {
   })
   head.append(element('strong', 'Запитання'), box.flagControl)
   box.append(head)
+  box.append(element('p', isNewQuestion ? 'Дата створення: після збереження' :
+    'Створено: ' + (creationDate(q.createdAt) ? dateText(q.createdAt) : 'невідомо'), 'hint'))
   const select = document.createElement('select')
   select.className = 'q-type'
   select.setAttribute('aria-label', 'Тип запитання')
@@ -1853,6 +1892,8 @@ function render () {
     const row = element('div', '', 'word'),
       term = element('div')
     term.append(element('strong', w.term))
+    term.append(element('div', 'Створено: ' +
+      (creationDate(w.createdAt) ? dateText(w.createdAt) : 'невідомо'), 'hint'))
     if (w.tags?.length) {
       const tags = element('div', '', 'tag-list')
       for (const t of w.tags) tags.append(element('span', t, 'tag'))
@@ -1879,6 +1920,8 @@ function render () {
       )
       if (q.type === 'photo' && q.photo)
         content.insertBefore(photoPreview(q), content.lastChild)
+      content.append(element('div', 'Створено: ' +
+        (creationDate(q.createdAt) ? dateText(q.createdAt) : 'невідомо'), 'hint'))
       if (q.distractors?.length)
         content.append(
           element(
@@ -2174,7 +2217,8 @@ $('wordForm').addEventListener('submit', async e => {
   e.preventDefault()
   addDraftTag()
   const term = $('term').value.trim(),
-    all = editors()
+    all = editors(),
+    savedAt = new Date().toISOString()
   const qs = all.map(box =>
     question(
       box.querySelector('.q-type').value,
@@ -2183,7 +2227,8 @@ $('wordForm').addEventListener('submit', async e => {
       box.querySelector('.q-note').value.trim(),
       box.photoData,
       box.questionEnabled,
-      answerLines(box.querySelector('.q-distractors').value)
+      answerLines(box.querySelector('.q-distractors').value),
+      savedQuestionCreationDate(box.isNewQuestion, box.sourceQuestion, savedAt)
     )
   )
   function fail (msg, box, selector) {
@@ -2251,13 +2296,14 @@ $('wordForm').addEventListener('submit', async e => {
   }
   const data = { term, questions: qs, tags: [...draftTags] }
   const next = editing
-    ? words.map(w => (w.id === editing ? { id: w.id, ...data } : w))
+    ? words.map(w => (w.id === editing ? { ...w, ...data, createdAt: creationDate(w.createdAt) } : w))
     : [
         ...words,
         {
           id:
             globalThis.crypto?.randomUUID?.() ||
             Date.now().toString(36) + Math.random().toString(36).slice(2),
+          createdAt: savedAt,
           ...data
         }
       ]
@@ -2372,6 +2418,9 @@ function applyAutoMechanic (w, q) {
 }
 function eligibleWords (source = words) {
   const types = activeTypes()
+  const now = new Date()
+  const start = creationPeriodStart($('creationPeriod').value, now)
+  const includeNewQuestions = $('includeNewQuestions').checked
   const tags = [...$('tagFilters').querySelectorAll('input:checked')].map(
     x => x.value
   )
@@ -2380,7 +2429,8 @@ function eligibleWords (source = words) {
     .map(w => ({
       ...w,
       questions: w.questions.filter(
-        q => q.enabled !== false && types.has(q.type)
+        q => q.enabled !== false && types.has(q.type) &&
+          questionInCreationPeriod(w, q, start, now.getTime(), includeNewQuestions)
       )
     }))
     .filter(w => w.questions.length)
@@ -2393,6 +2443,7 @@ function requestedCount () {
   return Number.isSafeInteger(n) && n >= 1 && n <= 100 ? n : 0
 }
 function updateAvailability () {
+  $('includeNewQuestions').disabled = $('creationPeriod').value === 'all'
   updateDifficultyButtons()
   syncDifficultyOptions()
   const eligible = eligibleWords(),
@@ -2417,6 +2468,8 @@ function updateAvailability () {
     )
 }
 $('testWordCount').addEventListener('input', updateAvailability)
+for (const id of ['creationPeriod', 'includeNewQuestions'])
+  $(id).addEventListener('change', updateAvailability)
 for (const b of document.querySelectorAll('[data-count]'))
   b.addEventListener('click', () => {
     $('testWordCount').value = b.dataset.count
@@ -3167,6 +3220,8 @@ function saveWorkspace () {
       WORKSPACE_KEY,
       JSON.stringify({
         count: $('testWordCount').value,
+        creationPeriod: $('creationPeriod').value,
+        includeNewQuestions: $('includeNewQuestions').checked,
         tags: [...$('tagFilters').querySelectorAll('input:checked')].map(
           i => i.value
         ),
@@ -3190,6 +3245,9 @@ function restoreWorkspace () {
           Number(p.count) <= 100))
     )
       $('testWordCount').value = p.count
+    if (['all', 'today', 'week', 'month'].includes(p.creationPeriod))
+      $('creationPeriod').value = p.creationPeriod
+    $('includeNewQuestions').checked = p.includeNewQuestions === true
     const tags = new Set(Array.isArray(p.tags) ? p.tags : [])
     for (const i of $('tagFilters').querySelectorAll('input'))
       i.checked = tags.has(i.value)
@@ -3300,6 +3358,7 @@ document.addEventListener('click', e => {
 
 // Import only dictionary export v1. Keep the existing words and type settings.
 function prepareDictionaryImport (data, currentWords, currentTypes, language) {
+  const importedAt = new Date().toISOString()
   const fail = message => { throw new Error(message) }
   const text = value => typeof value === 'string' && value.trim().length > 0
   const strings = value => Array.isArray(value) && value.every(text)
@@ -3354,7 +3413,12 @@ function prepareDictionaryImport (data, currentWords, currentTypes, language) {
         fail(`Для типу «${q.type}» потрібна явна відповідь у слові «${term}».`)
     }
     // Retain every exported field; do not rebuild or discard questions.
-    next.push({ ...w, term })
+    next.push({ ...w, term,
+      createdAt: importedCreationDate(w.createdAt, importedAt),
+      questions: w.questions.map(q => ({ ...q,
+        createdAt: importedCreationDate(q.createdAt, importedAt)
+      }))
+    })
     terms.add(key)
     ids.add(w.id)
   }

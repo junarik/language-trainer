@@ -27,6 +27,24 @@ export default function Testing() {
           </div>
           <div className="setting-block">
             <div className="setting-heading">
+              <h3><label htmlFor="creationPeriod">Період додавання слів</label></h3>
+            </div>
+            <select id="creationPeriod" defaultValue="all" aria-describedby="creationPeriodHint">
+              <option value="all">За весь час</option>
+              <option value="today">Сьогодні</option>
+              <option value="week">Цей тиждень</option>
+              <option value="month">Цей місяць</option>
+            </select>
+            <div className="difficulty-options">
+              <label className="sound-toggle">
+                <input id="includeNewQuestions" type="checkbox" defaultChecked={false} />
+                {" Включати нові запитання до раніше доданих слів"}
+              </label>
+              <p id="creationPeriodHint" className="hint">Для старих слів будуть доступні лише нові запитання за вибраний період. Слова без дати доступні за весь час. Тиждень починається в понеділок.</p>
+            </div>
+          </div>
+          <div className="setting-block">
+            <div className="setting-heading">
               <h3>Теги слів</h3>
               <div className="setting-actions">
                 <button id="clearTestTags" type="button">Очистити всі</button>
