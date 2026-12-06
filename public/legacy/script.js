@@ -277,9 +277,11 @@ function createdWithin (value, start, end) {
   const time = Date.parse(date)
   return time >= start && time <= end
 }
-function questionInCreationPeriod (w, q, start, end, includeNewQuestions) {
-  return start === null || createdWithin(w.createdAt, start, end) ||
-    (includeNewQuestions && createdWithin(q.createdAt, start, end))
+function questionInCreationPeriod(w, q, start, end, includeNewQuestions, includeOldQuestions = false) {
+  if (start === null || createdWithin(w.createdAt, start, end)) return true
+  if (!includeNewQuestions) return false
+  if (createdWithin(q.createdAt, start, end)) return true
+  return includeOldQuestions && w.questions.some(item => createdWithin(item.createdAt, start, end))
 }
 function importedCreationDate (value, importedAt) {
   // Explicit null means unknown (e.g. an old record exported by the new app).
@@ -2421,6 +2423,7 @@ function eligibleWords (source = words) {
   const now = new Date()
   const start = creationPeriodStart($('creationPeriod').value, now)
   const includeNewQuestions = $('includeNewQuestions').checked
+  const includeOldQuestions = $('includeOldQuestions').checked
   const tags = [...$('tagFilters').querySelectorAll('input:checked')].map(
     x => x.value
   )
@@ -2430,7 +2433,7 @@ function eligibleWords (source = words) {
       ...w,
       questions: w.questions.filter(
         q => q.enabled !== false && types.has(q.type) &&
-          questionInCreationPeriod(w, q, start, now.getTime(), includeNewQuestions)
+          questionInCreationPeriod(w, q, start, now.getTime(), includeNewQuestions, includeOldQuestions)
       )
     }))
     .filter(w => w.questions.length)
@@ -2444,6 +2447,7 @@ function requestedCount () {
 }
 function updateAvailability () {
   $('includeNewQuestions').disabled = $('creationPeriod').value === 'all'
+  $('includeOldQuestions').disabled = $('includeNewQuestions').disabled || !$('includeNewQuestions').checked
   updateDifficultyButtons()
   syncDifficultyOptions()
   const eligible = eligibleWords(),
@@ -2468,7 +2472,7 @@ function updateAvailability () {
     )
 }
 $('testWordCount').addEventListener('input', updateAvailability)
-for (const id of ['creationPeriod', 'includeNewQuestions'])
+for (const id of ['creationPeriod', 'includeNewQuestions', 'includeOldQuestions'])
   $(id).addEventListener('change', updateAvailability)
 for (const b of document.querySelectorAll('[data-count]'))
   b.addEventListener('click', () => {
@@ -3222,6 +3226,7 @@ function saveWorkspace () {
         count: $('testWordCount').value,
         creationPeriod: $('creationPeriod').value,
         includeNewQuestions: $('includeNewQuestions').checked,
+        includeOldQuestions: $('includeOldQuestions').checked,
         tags: [...$('tagFilters').querySelectorAll('input:checked')].map(
           i => i.value
         ),
@@ -3248,6 +3253,7 @@ function restoreWorkspace () {
     if (['all', 'today', 'week', 'month'].includes(p.creationPeriod))
       $('creationPeriod').value = p.creationPeriod
     $('includeNewQuestions').checked = p.includeNewQuestions === true
+    $('includeOldQuestions').checked = p.includeOldQuestions === true
     const tags = new Set(Array.isArray(p.tags) ? p.tags : [])
     for (const i of $('tagFilters').querySelectorAll('input'))
       i.checked = tags.has(i.value)
