@@ -704,12 +704,11 @@ function refreshDailyDate () {
   if (day !== lastDailyDay && db) {
     lastDailyDay = day
     renderDaily()
-    if (!$('learned').hidden) renderLearned()
   }
 }
 function renderHistory () {
   renderDaily()
-  if (!$('learned').hidden) renderLearned()
+  if (!$('history').hidden) renderLearnedList()
   const list = testHistory
     .filter(r => r.mode !== 'ai-c1')
     .sort((a, b) => b.finishedAt.localeCompare(a.finishedAt))
@@ -2280,7 +2279,6 @@ function showTab (name) {
     'dictionary',
     'test',
     'history',
-    'learned',
     'events',
     'settings'
   ])
@@ -2289,7 +2287,6 @@ function showTab (name) {
   if (name === 'history') renderHistory()
   else if (db) {
     renderDaily()
-    if (name === 'learned') renderLearned()
   }
   syncMusic()
 }
@@ -3032,14 +3029,8 @@ $('nextAnswer').addEventListener('click', () => {
 $('stopTest').addEventListener('click', finish)
 
 // Analytics are derived from saved vocabulary attempts; no database migration is needed.
-let chartDays = 365,
-  chartMode = 'cumulative',
-  chartPoints = [],
-  chartGeometry = null
 function learningData () {
   const map = new Map(),
-    daily = new Map(),
-    firstDays = new Map(),
     tagsByTerm = new Map()
   for (const w of words) {
     const k = normalize(w.term)
@@ -3053,12 +3044,6 @@ function learningData () {
     )
     .sort((a, b) => Date.parse(a.finishedAt) - Date.parse(b.finishedAt))
   for (const r of records) {
-    const day = localDay(r.finishedAt)
-    let d = daily.get(day)
-    if (!d) {
-      d = { attempts: 0 }
-      daily.set(day, d)
-    }
     for (const a of r.answers || []) {
       if (typeof a.term !== 'string' || !a.term.trim()) continue
       const key = normalize(a.term)
@@ -3074,175 +3059,14 @@ function learningData () {
           tags: [...(tagsByTerm.get(key) || [])]
         }
         map.set(key, w)
-        firstDays.set(day, (firstDays.get(day) || 0) + 1)
       }
       w.last = r.finishedAt
       w.total++
-      d.attempts++
       w.attempts.push({ date: r.finishedAt, a })
       if (a.ok) w.right++
     }
   }
-  return { items: [...map.values()], daily, firstDays }
-}
-function learningPeriod (days, data) {
-  const now = new Date(),
-    start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  start.setDate(start.getDate() - days + 1)
-  const first = localDay(start)
-  let sum = 0
-  for (const [d, day] of data.daily) if (d < first) sum += day.attempts
-  const baseline = sum,
-    points = []
-  for (let i = 0; i < days; i++) {
-    const date = new Date(start)
-    date.setDate(start.getDate() + i)
-    const key = localDay(date),
-      newWords = data.firstDays.get(key) || 0,
-      day = data.daily.get(key)
-    sum += day?.attempts || 0
-    points.push({
-      date,
-      key,
-      newWords,
-      total: sum,
-      daily: day?.attempts || 0,
-      attempts: day?.attempts || 0
-    })
-  }
-  return { points, baseline }
-}
-function svgNode (tag, attrs = {}, text = '') {
-  const e = document.createElementNS('http://www.w3.org/2000/svg', tag)
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v))
-  if (text) e.textContent = text
-  return e
-}
-function drawLearningChart (data) {
-  const { points, baseline } = learningPeriod(chartDays, data)
-  chartPoints = points
-  const values = points.map(p => (chartMode === 'daily' ? p.daily : p.total))
-  const max = Math.max(1, ...values)
-  const step = Math.max(1, Math.ceil(max / 4))
-  const upper = step * 4
-  const left = 48,
-    right = 740,
-    top = 12,
-    bottom = 232
-  const x = i => left + ((right - left) * i) / Math.max(1, points.length - 1)
-  const y = v => bottom - ((bottom - top) * v) / upper
-  chartGeometry = { x, y, values }
-  const grid = $('chartGrid')
-  grid.replaceChildren()
-  for (let i = 0; i <= 4; i++) {
-    const value = i * step
-    grid.append(
-      svgNode('line', {
-        x1: left,
-        x2: right,
-        y1: y(value),
-        y2: y(value),
-        stroke: '#e6ece2',
-        'stroke-width': 1
-      }),
-      svgNode(
-        'text',
-        { x: left - 9, y: y(value) + 4, 'text-anchor': 'end', fill: '#718072' },
-        String(value)
-      )
-    )
-  }
-  for (let i = 0; i <= 4; i++) {
-    const j = Math.round((i * (points.length - 1)) / 4)
-    grid.append(
-      svgNode(
-        'text',
-        {
-          x: x(j),
-          y: 256,
-          'text-anchor': i === 0 ? 'start' : i === 4 ? 'end' : 'middle',
-          fill: '#718072'
-        },
-        points[j].date.toLocaleDateString('uk-UA', {
-          day: 'numeric',
-          month: 'short'
-        })
-      )
-    )
-  }
-  const path = values
-    .map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(2) + ' ' + y(v).toFixed(2))
-    .join(' ')
-  $('chartLine').setAttribute('d', path)
-  $('chartArea').setAttribute(
-    'd',
-    path + ` L${right} ${bottom} L${left} ${bottom} Z`
-  )
-  $('chartDay').max = points.length - 1
-  $('chartDay').value = points.length - 1
-  $('chartMetricLabel').textContent =
-    chartMode === 'daily'
-      ? 'Відповідей сьогодні'
-      : 'Усього відповідей'
-  $('chartValue').textContent = values.at(-1)
-  $('chartChange').textContent =
-    chartMode === 'daily'
-      ? `За період: ${points.reduce((n, p) => n + p.daily, 0)}`
-      : `+${points.at(-1).total - baseline} за період`
-  $('learningChart').setAttribute(
-    'aria-label',
-    `Графік: ${chartDays} днів, ${
-      chartMode === 'daily'
-        ? 'кількість відповідей за день'
-        : 'накопичена кількість відповідей'
-    }`
-  )
-  for (const b of document.querySelectorAll('[data-chart-days]'))
-    b.setAttribute(
-      'aria-pressed',
-      String(Number(b.dataset.chartDays) === chartDays)
-    )
-  for (const b of document.querySelectorAll('[data-chart-mode]'))
-    b.setAttribute('aria-pressed', String(b.dataset.chartMode === chartMode))
-  selectChartDay(points.length - 1)
-}
-function selectChartDay (i) {
-  if (!chartGeometry || !chartPoints.length) return
-  i = Math.max(0, Math.min(chartPoints.length - 1, Math.round(Number(i) || 0)))
-  const p = chartPoints[i],
-    { x, y, values } = chartGeometry
-  const line = $('chartCursor').querySelector('line'),
-    dot = $('chartCursor').querySelector('circle')
-  line.setAttribute('x1', x(i))
-  line.setAttribute('x2', x(i))
-  line.setAttribute('y1', 12)
-  line.setAttribute('y2', 232)
-  dot.setAttribute('cx', x(i))
-  dot.setAttribute('cy', y(values[i]))
-  $('chartDay').value = i
-  $('chartSelectedDate').textContent = p.date.toLocaleDateString('uk-UA', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric'
-  })
-  $(
-    'chartSelectedInfo'
-  ).textContent = `Усього відповідей: ${p.total} · За день: ${p.daily}`
-  $('chartDay').setAttribute(
-    'aria-valuetext',
-    $('chartSelectedDate').textContent +
-      ' · ' +
-      $('chartSelectedInfo').textContent
-  )
-}
-function chartPointer (e) {
-  const svg = $('learningChart'),
-    matrix = svg.getScreenCTM()
-  if (!matrix || !chartPoints.length) return
-  const pos = new DOMPoint(e.clientX, e.clientY).matrixTransform(
-    matrix.inverse()
-  )
-  selectChartDay(((pos.x - 48) / 692) * (chartPoints.length - 1))
+  return { items: [...map.values()] }
 }
 function renderLearnedList (data = learningData()) {
   const q = $('learnedSearch').value.trim().toLocaleLowerCase()
@@ -3322,28 +3146,6 @@ function renderLearnedList (data = learningData()) {
     body.append(row)
   }
 }
-function renderLearned () {
-  const data = learningData(),
-    { points } = learningPeriod(365, data)
-  $('learnedTotal').textContent = data.items.length
-  $('learnedNew').textContent = points.reduce((n, p) => n + p.newWords, 0)
-  $('learnedDays').textContent = points.filter(p => p.attempts > 0).length
-  drawLearningChart(data)
-  renderLearnedList(data)
-}
-for (const b of document.querySelectorAll('[data-chart-days]'))
-  b.addEventListener('click', () => {
-    chartDays = Number(b.dataset.chartDays)
-    drawLearningChart(learningData())
-  })
-for (const b of document.querySelectorAll('[data-chart-mode]'))
-  b.addEventListener('click', () => {
-    chartMode = b.dataset.chartMode
-    drawLearningChart(learningData())
-  })
-$('chartHit').addEventListener('pointermove', chartPointer)
-$('chartHit').addEventListener('pointerdown', chartPointer)
-$('chartDay').addEventListener('input', e => selectChartDay(e.target.value))
 $('learnedSearch').addEventListener('input', () => renderLearnedList())
 $('learnedSort').addEventListener('change', () => renderLearnedList())
 // Short original offline sound cues, not audio assets from Duolingo.
@@ -3353,7 +3155,6 @@ const TAB_NAMES = [
   'dictionary',
   'test',
   'history',
-  'learned',
   'events',
   'settings'
 ]
@@ -3372,9 +3173,7 @@ function saveWorkspace () {
         dictionaryTag: $('dictionaryTag').value,
         dictionarySearch: $('dictionarySearch').value,
         wordRankingSort: $('learnedSort').value,
-        learnedSearch: $('learnedSearch').value,
-        chartDays,
-        chartMode
+        learnedSearch: $('learnedSearch').value
       })
     )
   } catch {}
@@ -3400,8 +3199,6 @@ function restoreWorkspace () {
     }
     for (const id of ['dictionarySearch', 'learnedSearch'])
       if (typeof p[id] === 'string') $(id).value = p[id]
-    if ([30, 90, 180, 365].includes(p.chartDays)) chartDays = p.chartDays
-    if (['cumulative', 'daily'].includes(p.chartMode)) chartMode = p.chartMode
   } catch {}
   render()
 }
@@ -3485,7 +3282,7 @@ $('languageEN').addEventListener('click', () => switchLanguage('en'))
 function saveWorkspaceOnChange (e) {
   if (
     e.target.closest(
-      '#testSetup,#dictionarySearch,#dictionaryTag,#learnedSearch,#learnedSort,.chart-controls,.chart-mode'
+      '#testSetup,#dictionarySearch,#dictionaryTag,#learnedSearch,#learnedSort'
     )
   )
     saveWorkspace()
@@ -3495,7 +3292,7 @@ document.addEventListener('input', saveWorkspaceOnChange)
 document.addEventListener('click', e => {
   if (
     e.target.closest(
-      '[data-count],#clearTestTags,#allTestTags,#clearDictionarySearch,[data-chart-days],[data-chart-mode]'
+      '[data-count],#clearTestTags,#allTestTags,#clearDictionarySearch'
     )
   )
     saveWorkspace()
