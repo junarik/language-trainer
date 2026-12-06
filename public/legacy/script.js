@@ -1756,12 +1756,12 @@ function render () {
   $('wordList').replaceChildren()
   for (const w of visible) {
     const row = element('div', '', 'word'),
-      term = element('div')
+      term = element('span', '', 'dictionary-word-identity')
     term.append(element('strong', w.term))
-    term.append(element('div', 'Створено: ' +
+    term.append(element('span', 'Створено: ' +
       (creationDate(w.createdAt) ? dateText(w.createdAt) : 'невідомо'), 'hint'))
     if (w.tags?.length) {
-      const tags = element('div', '', 'tag-list')
+      const tags = element('span', '', 'tag-list')
       for (const t of w.tags) tags.append(element('span', t, 'tag'))
       term.append(tags)
     }
@@ -1770,7 +1770,9 @@ function render () {
     details.dataset.wordId = w.id
     details.open = openWords.has(w.id)
     const summary = element('summary')
-    updateQuestionSummary(summary, w)
+    const summaryStats = element('span', '', 'dictionary-word-stats')
+    updateQuestionSummary(summaryStats, w)
+    summary.append(term, summaryStats)
     const questionList = element('div', '', 'dictionary-question-list')
     details.append(summary, questionList)
     for (const [questionIndex, q] of w.questions.entries()) {
@@ -1804,7 +1806,7 @@ function render () {
           )
         )
       const flag = flagButton(enabled, () =>
-        toggleQuestion(w, q, flag, preview, summary)
+        toggleQuestion(w, q, flag, preview, summaryStats)
       )
       if (q.note) content.append(element('div', 'Пояснення: ' + q.note, 'preview-note'))
       preview.append(content, flag)
@@ -1827,7 +1829,7 @@ function render () {
         'danger'
       )
     )
-    row.append(term, details, actions)
+    row.append(details, actions)
     $('wordList').append(row)
   }
   updateAvailability()
