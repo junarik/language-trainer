@@ -41,7 +41,7 @@ export default function Testing() {
                 {" Включати нові запитання до раніше доданих слів"}
               </label>
               <label className="sound-toggle" style={{ paddingLeft: '1.25rem' }}>
-                <input id="includeOldQuestions" type="checkbox" defaultChecked={false} disabled />
+                <input id="includeOldQuestions" type="checkbox" defaultChecked={false} />
                 {" Включати також старі запитання до цих слів"}
               </label>
               <p id="creationPeriodHint" className="hint">Якщо до старого слова додано нове запитання за вибраний період, друга галочка дозволяє включити також його старі запитання. Теги, типи та активність запитань враховуються. Слова без дати доступні за весь час або через нові запитання. Тиждень починається в понеділок.</p>

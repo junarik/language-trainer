@@ -2445,9 +2445,15 @@ function requestedCount () {
   const n = Number(field.value)
   return Number.isSafeInteger(n) && n >= 1 && n <= 100 ? n : 0
 }
+function syncCreationQuestionOptions() {
+  const period = $('creationPeriod');
+  const first = $('includeNewQuestions');
+  const second = $('includeOldQuestions');
+  first.disabled = period.value === 'all';
+  second.disabled = first.disabled || !first.checked;
+}
 function updateAvailability () {
-  $('includeNewQuestions').disabled = $('creationPeriod').value === 'all'
-  $('includeOldQuestions').disabled = $('includeNewQuestions').disabled || !$('includeNewQuestions').checked
+  syncCreationQuestionOptions()
   updateDifficultyButtons()
   syncDifficultyOptions()
   const eligible = eligibleWords(),
@@ -2472,8 +2478,11 @@ function updateAvailability () {
     )
 }
 $('testWordCount').addEventListener('input', updateAvailability)
-for (const id of ['creationPeriod', 'includeNewQuestions', 'includeOldQuestions'])
+for (const id of ['creationPeriod', 'includeNewQuestions', 'includeOldQuestions']) {
+  $(id).addEventListener('input', syncCreationQuestionOptions)
   $(id).addEventListener('change', updateAvailability)
+}
+syncCreationQuestionOptions()
 for (const b of document.querySelectorAll('[data-count]'))
   b.addEventListener('click', () => {
     $('testWordCount').value = b.dataset.count
