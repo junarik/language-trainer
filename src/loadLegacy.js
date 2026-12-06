@@ -5,7 +5,7 @@ let loading;
 export function loadLegacy() {
   if (!loading) {
     loading = (async () => {
-      for (const file of ["script.js", "audio.js", "events.js", "main.js"]) {
+      for (const file of ["script.js", "audio.js", "main.js"]) {
         await new Promise((resolve, reject) => {
           const script = document.createElement("script");
           script.src = new URL(`legacy/${file}`, document.baseURI).href;

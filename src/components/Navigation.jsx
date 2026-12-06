@@ -4,7 +4,6 @@ const tabs = [
   ["dictionary", "Словник"],
   ["test", "Тестування"],
   ["history", "Історія"],
-  ["events", "Event creator"],
   ["settings", "Налаштування"],
 ];
 

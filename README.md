@@ -35,20 +35,18 @@ npm run preview
 | `src/pages/Testing.jsx` | Розмітка тестування |
 | `src/pages/History.jsx` | Розмітка історії |
 | `src/pages/Progress.jsx` | Розмітка графіків і списку вивчених слів |
-| `src/pages/Events.jsx` | Розмітка Events |
 | `src/pages/Settings.jsx` | Розмітка налаштувань |
 | `src/styles.css` | Початковий CSS без змін |
 | `src/loadLegacy.js` | Тимчасовий адаптер для завантаження старих контролерів |
 | `public/legacy/script.js` | Словник, IndexedDB, тести, історія, статистика, мови |
 | `public/legacy/audio.js` | Звуки, музика, налаштування гучності |
-| `public/legacy/events.js` | Промпт, імпорт JSON, вправи, карта, збереження Events |
 | `public/legacy/main.js` | Ініціалізація даних і міст навігації |
 
 ## Як продовжити міграцію
 
 1. Виділити сховище IndexedDB і чисті алгоритми в ES-модулі з явними import/export.
 2. Перенести мовний режим і спільний стан до React.
-3. Переносити контролери вкладок окремо: спочатку Settings, потім Dictionary, Testing, History, Progress, Events. Кожну вкладку перевіряти окремо.
+3. Переносити контролери вкладок окремо: спочатку Settings, потім Dictionary, Testing, History. Кожну вкладку перевіряти окремо.
 4. Прибрати DOM-обробники старої вкладки перед тим, як передати управління React. Не дозволяти двом системам одночасно змінювати ті самі елементи.
 5. Після перенесення всіх контролерів прибрати `public/legacy/` і `loadLegacy.js`.
 
@@ -56,29 +54,14 @@ npm run preview
 
 Рекомендовано працювати в окремій гілці `react-migration`. Не замінюй робочу версію на GitHub Pages, поки не перевіриш збірку. Для публікації React/Vite на GitHub Pages потрібно розгортати вміст `dist/`, а не вихідний `index.html`. Vite налаштований на відносні шляхи до ресурсів (`base: "./"`). У цьому архіві немає автоматичного workflow розгортання.
 
-Назви баз IndexedDB, версія, схеми та ключі локального сховища не змінені. Інший origin (наприклад localhost замість github.io) має незалежне сховище. Порожній словник при локальному тестуванні не означає втрату слів на старому сайті. Дані IndexedDB не знаходяться в Git. За можливості зроби резервну копію даних перед зміною опублікованої версії.
+IndexedDB: версія 3 видаляє застаріле сховище Events; словник, історія тестів і ключі налаштувань збережені. Інший origin (наприклад localhost замість github.io) має незалежне сховище. Порожній словник при локальному тестуванні не означає втрату слів на старому сайті. Дані IndexedDB не знаходяться в Git. За можливості зроби резервну копію даних перед зміною опублікованої версії.
 
 ## Перевірки, виконані при підготовці
 
 - Синтаксис 12 JSX-файлів перевірено через TypeScript transpileModule; синтаксис старих контролерів — через `node --check`.
 - Усі початкові 228 HTML ID збережено (222 явні у JSX та 6 згенерованих навігацією).
-- `audio.js`, `events.js` і CSS побайтово ідентичні етапу 2. У `script.js` змінено тільки навігаційні обробники; у `main.js` додано міст до React.
+- `audio.js` і CSS побайтово ідентичні етапу 2. У `script.js` змінено тільки навігаційні обробники; у `main.js` додано міст до React.
 - Встановлення пакетів npm у середовищі підготовки недоступне (DNS EAI_AGAIN). Повноцінну Vite-збірку не виконано. Спроба браузерної перевірки також заблокована політикою середовища. Тому сумісність виконання і зовнішній вигляд ще не підтверджені.
 
-Перед публікацією перевір: додавання/редагування/видалення слів, збереження після оновлення сторінки, DE/EN, тест і запис результату, статистику, імпорт і проходження Event, звук і музику. Особливо перевір, що зміни у формах не скидаються при переходах між вкладками.
-
-## Event creator (документація початкового застосунку)
-
-
-Create a themed course with **one section and 1–12 connected units**, independently for German and English. The winding course map shows completed units, the next available lesson, locked levels, and a final trophy.
-
-1. Open **Event creator → Створити Event**. Enter a topic, level, unit count, and optional learner context.
-2. Select **Підготувати промпт**, copy the prompt, and send it to ChatGPT. No API key or backend is needed; nothing is sent automatically.
-3. Paste ChatGPT's complete JSON response or choose its `.json` file, then select **Перевірити й переглянути**. Review the vocabulary, questions, answers, and explanations before saving.
-4. Open **Мої Events** and select the first level. Each unit introduces vocabulary and includes multiple choice, translation, gap filling, and sentence building with word tiles.
-5. Finish a unit to unlock the next. Results show mistakes and explanations; completed units can be repeated. Completion means all exercises were attempted, not necessarily answered correctly.
-
-Events and their progress are stored in the browser's IndexedDB, separately for DE and EN. Export JSON to keep a copy of the course; exports do not include personal progress. Event results are separate from dictionary test history and daily goals. Unfinished attempts do not resume after closing the page. A failed result save can be retried before leaving the lesson.
-
-The import format is generated by the prompt. It requires `version: 1`, the active `language` (`de` or `en`), `title`, `description`, `level`, and a single `section` with `title` and `units`. Each unit has `title`, `goal`, `vocabulary`, and `exercises`. Supported exercise types are `choice`, `translate`, `gap`, and `order`. Imports are limited to 1 MB, 12 units, 20 vocabulary entries and 20 exercises per unit. A small optional school example is available through **Спробувати приклад**; it is never added automatically.
+Перед публікацією перевір: додавання/редагування/видалення слів, збереження після оновлення сторінки, DE/EN, тест і запис результату, статистику, звук і музику. Особливо перевір, що зміни у формах не скидаються при переходах між вкладками.
 

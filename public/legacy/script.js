@@ -497,7 +497,7 @@ function upgrade (w, enrich) {
 }
 // IndexedDB is the source of truth. The legacy localStorage copy is left intact.
 const DB_NAME = IS_EN ? 'LanguageTrainerDB-EN' : 'LanguageTrainerDB',
-  DB_VERSION = 2
+  DB_VERSION = 3
 let db = null,
   testHistory = [],
   writeBusy = false,
@@ -510,8 +510,8 @@ function openDatabase () {
     const req = indexedDB.open(DB_NAME, DB_VERSION)
     req.onupgradeneeded = () => {
       const d = req.result
-      if (!d.objectStoreNames.contains('events'))
-        d.createObjectStore('events', { keyPath: 'id' })
+      if (d.objectStoreNames.contains('events'))
+        d.deleteObjectStore('events')
       if (!d.objectStoreNames.contains('dictionary'))
         d.createObjectStore('dictionary')
       if (!d.objectStoreNames.contains('testHistory')) {
@@ -2408,7 +2408,6 @@ function showTab (name) {
     'dictionary',
     'test',
     'history',
-    'events',
     'settings'
   ])
     $(n).hidden = n !== name
@@ -3322,7 +3321,6 @@ const TAB_NAMES = [
   'dictionary',
   'test',
   'history',
-  'events',
   'settings'
 ]
 function currentTab () {
@@ -3396,21 +3394,14 @@ function hasDraft () {
   )
 }
 async function switchLanguage (target) {
-  if (target === LANGUAGE || writeBusy || switchingLanguage || eventSaving)
-    return
-  if (
-    eventHasUnfinishedWork() &&
-    !confirm('Змінити мову? Незбережений результат Event буде втрачено.')
-  )
+  if (target === LANGUAGE || writeBusy || switchingLanguage)
     return
   if (editors().some(b => b.photoBusy)) {
     alert('Фото ще обробляється. Спробуй після завершення.')
     return
   }
   if (
-    (hasDraft() ||
-      $('eventImportText').value.trim() ||
-      $('eventTopic').value.trim()) &&
+    hasDraft() &&
     !confirm(
       'У редакторі є незбережені зміни або відкрите слово. Перемкнути мову без збереження чернетки?'
     )
@@ -3441,8 +3432,6 @@ async function switchLanguage (target) {
       sessionStorage.setItem('language-trainer-switch-tab', currentTab())
     } catch {}
     // Reinitialize all runtime state on the same document URL, with no cross-language objects or timers.
-    eventSession = null
-    eventPendingSave = null
     history.replaceState(null, '', '#' + target)
     location.reload()
   } catch (err) {
@@ -3591,3 +3580,22 @@ if (dictionaryImportButton && dictionaryImportFile) {
     }
   })
 }
+
+// Full backup import bridge: prevent the legacy in-memory dictionary from
+// overwriting restored data before the page reloads.
+window.languageTrainerBeginBackupRestore = function () {
+  if (!db || !$('storageStatus').hidden || document.querySelector('main').inert ||
+      writeBusy || switchingLanguage || startedAt !== null || pendingResult)
+    throw new Error('Спочатку заверши тест і збережи його результат.');
+  if (typeof eventSaving !== 'undefined' && eventSaving)
+    throw new Error('Спочатку дочекайся завершення запису.');
+  if (hasDraft()) throw new Error('Спочатку збережи або скасуй чернетку слова.');
+  setWriteBusy(true);
+  // main.js saves the old DOM preferences on pagehide; suppress that write
+  // during restoration so it cannot overwrite newly imported preferences.
+  window.removeEventListener('pagehide', saveWorkspace);
+  return { schemaVersion: DB_VERSION, release: () => {
+    window.addEventListener('pagehide', saveWorkspace);
+    setWriteBusy(false);
+  } };
+};

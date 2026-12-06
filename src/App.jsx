@@ -7,7 +7,6 @@ import TypeDialog from "./components/TypeDialog.jsx";
 import Dictionary from "./pages/Dictionary.jsx";
 import Testing from "./pages/Testing.jsx";
 import History from "./pages/History.jsx";
-import Events from "./pages/Events.jsx";
 import Settings from "./pages/Settings.jsx";
 import { loadLegacy } from "./loadLegacy.js";
 
@@ -37,7 +36,6 @@ export default class App extends React.Component {
               <Dictionary />
               <Testing />
               <History />
-              <Events />
               <Settings />
             </div>
             <DailySidebar />
