@@ -152,21 +152,14 @@ export default function Dictionary () {
               aria-label='Фільтр словника за тегом'
             ></select>
           </div>
-          <div
-            style={{
-              display: 'flex',
-              gap: '7px',
-              alignItems: 'center',
-              justifySelf: 'end'
-            }}
-          >
+          <div className='dictionary-file-actions'>
             <button
               id='importDictionary'
               type='button'
               style={{ whiteSpace: 'nowrap', fontSize: 13, padding: '6px 9px' }}
-              title='Імпортувати слова з JSON-файлу'
+              title='Додати нові слова з JSON-файлу, не замінюючи словник'
             >
-              ↑ Імпорт
+              ↑ Додати з файлу
             </button>
             <input id='dictionaryImportFile' type='file' accept='.json,application/json' hidden />
             <DictionaryExport />

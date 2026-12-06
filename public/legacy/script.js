@@ -1698,8 +1698,8 @@ function photoPreview (q) {
 function updateQuestionSummary (summary, w) {
   const active = w.questions.filter(q => q.enabled !== false && !hiddenQuestionTypes.has(q.type)).length
   summary.replaceChildren(
-    document.createTextNode(`Запитань: ${w.questions.length}`),
-    element('span', `· у тесті ${active}`, 'question-summary')
+    element('span', `Запитань: ${w.questions.length}`, 'dictionary-question-count'),
+    element('span', `У тесті: ${active} / ${w.questions.length}`, 'question-summary' + (active ? '' : ' is-empty'))
   )
 }
 async function toggleQuestion (w, q, button, preview, summary) {
@@ -1766,12 +1766,14 @@ function render () {
       term.append(tags)
     }
     const details = document.createElement('details')
+    details.className = 'dictionary-questions'
     details.dataset.wordId = w.id
     details.open = openWords.has(w.id)
     const summary = element('summary')
     updateQuestionSummary(summary, w)
-    details.append(summary)
-    for (const q of w.questions) {
+    const questionList = element('div', '', 'dictionary-question-list')
+    details.append(summary, questionList)
+    for (const [questionIndex, q] of w.questions.entries()) {
       const enabled = q.enabled !== false
       const preview = element(
         'div',
@@ -1779,10 +1781,15 @@ function render () {
         'question-preview' + (enabled ? '' : ' is-disabled')
       )
       const content = element('div', '', 'preview-content')
+      const heading = element('div', '', 'preview-heading')
+      heading.append(
+        element('span', String(questionIndex + 1).padStart(2, '0'), 'preview-number'),
+        element('span', TYPES[q.type].label + (hiddenQuestionTypes.has(q.type) ? ' · Приховано' : ''), 'badge')
+      )
       content.append(
-        element('span', TYPES[q.type].label + (hiddenQuestionTypes.has(q.type) ? ' · Приховано' : ''), 'badge'),
-        element('div', q.prompt),
-        element('div', 'Відповідь: ' + answersFor(w, q).join(' / '), 'muted')
+        heading,
+        element('div', q.prompt, 'preview-prompt'),
+        element('div', 'Відповідь: ' + answersFor(w, q).join(' / '), 'preview-answer')
       )
       if (q.type === 'photo' && q.photo)
         content.insertBefore(photoPreview(q), content.lastChild)
@@ -1799,8 +1806,9 @@ function render () {
       const flag = flagButton(enabled, () =>
         toggleQuestion(w, q, flag, preview, summary)
       )
+      if (q.note) content.append(element('div', 'Пояснення: ' + q.note, 'preview-note'))
       preview.append(content, flag)
-      details.append(preview)
+      questionList.append(preview)
     }
     const actions = element('div', '', 'actions')
     actions.append(
@@ -3173,11 +3181,11 @@ if (dictionaryImportButton && dictionaryImportFile) {
       committed = true
       words = result.next
       render()
-      alert(`Імпортовано: ${result.added}. Пропущено: ${result.skipped}.`)
+      alert(`Додано слів: ${result.added}. Пропущено: ${result.skipped}.`)
     } catch (error) {
       if (!committed) {
 
-        alert(`Імпорт не виконано. ${error?.message || 'Невідома помилка.'}`)
+        alert(`Не вдалося додати слова з файлу. ${error?.message || 'Невідома помилка.'}`)
       } else {
         alert('Дані збережено, але не вдалося оновити інтерфейс. Перезавантаж сторінку.')
       }
