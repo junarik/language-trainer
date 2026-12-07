@@ -29,7 +29,7 @@ export default function Testing() {
             <div className="setting-heading">
               <h3><label htmlFor="creationPeriod">Період додавання слів</label></h3>
             </div>
-            <select id="creationPeriod" defaultValue="today" aria-describedby="creationPeriodHint">
+            <select id="creationPeriod" defaultValue="week" aria-describedby="creationPeriodHint">
               <option value="today">Сьогодні</option>
               <option value="week">Цей тиждень</option>
               <option value="month">Цей місяць</option>
@@ -37,11 +37,11 @@ export default function Testing() {
             </select>
             <div className="difficulty-options">
               <label className="sound-toggle">
-                <input id="includeNewQuestions" type="checkbox" defaultChecked={false} />
+                <input id="includeNewQuestions" type="checkbox" defaultChecked />
                 {" Включати нові запитання до раніше доданих слів"}
               </label>
               <label className="sound-toggle" style={{ paddingLeft: '1.25rem' }}>
-                <input id="includeOldQuestions" type="checkbox" defaultChecked={false} />
+                <input id="includeOldQuestions" type="checkbox" defaultChecked />
                 {" Включати також старі запитання до цих слів"}
               </label>
               <p id="creationPeriodHint" className="hint">Якщо до старого слова додано нове запитання за вибраний період, друга галочка дозволяє включити також його старі запитання. Теги, типи та активність запитань враховуються. Слова без дати доступні за весь час або через нові запитання. Тиждень починається в понеділок.</p>

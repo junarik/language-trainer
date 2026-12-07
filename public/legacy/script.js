@@ -852,9 +852,9 @@ function initTrainingMechanics() {
     syncTrainingFields()
     const saved = saveTrainingMechanics()
     $('testWordCount').value = '100'
-    $('creationPeriod').value = 'today'
-    $('includeNewQuestions').checked = false
-    $('includeOldQuestions').checked = false
+    $('creationPeriod').value = 'week'
+    $('includeNewQuestions').checked = true
+    $('includeOldQuestions').checked = true
     for (const i of $('tagFilters').querySelectorAll('input[type=checkbox]')) i.checked = false
     hiddenQuestionTypes.clear()
     drawTypeFilters()
@@ -2969,6 +2969,7 @@ function saveWorkspace () {
       WORKSPACE_KEY,
       JSON.stringify({
         count: $('testWordCount').value,
+        creationDefaultsVersion: 2,
         creationPeriod: $('creationPeriod').value,
         includeNewQuestions: $('includeNewQuestions').checked,
         includeOldQuestions: $('creationPeriod').value !== 'all' && $('includeNewQuestions').checked && $('includeOldQuestions').checked,
@@ -2987,6 +2988,13 @@ function restoreWorkspace () {
   try {
     const p = JSON.parse(localStorage.getItem(WORKSPACE_KEY) || 'null')
     if (!p) return
+    // Migrate the previous default combination once; keep other saved choices.
+    if (p.creationDefaultsVersion !== 2 && p.creationPeriod === 'today' &&
+        p.includeNewQuestions === false && p.includeOldQuestions !== true) {
+      p.creationPeriod = 'week'
+      p.includeNewQuestions = true
+      p.includeOldQuestions = true
+    }
     if (
       typeof p.count === 'string' &&
       (p.count === '' ||
@@ -2997,8 +3005,8 @@ function restoreWorkspace () {
       $('testWordCount').value = p.count
     if (['all', 'today', 'week', 'month'].includes(p.creationPeriod))
       $('creationPeriod').value = p.creationPeriod
-    $('includeNewQuestions').checked = p.includeNewQuestions === true
-    $('includeOldQuestions').checked = $('creationPeriod').value !== 'all' && $('includeNewQuestions').checked && p.includeOldQuestions === true
+    $('includeNewQuestions').checked = p.includeNewQuestions !== false
+    $('includeOldQuestions').checked = $('creationPeriod').value !== 'all' && $('includeNewQuestions').checked && p.includeOldQuestions !== false
     const tags = new Set(Array.isArray(p.tags) ? p.tags : [])
     for (const i of $('tagFilters').querySelectorAll('input'))
       i.checked = tags.has(i.value)
@@ -3008,6 +3016,7 @@ function restoreWorkspace () {
     }
     for (const id of ['dictionarySearch', 'learnedSearch'])
       if (typeof p[id] === 'string') $(id).value = p[id]
+    if (p.creationDefaultsVersion !== 2) saveWorkspace()
   } catch {}
   render()
 }

@@ -1,0 +1,69 @@
+diff --git a/src/pages/Testing.jsx b/src/pages/Testing.jsx
+--- a/src/pages/Testing.jsx
++++ b/src/pages/Testing.jsx
+@@ -29,5 +29,5 @@
+               <h3><label htmlFor="creationPeriod">Період додавання слів</label></h3>
+             </div>
+-            <select id="creationPeriod" defaultValue="today" aria-describedby="creationPeriodHint">
++            <select id="creationPeriod" defaultValue="week" aria-describedby="creationPeriodHint">
+               <option value="today">Сьогодні</option>
+               <option value="week">Цей тиждень</option>
+@@ -37,9 +37,9 @@
+             <div className="difficulty-options">
+               <label className="sound-toggle">
+-                <input id="includeNewQuestions" type="checkbox" defaultChecked={false} />
++                <input id="includeNewQuestions" type="checkbox" defaultChecked />
+                 {" Включати нові запитання до раніше доданих слів"}
+               </label>
+               <label className="sound-toggle" style={{ paddingLeft: '1.25rem' }}>
+-                <input id="includeOldQuestions" type="checkbox" defaultChecked={false} />
++                <input id="includeOldQuestions" type="checkbox" defaultChecked />
+                 {" Включати також старі запитання до цих слів"}
+               </label>
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -852,7 +852,7 @@
+     const saved = saveTrainingMechanics()
+     $('testWordCount').value = '100'
+-    $('creationPeriod').value = 'today'
+-    $('includeNewQuestions').checked = false
+-    $('includeOldQuestions').checked = false
++    $('creationPeriod').value = 'week'
++    $('includeNewQuestions').checked = true
++    $('includeOldQuestions').checked = true
+     for (const i of $('tagFilters').querySelectorAll('input[type=checkbox]')) i.checked = false
+     hiddenQuestionTypes.clear()
+@@ -2966,4 +2966,5 @@
+       JSON.stringify({
+         count: $('testWordCount').value,
++        creationDefaultsVersion: 2,
+         creationPeriod: $('creationPeriod').value,
+         includeNewQuestions: $('includeNewQuestions').checked,
+@@ -2984,4 +2985,11 @@
+     const p = JSON.parse(localStorage.getItem(WORKSPACE_KEY) || 'null')
+     if (!p) return
++    // Migrate the previous default combination once; keep other saved choices.
++    if (p.creationDefaultsVersion !== 2 && p.creationPeriod === 'today' &&
++        p.includeNewQuestions === false && p.includeOldQuestions !== true) {
++      p.creationPeriod = 'week'
++      p.includeNewQuestions = true
++      p.includeOldQuestions = true
++    }
+     if (
+       typeof p.count === 'string' &&
+@@ -2994,6 +3002,6 @@
+     if (['all', 'today', 'week', 'month'].includes(p.creationPeriod))
+       $('creationPeriod').value = p.creationPeriod
+-    $('includeNewQuestions').checked = p.includeNewQuestions === true
+-    $('includeOldQuestions').checked = $('creationPeriod').value !== 'all' && $('includeNewQuestions').checked && p.includeOldQuestions === true
++    $('includeNewQuestions').checked = p.includeNewQuestions !== false
++    $('includeOldQuestions').checked = $('creationPeriod').value !== 'all' && $('includeNewQuestions').checked && p.includeOldQuestions !== false
+     const tags = new Set(Array.isArray(p.tags) ? p.tags : [])
+     for (const i of $('tagFilters').querySelectorAll('input'))
+@@ -3005,4 +3013,5 @@
+     for (const id of ['dictionarySearch', 'learnedSearch'])
+       if (typeof p[id] === 'string') $(id).value = p[id]
++    if (p.creationDefaultsVersion !== 2) saveWorkspace()
+   } catch {}
+   render()
