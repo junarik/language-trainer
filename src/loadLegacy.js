@@ -11,7 +11,7 @@ export function loadLegacy() {
         await new Promise((resolve, reject) => {
           const script = document.createElement("script");
           const legacyUrl = new URL(`legacy/${file}`, document.baseURI);
-          if (file === 'script.js') legacyUrl.searchParams.set('ui', 'dict-compact-3');
+          if (file === 'script.js') legacyUrl.searchParams.set('ui', 'dict-numbered-1');
           script.src = legacyUrl.href;
           script.async = false;
           script.onload = resolve;

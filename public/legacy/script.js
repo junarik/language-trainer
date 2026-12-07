@@ -1159,6 +1159,114 @@ function selectEditor (box) {
   activeEditor = box
   for (const e of editors()) e.hidden = e !== box
   renumber()
+  if (box) for (const input of box.querySelectorAll('.q-numbered-input')) {
+    input.style.height = 'auto'
+    if (input.scrollHeight) input.style.height = `${input.scrollHeight + 2}px`
+  }
+}
+// UI adapter: keep the original newline-delimited value for storage and validation.
+function numberedQuestionField (source, title) {
+  const root = element('div', '', 'q-numbered')
+  root.setAttribute('role', 'group')
+  root.dataset.kind = source.className.replace('q-', '')
+  const list = element('div', '', 'q-numbered-list')
+  const add = makeButton('+ Додати рядок', () => {
+    const values = readRows()
+    values.push('')
+    replaceRows(values, values.length - 1, 0)
+    commit()
+  }, 'q-numbered-add')
+  let rendering = false
+  const controls = () => [...list.querySelectorAll('.q-numbered-input')]
+  const readRows = () => controls().map(input => input.value)
+  const splitLines = value => value.replace(/\r\n?/g, '\n').split('\n')
+
+  function updateLabels () {
+    const label = title.textContent
+    root.setAttribute('aria-label', label)
+    const placeholders = splitLines(source.placeholder)
+    const inputs = controls()
+    inputs.forEach((input, i) => {
+      input.setAttribute('aria-label', `${label}: рядок ${i + 1}`)
+      input.placeholder = placeholders[i] || (i ? 'Введи текст…' : placeholders[0])
+    })
+  }
+  function fit (input) {
+    input.style.height = 'auto'
+    if (input.scrollHeight) input.style.height = `${input.scrollHeight + 2}px`
+  }
+  function commit () {
+    source.value = readRows().join('\n')
+    source.dispatchEvent(new Event('input'))
+  }
+  function replaceRows (values, focusIndex = -1, caret = null) {
+    rendering = true
+    list.replaceChildren()
+    values.forEach((value, i) => {
+      const row = element('div', '', 'q-numbered-row')
+      const number = element('span', String(i + 1), 'q-numbered-index')
+      number.setAttribute('aria-hidden', 'true')
+      const input = document.createElement('textarea')
+      input.className = 'q-numbered-input'
+      input.rows = 1
+      input.value = value
+      const remove = makeButton('×', () => {
+        const next = readRows()
+        next.splice(i, 1)
+        if (!next.length) next.push('')
+        replaceRows(next, Math.min(i, next.length - 1))
+        commit()
+      }, 'q-numbered-remove')
+      remove.setAttribute('aria-label', `Видалити рядок ${i + 1}`)
+      remove.title = `Видалити рядок ${i + 1}`
+      function onInput () {
+        const parts = splitLines(input.value)
+        if (parts.length > 1) {
+          const beforeCaret = splitLines(input.value.slice(0, input.selectionStart))
+          const next = readRows()
+          next.splice(i, 1, ...parts)
+          replaceRows(next, i + beforeCaret.length - 1, beforeCaret.at(-1).length)
+        } else fit(input)
+        commit()
+      }
+      input.addEventListener('input', e => {
+        if (!e.isComposing) onInput()
+      })
+      input.addEventListener('compositionend', onInput)
+      input.addEventListener('focus', () => fit(input))
+      row.append(number, input, remove)
+      list.append(row)
+      fit(input)
+    })
+    updateLabels()
+    const target = controls()[focusIndex]
+    if (target) {
+      target.focus()
+      const pos = caret === null ? target.value.length : Math.min(caret, target.value.length)
+      target.setSelectionRange(pos, pos)
+    }
+    rendering = false
+  }
+  source.numberedRefresh = () => {
+    const inputs = controls()
+    if (!inputs.length || readRows().join('\n') !== source.value) {
+      const active = inputs.indexOf(document.activeElement)
+      const values = splitLines(source.value)
+      replaceRows(values, active < 0 ? -1 : Math.min(active, values.length - 1),
+        active < 0 ? null : inputs[active].selectionStart)
+    } else updateLabels()
+  }
+  source.numberedFocus = () => controls()[0]?.focus()
+  // The legacy auto-answer handler should run only when leaving the whole group.
+  root.addEventListener('focusout', e => {
+    if (!rendering && !root.contains(e.relatedTarget))
+      source.dispatchEvent(new Event('blur'))
+  })
+  root.append(list, add)
+  source.hidden = true
+  source.tabIndex = -1
+  source.numberedRefresh()
+  return root
 }
 function addEditor (q = null, activate = true) {
   const isNewQuestion = q === null
@@ -1216,6 +1324,7 @@ function addEditor (q = null, activate = true) {
       lastAutoTerm = $('term').value.trim()
       answer.value = [lastAutoTerm, ...lines].filter(Boolean).join('\n')
     }
+    answer.numberedRefresh?.()
     autoStatus.textContent = explicitType(select.value)
       ? ''
       : autoAnswer
@@ -1255,14 +1364,14 @@ function addEditor (q = null, activate = true) {
   note.placeholder = 'Приклад, граматика, нюанс…'
   const fields = element('div', '', 'q-fields')
   function field (label, control, full = false) {
-    const l = element('label', label, full ? 'full' : '')
-    l.append(control)
+    const l = element('div', '', 'q-numbered-field' + (full ? ' full' : ''))
+    const title = element('span', label, 'q-numbered-title')
+    l.append(title, control, numberedQuestionField(control, title))
     fields.append(l)
     return l
   }
-  const questionField = field('', prompt, true)
-  const promptLabel = document.createTextNode('Текст запитання')
-  questionField.prepend(promptLabel)
+  const questionField = field('Текст запитання', prompt, true)
+  const promptLabel = questionField.querySelector('.q-numbered-title')
   const photoField = element('div', '', 'photo-field')
   photoField.append(element('label', 'Фото для запитання'))
   const upload = element('div', '', 'photo-upload'),
@@ -1335,7 +1444,7 @@ function addEditor (q = null, activate = true) {
   answerField.append(
     element(
       'p',
-      'Перша — основна, інші — допустимі форми. Кожна з нового рядка.',
+      'Перша відповідь — основна, наступні — допустимі форми.',
       'hint'
     ),
     autoStatus
@@ -1369,7 +1478,7 @@ function addEditor (q = null, activate = true) {
     previousType = type
     distractorField.hidden = false
     distractorHint.textContent =
-      'Необов’язково · до 9 унікальних варіантів, кожен з нового рядка. ' +
+      'Необов’язково · до 9 унікальних варіантів. ' +
       'Решту добере словник, спочатку за спільними тегами.'
     box.syncAnswer()
     photoField.hidden = type !== 'photo'
@@ -1380,8 +1489,10 @@ function addEditor (q = null, activate = true) {
     const explicit = explicitType(type)
     answer.required = explicit
     answer.placeholder = explicit
-      ? 'Одна або кілька відповідей'
+      ? 'Введи відповідь'
       : 'Порожньо = слово зі словника'
+    prompt.numberedRefresh()
+    answer.numberedRefresh()
     hint.textContent =
       type === 'gap'
         ? 'Познач пропуск як ___. За потреби заміни основну відповідь на потрібну граматичну форму.'
@@ -1918,9 +2029,9 @@ $('wordForm').addEventListener('submit', async e => {
     $('formStatus').textContent = msg
     if (box) {
       selectEditor(box)
-      box
-        .querySelector(selector === '.q-type' ? '.q-type-search' : selector)
-        .focus()
+      const target = box.querySelector(selector === '.q-type' ? '.q-type-search' : selector)
+      if (target.numberedFocus) target.numberedFocus()
+      else target.focus()
     } else $('term').focus()
   }
   if (!term) {

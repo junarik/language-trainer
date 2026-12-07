@@ -1,0 +1,349 @@
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -1156,6 +1156,114 @@
+   activeEditor = box
+   for (const e of editors()) e.hidden = e !== box
+   renumber()
++  if (box) for (const input of box.querySelectorAll('.q-numbered-input')) {
++    input.style.height = 'auto'
++    if (input.scrollHeight) input.style.height = `${input.scrollHeight + 2}px`
++  }
++}
++// UI adapter: keep the original newline-delimited value for storage and validation.
++function numberedQuestionField (source, title) {
++  const root = element('div', '', 'q-numbered')
++  root.setAttribute('role', 'group')
++  root.dataset.kind = source.className.replace('q-', '')
++  const list = element('div', '', 'q-numbered-list')
++  const add = makeButton('+ Додати рядок', () => {
++    const values = readRows()
++    values.push('')
++    replaceRows(values, values.length - 1, 0)
++    commit()
++  }, 'q-numbered-add')
++  let rendering = false
++  const controls = () => [...list.querySelectorAll('.q-numbered-input')]
++  const readRows = () => controls().map(input => input.value)
++  const splitLines = value => value.replace(/\r\n?/g, '\n').split('\n')
++
++  function updateLabels () {
++    const label = title.textContent
++    root.setAttribute('aria-label', label)
++    const placeholders = splitLines(source.placeholder)
++    const inputs = controls()
++    inputs.forEach((input, i) => {
++      input.setAttribute('aria-label', `${label}: рядок ${i + 1}`)
++      input.placeholder = placeholders[i] || (i ? 'Введи текст…' : placeholders[0])
++    })
++  }
++  function fit (input) {
++    input.style.height = 'auto'
++    if (input.scrollHeight) input.style.height = `${input.scrollHeight + 2}px`
++  }
++  function commit () {
++    source.value = readRows().join('\n')
++    source.dispatchEvent(new Event('input'))
++  }
++  function replaceRows (values, focusIndex = -1, caret = null) {
++    rendering = true
++    list.replaceChildren()
++    values.forEach((value, i) => {
++      const row = element('div', '', 'q-numbered-row')
++      const number = element('span', String(i + 1), 'q-numbered-index')
++      number.setAttribute('aria-hidden', 'true')
++      const input = document.createElement('textarea')
++      input.className = 'q-numbered-input'
++      input.rows = 1
++      input.value = value
++      const remove = makeButton('×', () => {
++        const next = readRows()
++        next.splice(i, 1)
++        if (!next.length) next.push('')
++        replaceRows(next, Math.min(i, next.length - 1))
++        commit()
++      }, 'q-numbered-remove')
++      remove.setAttribute('aria-label', `Видалити рядок ${i + 1}`)
++      remove.title = `Видалити рядок ${i + 1}`
++      function onInput () {
++        const parts = splitLines(input.value)
++        if (parts.length > 1) {
++          const beforeCaret = splitLines(input.value.slice(0, input.selectionStart))
++          const next = readRows()
++          next.splice(i, 1, ...parts)
++          replaceRows(next, i + beforeCaret.length - 1, beforeCaret.at(-1).length)
++        } else fit(input)
++        commit()
++      }
++      input.addEventListener('input', e => {
++        if (!e.isComposing) onInput()
++      })
++      input.addEventListener('compositionend', onInput)
++      input.addEventListener('focus', () => fit(input))
++      row.append(number, input, remove)
++      list.append(row)
++      fit(input)
++    })
++    updateLabels()
++    const target = controls()[focusIndex]
++    if (target) {
++      target.focus()
++      const pos = caret === null ? target.value.length : Math.min(caret, target.value.length)
++      target.setSelectionRange(pos, pos)
++    }
++    rendering = false
++  }
++  source.numberedRefresh = () => {
++    const inputs = controls()
++    if (!inputs.length || readRows().join('\n') !== source.value) {
++      const active = inputs.indexOf(document.activeElement)
++      const values = splitLines(source.value)
++      replaceRows(values, active < 0 ? -1 : Math.min(active, values.length - 1),
++        active < 0 ? null : inputs[active].selectionStart)
++    } else updateLabels()
++  }
++  source.numberedFocus = () => controls()[0]?.focus()
++  // The legacy auto-answer handler should run only when leaving the whole group.
++  root.addEventListener('focusout', e => {
++    if (!rendering && !root.contains(e.relatedTarget))
++      source.dispatchEvent(new Event('blur'))
++  })
++  root.append(list, add)
++  source.hidden = true
++  source.tabIndex = -1
++  source.numberedRefresh()
++  return root
+ }
+ function addEditor (q = null, activate = true) {
+   const isNewQuestion = q === null
+@@ -1215,5 +1323,6 @@
+       answer.value = [lastAutoTerm, ...lines].filter(Boolean).join('\n')
+     }
++    answer.numberedRefresh?.()
+     autoStatus.textContent = explicitType(select.value)
+       ? ''
+       : autoAnswer
+@@ -1253,14 +1362,14 @@
+   note.placeholder = 'Приклад, граматика, нюанс…'
+   const fields = element('div', '', 'q-fields')
+   function field (label, control, full = false) {
+-    const l = element('label', label, full ? 'full' : '')
+-    l.append(control)
++    const l = element('div', '', 'q-numbered-field' + (full ? ' full' : ''))
++    const title = element('span', label, 'q-numbered-title')
++    l.append(title, control, numberedQuestionField(control, title))
+     fields.append(l)
+     return l
+   }
+-  const questionField = field('', prompt, true)
+-  const promptLabel = document.createTextNode('Текст запитання')
+-  questionField.prepend(promptLabel)
++  const questionField = field('Текст запитання', prompt, true)
++  const promptLabel = questionField.querySelector('.q-numbered-title')
+   const photoField = element('div', '', 'photo-field')
+   photoField.append(element('label', 'Фото для запитання'))
+   const upload = element('div', '', 'photo-upload'),
+@@ -1333,7 +1442,7 @@
+   answerField.append(
+     element(
+       'p',
+-      'Перша — основна, інші — допустимі форми. Кожна з нового рядка.',
++      'Перша відповідь — основна, наступні — допустимі форми.',
+       'hint'
+     ),
+     autoStatus
+@@ -1367,7 +1476,7 @@
+     previousType = type
+     distractorField.hidden = false
+     distractorHint.textContent =
+-      'Необов’язково · до 9 унікальних варіантів, кожен з нового рядка. ' +
++      'Необов’язково · до 9 унікальних варіантів. ' +
+       'Решту добере словник, спочатку за спільними тегами.'
+     box.syncAnswer()
+     photoField.hidden = type !== 'photo'
+@@ -1378,8 +1487,10 @@
+     const explicit = explicitType(type)
+     answer.required = explicit
+     answer.placeholder = explicit
+-      ? 'Одна або кілька відповідей'
++      ? 'Введи відповідь'
+       : 'Порожньо = слово зі словника'
++    prompt.numberedRefresh()
++    answer.numberedRefresh()
+     hint.textContent =
+       type === 'gap'
+         ? 'Познач пропуск як ___. За потреби заміни основну відповідь на потрібну граматичну форму.'
+@@ -1915,9 +2026,9 @@
+     $('formStatus').textContent = msg
+     if (box) {
+       selectEditor(box)
+-      box
+-        .querySelector(selector === '.q-type' ? '.q-type-search' : selector)
+-        .focus()
++      const target = box.querySelector(selector === '.q-type' ? '.q-type-search' : selector)
++      if (target.numberedFocus) target.numberedFocus()
++      else target.focus()
+     } else $('term').focus()
+   }
+   if (!term) {
+diff --git a/src/main.jsx b/src/main.jsx
+--- a/src/main.jsx
++++ b/src/main.jsx
+@@ -2,6 +2,7 @@
+ import { createRoot } from "react-dom/client";
+ import App from "./App.jsx";
+ import "./styles.css";
++import "./numbered-question-fields.css";
+ 
+ // No StrictMode yet: old controllers register listeners once at startup.
+ createRoot(document.getElementById("root")).render(<App />);
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -10,7 +10,7 @@
+         await new Promise((resolve, reject) => {
+           const script = document.createElement("script");
+           const legacyUrl = new URL(`legacy/${file}`, document.baseURI);
+-          if (file === 'script.js') legacyUrl.searchParams.set('ui', 'dict-compact-3');
++          if (file === 'script.js') legacyUrl.searchParams.set('ui', 'dict-numbered-1');
+           script.src = legacyUrl.href;
+           script.async = false;
+           script.onload = resolve;
+diff --git a/src/numbered-question-fields.css b/src/numbered-question-fields.css
+new file mode 100644
+--- /dev/null
++++ b/src/numbered-question-fields.css
+@@ -0,0 +1,133 @@
++/* Numbered question editor — scoped to the dictionary form. */
++#wordForm .q-numbered-field {
++  min-width: 0;
++  align-self: start;
++}
++#wordForm .q-numbered-title {
++  display: block;
++  font-size: 13px;
++  font-weight: 700;
++  margin-bottom: 5px;
++}
++#wordForm .q-numbered {
++  --row-accent: #1b81ad;
++  --row-tint: #e8f6fc;
++  --row-edge: #b8e3f5;
++  min-width: 0;
++  display: grid;
++  gap: 7px;
++}
++#wordForm .q-numbered[data-kind='answers'] {
++  --row-accent: #367800;
++  --row-tint: #eef9e1;
++  --row-edge: #c4e6a1;
++}
++#wordForm .q-numbered[data-kind='distractors'] {
++  --row-accent: #a84a40;
++  --row-tint: #fff1ed;
++  --row-edge: #f0c9c0;
++}
++#wordForm .q-numbered-list {
++  display: grid;
++  gap: 6px;
++  min-width: 0;
++}
++#wordForm .q-numbered-row {
++  display: grid;
++  grid-template-columns: 28px minmax(0, 1fr) 28px;
++  align-items: start;
++  gap: 6px;
++  padding: 5px;
++  border: 1px solid var(--line, #dce2ea);
++  border-bottom-width: 2px;
++  border-radius: 12px;
++  background: #fff;
++  min-width: 0;
++  transition: border-color .15s, box-shadow .15s;
++}
++#wordForm .q-numbered-row:focus-within {
++  border-color: #84d8fa;
++  box-shadow: 0 0 0 2px #ddf4ff;
++}
++#wordForm .q-numbered-index {
++  display: grid;
++  place-items: center;
++  height: 28px;
++  border-radius: 8px;
++  background: var(--row-tint);
++  border: 1px solid var(--row-edge);
++  color: var(--row-accent);
++  font-size: 12px;
++  font-weight: 800;
++  font-variant-numeric: tabular-nums;
++  user-select: none;
++}
++#wordForm .q-numbered[data-kind='answers'] .q-numbered-row:first-child .q-numbered-index {
++  background: #58cc02;
++  color: #173800;
++  border-color: #58a700;
++}
++#wordForm .question-editor .q-numbered-input {
++  display: block;
++  width: 100%;
++  min-width: 0;
++  min-height: 28px;
++  max-height: 240px;
++  padding: 4px 2px;
++  margin: 0;
++  border: 0;
++  border-radius: 5px;
++  background: transparent;
++  box-shadow: none;
++  outline: none;
++  resize: none;
++  overflow: auto;
++  line-height: 1.4;
++  font-size: 14px;
++  font-weight: 500;
++  color: var(--ink);
++  overflow-wrap: anywhere;
++}
++#wordForm .q-numbered-remove,
++#wordForm .q-numbered-add {
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  margin: 0;
++  font-weight: 700;
++  line-height: 1.2;
++  box-shadow: none;
++}
++#wordForm .q-numbered-remove {
++  width: 28px;
++  height: 28px;
++  padding: 0;
++  border: 1px solid transparent;
++  background: transparent;
++  border-radius: 8px;
++  color: var(--muted, #64748b);
++  font-size: 20px;
++}
++#wordForm .q-numbered-remove:hover {
++  color: #ad392e;
++  background: #fff1ed;
++  border-color: #f0c9c0;
++}
++#wordForm .q-numbered-add {
++  justify-self: start;
++  min-height: 32px;
++  padding: 5px 12px;
++  font-size: 12px;
++  color: var(--row-accent);
++  background: var(--row-tint);
++  border: 1px solid var(--row-edge);
++  border-bottom-width: 2px;
++  border-radius: 9px;
++}
++#wordForm .q-numbered-add:hover { filter: brightness(.97); }
++#wordForm .q-numbered-add:active { transform: translateY(1px); }
++#wordForm .q-numbered-add:focus-visible,
++#wordForm .q-numbered-remove:focus-visible {
++  outline: 2px solid #1cb0f6;
++  outline-offset: 2px;
++}

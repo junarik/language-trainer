@@ -1,0 +1,133 @@
+/* Numbered question editor — scoped to the dictionary form. */
+#wordForm .q-numbered-field {
+  min-width: 0;
+  align-self: start;
+}
+#wordForm .q-numbered-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 5px;
+}
+#wordForm .q-numbered {
+  --row-accent: #1b81ad;
+  --row-tint: #e8f6fc;
+  --row-edge: #b8e3f5;
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+}
+#wordForm .q-numbered[data-kind='answers'] {
+  --row-accent: #367800;
+  --row-tint: #eef9e1;
+  --row-edge: #c4e6a1;
+}
+#wordForm .q-numbered[data-kind='distractors'] {
+  --row-accent: #a84a40;
+  --row-tint: #fff1ed;
+  --row-edge: #f0c9c0;
+}
+#wordForm .q-numbered-list {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+#wordForm .q-numbered-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 28px;
+  align-items: start;
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid var(--line, #dce2ea);
+  border-bottom-width: 2px;
+  border-radius: 12px;
+  background: #fff;
+  min-width: 0;
+  transition: border-color .15s, box-shadow .15s;
+}
+#wordForm .q-numbered-row:focus-within {
+  border-color: #84d8fa;
+  box-shadow: 0 0 0 2px #ddf4ff;
+}
+#wordForm .q-numbered-index {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--row-tint);
+  border: 1px solid var(--row-edge);
+  color: var(--row-accent);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+#wordForm .q-numbered[data-kind='answers'] .q-numbered-row:first-child .q-numbered-index {
+  background: #58cc02;
+  color: #173800;
+  border-color: #58a700;
+}
+#wordForm .question-editor .q-numbered-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  max-height: 240px;
+  padding: 4px 2px;
+  margin: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  resize: none;
+  overflow: auto;
+  line-height: 1.4;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#wordForm .q-numbered-remove,
+#wordForm .q-numbered-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  font-weight: 700;
+  line-height: 1.2;
+  box-shadow: none;
+}
+#wordForm .q-numbered-remove {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 8px;
+  color: var(--muted, #64748b);
+  font-size: 20px;
+}
+#wordForm .q-numbered-remove:hover {
+  color: #ad392e;
+  background: #fff1ed;
+  border-color: #f0c9c0;
+}
+#wordForm .q-numbered-add {
+  justify-self: start;
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 12px;
+  color: var(--row-accent);
+  background: var(--row-tint);
+  border: 1px solid var(--row-edge);
+  border-bottom-width: 2px;
+  border-radius: 9px;
+}
+#wordForm .q-numbered-add:hover { filter: brightness(.97); }
+#wordForm .q-numbered-add:active { transform: translateY(1px); }
+#wordForm .q-numbered-add:focus-visible,
+#wordForm .q-numbered-remove:focus-visible {
+  outline: 2px solid #1cb0f6;
+  outline-offset: 2px;
+}
