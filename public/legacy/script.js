@@ -221,12 +221,15 @@ function question (
   enabled = true,
   distractors = [],
   createdAt = null,
-  extraInfo = ''
+  extraInfo = '',
+  correctAlternatives = []
 ) {
+  const marked = markedAlternatives(answers, correctAlternatives)
   return {
     type,
     prompt,
     answers,
+    ...(marked.length ? { correctAlternatives: marked } : {}),
     note,
     ...(typeof extraInfo === 'string' && extraInfo.trim() ? { extraInfo: extraInfo.trim() } : {}),
     enabled: enabled !== false,
@@ -349,7 +352,8 @@ function cleanQuestion (q) {
         q.enabled,
         q.distractors,
         q.createdAt,
-        q.extraInfo
+        q.extraInfo,
+        q.correctAlternatives
       )
     : null
 }
@@ -370,10 +374,11 @@ function upgrade (w, enrich) {
       ? [{ ...extra[0], prompt: legacy[0].prompt }, ...extra.slice(1)]
       : extra
   }
-  return {
+  return migrateWordExtraInfo({
     id: w.id,
     term: w.term,
     questions: qs,
+    ...(typeof w.extraInfo === 'string' ? { extraInfo: w.extraInfo } : {}),
     createdAt: creationDate(w.createdAt),
     tags: Array.isArray(w.tags)
       ? [
@@ -384,6 +389,23 @@ function upgrade (w, enrich) {
           )
         ]
       : []
+  })
+}
+// Move old question notes to the word once, retaining the original blocks and
+// all other fields. History is deliberately not rewritten.
+function migrateWordExtraInfo (w) {
+  if (!w.questions.some(q => typeof q.extraInfo === 'string')) return w
+  const blocks = [w.extraInfo, ...w.questions.map(q => q.extraInfo)]
+    .filter(value => typeof value === 'string' && value.trim())
+    .map(value => value.trim().replace(/\r\n?/g, '\n'))
+  return {
+    ...w,
+    extraInfo: [...new Set(blocks)].join('\n'),
+    questions: w.questions.map(q => {
+      if (typeof q.extraInfo !== 'string') return q
+      const { extraInfo, ...rest } = q
+      return rest
+    })
   }
 }
 // IndexedDB is the source of truth. New workspaces start empty.
@@ -462,8 +484,9 @@ async function initializeStorage () {
         if (hiddenQuestionTypes.size) saveDifficultySettings()
       }
     }
-    words = migrated.words
-    if (migrated.changed || Object.hasOwn(state, 'types')) await writeDictionary()
+    words = migrated.words.map(migrateWordExtraInfo)
+    const infoMoved = words.some((word, i) => word !== migrated.words[i])
+    if (migrated.changed || infoMoved || Object.hasOwn(state, 'types')) await writeDictionary()
     if (migrated.changed) {
       $('storageWarning').textContent = 'Старі типи прибрано. Перенесені запитання вимкнено до перевірки у словнику.'
       $('storageWarning').hidden = false
@@ -648,7 +671,7 @@ function renderHistory () {
       item.append(
         element(
           'p',
-          'Твоя відповідь: ' + (a.answer || '—') + (a.verdict === 'alternative' ? ' · Допустима альтернатива' : ''),
+          'Твоя відповідь: ' + (a.answer || '—') + (a.correctAlternative ? ' · Правильна альтернатива' : a.verdict === 'alternative' ? ' · Допустима альтернатива' : ''),
           a.verdict === 'alternative' ? 'lt-alternative-text' : a.ok ? 'good' : 'bad'
         ),
         element('p', a.verdict ? 'Очікувана: ' + (a.accepted[0] || '—') : 'Допустимі: ' + a.accepted.join(' / '))
@@ -738,6 +761,18 @@ function element (tag, text = '', className = '') {
 }
 function answersFor (w, q) {
   return q.answers.length ? q.answers : [w.term]
+}
+// Flags refer to the alternative's text, not its index in the saved list.
+// Keep the existing case-sensitive normalization used for written answers.
+function markedAlternatives (accepted, values) {
+  const marked = new Set((Array.isArray(values) ? values : [])
+    .filter(value => typeof value === 'string').map(normalize))
+  const primary = typeof accepted[0] === 'string' ? normalize(accepted[0]) : ''
+  return [...new Set(accepted.slice(1).filter(value => typeof value === 'string')
+    .map(normalize).filter(value => value && value !== primary && marked.has(value)))]
+}
+function isCorrectAlternative (accepted, values, answer) {
+  return markedAlternatives(accepted, values).includes(normalize(answer))
 }
 function optionKey (s) {
   return normalize(s).toLowerCase()
@@ -1206,6 +1241,8 @@ function numberedQuestionField (source, title) {
   let rendering = false
   const controls = () => [...list.querySelectorAll('.q-numbered-input')]
   const readRows = () => controls().map(input => input.value)
+  const flagRows = source.classList.contains('q-alternatives')
+  const readFlags = () => [...list.querySelectorAll('.q-alt-correct')].map(input => input.checked)
   const splitLines = value => value.replace(/\r\n?/g, '\n').split('\n')
 
   function updateLimit (message = '') {
@@ -1237,11 +1274,12 @@ function numberedQuestionField (source, title) {
   }
   function commit () {
     source.value = readRows().join('\n')
+    if (flagRows) source.numberedFlags = readFlags()
     source.dispatchEvent(new Event('input'))
     updateLimit()
     peer?.numberedUpdateLimit?.()
   }
-  function replaceRows (values, focusIndex = -1, caret = null) {
+  function replaceRows (values, focusIndex = -1, caret = null, flags = source.numberedFlags || []) {
     rendering = true
     list.replaceChildren()
     values.forEach((value, i) => {
@@ -1260,9 +1298,11 @@ function numberedQuestionField (source, title) {
       const limitMessage = 'Не можна додати більше рядків.'
       const remove = makeButton('×', () => {
         const next = readRows()
+        const nextFlags = readFlags()
         next.splice(i, 1)
+        nextFlags.splice(i, 1)
         if (!next.length) next.push('')
-        replaceRows(next, Math.min(i, next.length - 1))
+        replaceRows(next, Math.min(i, next.length - 1), null, nextFlags)
         commit()
       }, 'q-numbered-remove')
       remove.setAttribute('aria-label', `Видалити рядок ${i + 1}`)
@@ -1301,8 +1341,12 @@ function numberedQuestionField (source, title) {
         if (parts.length > 1) {
           const beforeCaret = splitLines(input.value.slice(0, input.selectionStart))
           const next = readRows()
+          const nextFlags = readFlags()
           next.splice(i, 1, ...parts)
-          replaceRows(next, i + beforeCaret.length - 1, beforeCaret.at(-1).length)
+          // New rows pasted/created with Enter are unchecked. Keep the
+          // original row's mark attached to its first part.
+          nextFlags.splice(i, 1, !!nextFlags[i], ...parts.slice(1).map(() => false))
+          replaceRows(next, i + beforeCaret.length - 1, beforeCaret.at(-1).length, nextFlags)
         } else {
           acceptedValue = input.value
           acceptedStart = input.selectionStart
@@ -1317,7 +1361,20 @@ function numberedQuestionField (source, title) {
       })
       input.addEventListener('compositionend', onInput)
       input.addEventListener('focus', () => fit(input))
-      row.append(number, input, remove)
+      row.append(number, input)
+      if (flagRows) {
+        const label = element('label', '', 'q-alt-mark')
+        const checkbox = document.createElement('input')
+        checkbox.type = 'checkbox'
+        checkbox.className = 'q-alt-correct'
+        checkbox.checked = flags[i] === true
+        checkbox.setAttribute('aria-label', `Рядок ${i + 1}: також правильна відповідь`)
+        label.title = 'Зараховувати як повністю правильну відповідь у письмовому режимі'
+        label.append(checkbox)
+        checkbox.addEventListener('change', commit)
+        row.append(label)
+      }
+      row.append(remove)
       list.append(row)
       fit(input)
     })
@@ -1425,6 +1482,22 @@ function compactOptionalField (source, field) {
   updateCount()
   return details
 }
+// One editor for the whole word, outside the question navigation/editor.
+function mountWordExtraInfo (value = '') {
+  $('wordExtraInfo')?.closest('.q-word-info')?.remove()
+  const source = document.createElement('textarea')
+  source.id = 'wordExtraInfo'
+  source.className = 'q-extra-info'
+  source.value = typeof value === 'string' ? value : ''
+  source.placeholder = IS_EN ? 'Наприклад, Past: went' : 'Наприклад, Plural: die Fenster'
+  const field = element('div', '', 'q-numbered-field')
+  const title = element('span', 'Форми слова та додаткова інформація', 'q-numbered-title')
+  field.append(title, source, numberedQuestionField(source, title))
+  field.append(element('p', 'Спільна інформація для всіх запитань цього слова.', 'hint'))
+  const details = compactOptionalField(source, field)
+  details.classList.add('q-word-info')
+  $('wordForm').querySelector('.editor-top').after(details)
+}
 function addEditor (q = null, activate = true) {
   const isNewQuestion = q === null
   if (isNewQuestion) q = question(defaultType(), '')
@@ -1460,7 +1533,9 @@ function addEditor (q = null, activate = true) {
   const alternatives = document.createElement('textarea')
   alternatives.className = 'q-alternatives'
   alternatives.value = q.answers.slice(1).join('\n')
-  alternatives.placeholder = IS_EN ? 'Наприклад, get over' : 'Наприклад, lösen'
+  const marked = markedAlternatives(q.answers, q.correctAlternatives)
+  alternatives.numberedFlags = q.answers.slice(1).map(value => marked.includes(normalize(value)))
+  alternatives.placeholder = IS_EN ? 'Наприклад, get over' : 'Наприклад, ein Fenster'
   const distractors = document.createElement('textarea')
   distractors.className = 'q-distractors'
   distractors.value = (q.distractors || []).join('\n')
@@ -1523,14 +1598,12 @@ function addEditor (q = null, activate = true) {
     if (!explicitType(select.value) && autoAnswer && !other.length) return []
     return [primary, ...other]
   }
+  box.readCorrectAlternatives = () => markedAlternatives(box.readAnswers(),
+    alternatives.value.split(/\r\n?|\n/).filter((value, i) => alternatives.numberedFlags[i]))
   const note = document.createElement('textarea')
   note.className = 'q-note'
   note.value = q.note
   note.placeholder = 'Приклад, граматика, нюанс…'
-  const extraInfo = document.createElement('textarea')
-  extraInfo.className = 'q-extra-info'
-  extraInfo.value = typeof q.extraInfo === 'string' ? q.extraInfo : ''
-  extraInfo.placeholder = IS_EN ? 'Наприклад, Past: went' : 'Наприклад, Plural: die Zelte'
   const fields = element('div', '', 'q-fields')
   function field (label, control, full = false) {
     const l = element('div', '', 'q-numbered-field' + (full ? ' full' : ''))
@@ -1623,13 +1696,10 @@ function addEditor (q = null, activate = true) {
   distractorField.append(distractorHint)
   fields.append(compactAnswerPanel(answer, distractors, answerField, distractorField))
   const alternativeField = field('Допустимі альтернативи', alternatives, true)
-  alternativeField.append(element('p', 'Синоніми або інші доречні відповіді. У письмовому режимі позначаються жовтим; не займають місць серед 10 варіантів.', 'hint'))
+  alternativeField.append(element('p', '✓ З галочкою — правильна відповідь. Без галочки — допустима (жовта). Лише для письмового режиму.', 'hint'))
   fields.append(compactOptionalField(alternatives, alternativeField))
   const noteField = field('Пояснення після відповіді', note, true)
   fields.append(compactOptionalField(note, noteField))
-  const extraField = field('Форми слова та додаткова інформація', extraInfo, true)
-  extraField.append(element('p', 'Множина, форми дієслова, керування, примітки. Не впливає на перевірку відповіді чи ліміт варіантів.', 'hint'))
-  fields.append(compactOptionalField(extraInfo, extraField))
   box.append(fields)
   let previousType = q.type
   function update () {
@@ -2056,6 +2126,7 @@ function render () {
     summary.append(term, summaryStats)
     const questionList = element('div', '', 'dictionary-question-list')
     details.append(summary, questionList)
+    appendExtraInfo(questionList, w.extraInfo)
     for (const [questionIndex, q] of w.questions.entries()) {
       const enabled = q.enabled !== false
       const preview = element(
@@ -2076,8 +2147,11 @@ function render () {
       )
       if (q.type === 'photo' && q.photo)
         content.insertBefore(photoPreview(q), content.lastChild)
-      if (answersFor(w, q).length > 1)
-        content.append(element('div', 'Допустимі альтернативи: ' + answersFor(w, q).slice(1).join(' / '), 'lt-alternative-text'))
+      const accepted = answersFor(w, q)
+      const marked = markedAlternatives(accepted, q.correctAlternatives)
+      const soft = accepted.slice(1).filter(value => !marked.includes(normalize(value)))
+      if (marked.length) content.append(element('div', 'Також правильні: ' + marked.join(' / '), 'good'))
+      if (soft.length) content.append(element('div', 'Допустимі альтернативи: ' + soft.join(' / '), 'lt-alternative-text'))
       content.append(element('div', 'Створено: ' +
         (creationDate(q.createdAt) ? dateText(q.createdAt) : 'невідомо'), 'hint'))
       if (q.distractors?.length)
@@ -2092,7 +2166,6 @@ function render () {
         toggleQuestion(w, q, flag, preview, summaryStats)
       )
       if (q.note) content.append(element('div', 'Пояснення: ' + q.note, 'preview-note'))
-      appendExtraInfo(content, q.extraInfo)
       preview.append(content, flag)
       questionList.append(preview)
     }
@@ -2143,6 +2216,7 @@ function resetForm () {
   activeEditor = null
   draftTags = []
   $('wordForm').reset()
+  mountWordExtraInfo()
   drawDraftTags()
   $('questionEditors').replaceChildren()
   addEditor()
@@ -2160,6 +2234,7 @@ function editWord (w) {
   $('tagInput').value = ''
   drawDraftTags()
   $('term').value = w.term
+  mountWordExtraInfo(w.extraInfo)
   $('questionEditors').replaceChildren()
   w.questions.forEach(q => addEditor(q, false))
   if (!w.questions.length) addEditor()
@@ -2196,7 +2271,8 @@ $('wordForm').addEventListener('submit', async e => {
       box.questionEnabled,
       answerLines(box.querySelector('.q-distractors').value),
       savedQuestionCreationDate(box.isNewQuestion, box.sourceQuestion, savedAt),
-      box.querySelector('.q-extra-info').value.trim()
+      '',
+      box.readCorrectAlternatives()
     )
   )
   function fail (msg, box, selector) {
@@ -2266,7 +2342,7 @@ $('wordForm').addEventListener('submit', async e => {
       }
     }
   }
-  const data = { term, questions: qs, tags: [...draftTags] }
+  const data = { term, questions: qs, tags: [...draftTags], extraInfo: $('wordExtraInfo').value.trim() }
   const next = editing
     ? words.map(w => (w.id === editing ? { ...w, ...data, createdAt: creationDate(w.createdAt) } : w))
     : [
@@ -2684,6 +2760,7 @@ function buildQueue (source = words) {
         id: w.id,
         term: w.term,
         tags: [...(w.tags || [])],
+        extraInfo: w.extraInfo || '',
         q: applyAutoMechanic(w, qs[Math.floor(Math.random() * qs.length)])
       }
     })
@@ -2938,14 +3015,19 @@ $('acceptAlternative').addEventListener('click', () => {
   if (alternativePending && !checked) check(false, true)
 })
 function appendAttemptDetails (parent, a) {
-  if (a.verdict && a.accepted?.length > 1) parent.append(element('p', 'Допустимі: ' + a.accepted.slice(1).join(' / '), 'muted'))
+  if (a.verdict && a.accepted?.length > 1) {
+    const marked = markedAlternatives(a.accepted, a.correctAlternatives)
+    const soft = a.accepted.slice(1).filter(value => !marked.includes(normalize(value)))
+    if (marked.length) parent.append(element('p', 'Також правильні: ' + marked.join(' / '), 'good'))
+    if (soft.length) parent.append(element('p', 'Допустимі: ' + soft.join(' / '), 'muted'))
+  }
   if (Array.isArray(a.attempts)) {
     const labels = { exact: 'точно', alternative: 'альтернатива', wrong: 'неправильно' }
     const modes = { typed: 'письмово', tiles: 'частини', standard: 'вибір', spelling: 'схожі слова' }
     parent.append(element('p', `Режим: ${modes[a.mechanic] || a.mechanic || '—'} · Підказки: ${a.choicesSeen ? 'показано' : 'не показано'}`, 'muted'))
     if (a.modeChanges?.length) parent.append(element('p', 'Зміни режиму: ' + [a.plannedMechanic, ...a.modeChanges].map(m => modes[m] || '—').join(' → '), 'muted'))
     for (const [i, attempt] of a.attempts.entries())
-      parent.append(element('p', `${i + 1}. ${attempt.answer || '—'} · ${labels[attempt.verdict] || '—'} · ${modes[attempt.mechanic] || '—'}${attempt.choicesSeen ? ' · з підказками' : ''}`, attempt.verdict === 'alternative' ? 'lt-alternative-text' : 'muted'))
+      parent.append(element('p', `${i + 1}. ${attempt.answer || '—'} · ${attempt.correctAlternative ? 'правильна альтернатива' : labels[attempt.verdict] || '—'} · ${modes[attempt.mechanic] || '—'}${attempt.choicesSeen ? ' · з підказками' : ''}`, attempt.correctAlternative ? 'good' : attempt.verdict === 'alternative' ? 'lt-alternative-text' : 'muted'))
   }
 }
 function showQuestion () {
@@ -3061,19 +3143,22 @@ function renderRoundMechanic (manual = false) {
 function normalize (s) {
   return s.normalize('NFC').trim().replace(/\s+/g, ' ')
 }
-function answerVerdict (accepted, answer, typed, skip = false) {
+function answerVerdict (accepted, answer, typed, skip = false, marked = []) {
   if (skip || !answer) return 'wrong'
   if (normalize(accepted[0]) === normalize(answer)) return 'exact'
-  if (typed && accepted.slice(1).some(a => normalize(a) === normalize(answer))) return 'alternative'
+  if (typed && accepted.slice(1).some(a => normalize(a) === normalize(answer)))
+    return isCorrectAlternative(accepted, marked, answer) ? 'exact' : 'alternative'
   return 'wrong'
 }
 function check (skip = false, acceptAlternative = false) {
   if (checked || (alternativePending && !acceptAlternative)) return
   const w = queue[index], q = w.q, accepted = answersFor(w, q)
+  const marked = markedAlternatives(accepted, q.correctAlternatives)
   let answer = $('answer').value.trim()
   if (!skip && !acceptAlternative && (!answer || $('checkAnswer').disabled)) return
-  let verdict = answerVerdict(accepted, answer, roundMode === 'typed', skip)
-  if (!acceptAlternative) typedAttempts.push({ answer: skip ? '' : answer, verdict, mechanic: roundMode, choicesSeen })
+  let verdict = answerVerdict(accepted, answer, roundMode === 'typed', skip, marked)
+  const isMarkedCorrect = () => verdict === 'exact' && roundMode === 'typed' && isCorrectAlternative(accepted, marked, answer)
+  if (!acceptAlternative) typedAttempts.push({ answer: skip ? '' : answer, verdict, ...(isMarkedCorrect() ? { correctAlternative: true } : {}), mechanic: roundMode, choicesSeen })
   if (verdict === 'alternative' && !acceptAlternative) {
     alternativeAnswer = answer
     alternativePending = true
@@ -3110,6 +3195,8 @@ function check (skip = false, acceptAlternative = false) {
     prompt: q.prompt,
     answer: skip ? '' : answer,
     accepted: [...accepted],
+    ...(marked.length ? { correctAlternatives: [...marked] } : {}),
+    ...(isMarkedCorrect() ? { correctAlternative: true } : {}),
     ok,
     verdict,
     attempts: typedAttempts.map(a => ({ ...a })),
@@ -3117,13 +3204,13 @@ function check (skip = false, acceptAlternative = false) {
     modeChanges: [...modeChanges],
     choicesSeen,
     note: q.note,
-    ...(typeof q.extraInfo === 'string' && q.extraInfo.trim() ? { extraInfo: q.extraInfo } : {}),
+    ...(typeof w.extraInfo === 'string' && w.extraInfo.trim() ? { extraInfo: w.extraInfo } : {}),
     difficulty: questionDifficulty(q),
     mechanic: verdict === 'alternative' ? 'typed' : roundMode,
     ...(q.photo ? { photo: q.photo } : {})
   })
   $('feedback').textContent =
-    (verdict === 'alternative' ? 'Допустиму відповідь зараховано.' : ok ? 'Правильно!' : skip ? 'Без відповіді.' : 'Неправильно за записаними варіантами.') +
+    (isMarkedCorrect() ? 'Правильно! Альтернативну відповідь зараховано.' : verdict === 'alternative' ? 'Допустиму відповідь зараховано.' : ok ? 'Правильно!' : skip ? 'Без відповіді.' : 'Неправильно за записаними варіантами.') +
     '\nОчікувана відповідь: ' + accepted[0]
   $('feedback').className = verdict === 'alternative' ? 'lt-alternative-feedback' : ok ? 'good' : 'bad'
   $('review').append(element('strong', 'Слово: ' + w.term))
@@ -3139,7 +3226,7 @@ function check (skip = false, acceptAlternative = false) {
     n.style.whiteSpace = 'pre-wrap'
     $('review').append(n)
   }
-  appendExtraInfo($('review'), q.extraInfo)
+  appendExtraInfo($('review'), w.extraInfo)
   $('review').hidden = false
   $('testProgress').value = index + 1
   $('answer').disabled = true
@@ -3198,8 +3285,9 @@ async function finish () {
   $('testRound').hidden = true
   $('testResult').hidden = false
   const alternativeCount = roundAnswers.filter(a => a.verdict === 'alternative').length
+  const markedCount = roundAnswers.filter(a => a.correctAlternative).length
   showPerfect(answered > 0 && answered === queue.length && correct === answered && !alternativeCount)
-  $('score').textContent = `Точних: ${correct - alternativeCount} · Допустимих альтернатив: ${alternativeCount} · Помилок: ${errors.length}. Пройдено: ${answered} з ${queue.length}.`
+  $('score').textContent = `Точних: ${correct - alternativeCount - markedCount} · Правильних альтернатив: ${markedCount} · Допустимих: ${alternativeCount} · Помилок: ${errors.length}. Пройдено: ${answered} з ${queue.length}.`
   $('mistakes').replaceChildren()
   $('retryMistakes').hidden = !errors.length
   updateAvailability()
@@ -3350,7 +3438,7 @@ function renderLearnedList (data = learningData()) {
         item.append(
           element(
             'strong',
-            dateText(date) + ' · ' + (a.verdict === 'alternative' ? 'Допустима альтернатива' : a.ok ? 'Правильно' : 'Помилка'),
+            dateText(date) + ' · ' + (a.correctAlternative ? 'Правильна альтернатива' : a.verdict === 'alternative' ? 'Допустима альтернатива' : a.ok ? 'Правильно' : 'Помилка'),
             a.verdict === 'alternative' ? 'lt-alternative-text' : a.ok ? 'good' : 'bad'
           ),
           element('p', a.type || ''),
@@ -3450,12 +3538,13 @@ function hasDraft () {
     !!(
       $('term').value.trim() ||
       $('tagInput').value.trim() ||
+      $('wordExtraInfo')?.value.trim() ||
       draftTags.length ||
       editors().some(
         b =>
           b.photoData ||
           b.photoBusy ||
-          ['.q-prompt', '.q-answers', '.q-note', '.q-distractors', '.q-extra-info', '.q-alternatives'].some(sel =>
+          ['.q-prompt', '.q-answers', '.q-note', '.q-distractors', '.q-alternatives'].some(sel =>
             b.querySelector(sel).value.trim()
           )
       )
@@ -3610,6 +3699,20 @@ if (dictionaryImportButton && dictionaryImportFile) {
         throw new Error('Дочекайся завантаження словника та завершення поточного тесту.')
       if (hasDraft()) throw new Error('Спочатку збережи або скасуй редагування слова.')
       const result = prepareDictionaryImport(data, words, LANGUAGE)
+      // Validate and migrate new records before any write to IndexedDB.
+      for (let i = words.length; i < result.next.length; i++) {
+        const word = result.next[i]
+        if (word.extraInfo !== undefined && typeof word.extraInfo !== 'string')
+          throw new Error(`Некоректні форми слова «${word.term}».`)
+        for (const q of word.questions) {
+          if (q.correctAlternatives !== undefined && (!Array.isArray(q.correctAlternatives) ||
+              !q.correctAlternatives.every(value => typeof value === 'string' && value.trim())))
+            throw new Error(`Некоректні правильні альтернативи слова «${word.term}».`)
+          if (q.extraInfo !== undefined && typeof q.extraInfo !== 'string')
+            throw new Error(`Некоректна додаткова інформація слова «${word.term}».`)
+        }
+        result.next[i] = migrateWordExtraInfo(word)
+      }
       if (!result.added) {
         alert(`Нових слів немає. Пропущено: ${result.skipped}.`)
         return

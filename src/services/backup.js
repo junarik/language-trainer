@@ -34,11 +34,13 @@ function validateLanguage(d, lang) {
   const terms = new Set();
   for (const w of d.words) {
     assert(text(w.term) && strings(w.tags) && Array.isArray(w.questions) && optionalDate(w.createdAt), `${lang}: некоректне слово ${w.id}.`);
+    assert(w.extraInfo === undefined || str(w.extraInfo), `${lang}: некоректні форми слова ${w.term}.`);
     const term = w.term.trim().replace(/\s+/g,' ').toLowerCase();
     assert(!terms.has(term), `${lang}: повторне слово ${w.term}.`);
     terms.add(term);
     for (const q of w.questions) {
       assert(obj(q) && text(q.type) && str(q.prompt) && strings(q.answers) && str(q.note) && (q.enabled === undefined || typeof q.enabled === 'boolean') && (q.distractors === undefined || strings(q.distractors)) && optionalDate(q.createdAt), `${lang}: некоректне запитання «${w.term}».`);
+      assert(q.correctAlternatives === undefined || strings(q.correctAlternatives), `${lang}: некоректні правильні альтернативи «${w.term}».`);
       assert(q.type === 'photo' ? photo(q.photo) : !!q.prompt.trim(), `${lang}: відсутній текст або фото «${w.term}».`);
       assert(!q.photo || photo(q.photo), `${lang}: некоректне фото «${w.term}».`);
     }

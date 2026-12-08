@@ -35,6 +35,39 @@
 #acceptAlternative { background: #ffe393; color: #674700; border-color: #d6a939; font-weight: 700; }
 #retryAlternative { color: var(--lt-alternative-ink); border-color: var(--lt-alternative-border); }
 #toggleAnswerMode[hidden], #acceptAlternative[hidden], #retryAlternative[hidden] { display: none !important; }
+
+/* Word-level forms reuse the existing optional purple section and row tokens. */
+#wordForm .q-word-info { margin-top: 12px; }
+#wordForm .q-word-info .q-numbered-input {
+  display: block; width: 100%; min-width: 0; min-height: 26px; max-height: 240px;
+  padding: 3px 2px; margin: 0; border: 0; border-radius: 5px;
+  background: transparent; box-shadow: none; outline: none; resize: none;
+  overflow: auto; overflow-wrap: anywhere; line-height: 20px; font-size: 14px;
+  font-weight: 500; color: var(--ink);
+}
+@supports (field-sizing: content) {
+  #wordForm .q-word-info .q-numbered-input { field-sizing: content; height: auto !important; }
+}
+#wordList .dictionary-question-list > .lt-extra-info { margin: 10px 0 4px; }
+#wordForm .q-numbered[data-kind='alternatives'] .q-numbered-row {
+  grid-template-columns: 24px minmax(0, 1fr) 32px 26px;
+  align-items: start;
+}
+#wordForm .q-alt-mark {
+  display: grid; place-items: center; width: 32px; height: 28px;
+  margin: 0; cursor: pointer; border-radius: 7px;
+}
+#wordForm .q-alt-mark:hover { background: var(--green-soft, #effbe3); }
+#wordForm .q-alt-correct { cursor: pointer; }
+#wordForm .q-numbered[data-kind='alternatives'] .q-numbered-row:has(.q-alt-correct:checked) {
+  --row-accent: var(--green-dark, #367d07);
+  --row-tint: var(--green-soft, #effbe3);
+  --row-edge: #b7df98;
+  border-color: var(--row-edge); background: #f7fcf2;
+}
+#wordForm .q-numbered[data-kind='alternatives'] .q-numbered-row:has(.q-alt-correct:checked) .q-numbered-index {
+  color: var(--row-accent); background: var(--row-tint); border-color: var(--row-edge);
+}
 @media (prefers-reduced-motion: no-preference) {
   .lt-answer-mode, #acceptAlternative, #retryAlternative { transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
 }
