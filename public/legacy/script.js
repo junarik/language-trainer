@@ -291,8 +291,21 @@ function createAnswerFormEditor (q, typeControl) {
   const panel = element('div', '', 'q-answer-form-settings')
   panel.lang = 'en'
   const saved = cleanAnswerForm(q.answerFormPreset, q.answerHint)
-  let selected = ['infinitive', 'bare-noun'].includes(saved.answerFormPreset) ? saved.answerFormPreset : ''
-  // Keep old grammatical presets intact until the user actually edits them.
+  const forms = IS_EN
+    ? [['infinitive', 'Infinitive'], ['past-simple', 'Past Simple'], ['past-participle', 'Past Participle']]
+    : [['infinitive', 'Infinitive'], ['preterite', 'Preterite'], ['participle', 'Past Participle']]
+  function available () {
+    const pos = $('wordPartOfSpeech')?.value
+    const type = typeControl.value
+    if (pos === 'verb') {
+      if (type === 'definition') return ['infinitive']
+      if (type === 'gap' || type === 'photo') return forms.map(([key]) => key)
+    }
+    return IS_EN && pos === 'noun' && type === 'definition' ? ['bare-noun'] : []
+  }
+  // Preserve older grammatical hints outside the new quick-choice context.
+  const quick = new Set(['infinitive', 'bare-noun', ...available()])
+  let selected = quick.has(saved.answerFormPreset) ? saved.answerFormPreset : ''
   let legacyPreset = !selected && saved.answerFormPreset !== 'custom'
     ? saved.answerFormPreset : ''
   const custom = document.createElement('input')
@@ -302,17 +315,25 @@ function createAnswerFormEditor (q, typeControl) {
   custom.maxLength = 180
   custom.placeholder = 'Custom hint (optional)'
   custom.value = legacyPreset ? answerFormText(q) : saved.answerHint || ''
-  const chip = element('button', 'Infinitive', 'q-grammar-chip')
-  chip.type = 'button'
-  const slot = element('div', '', 'q-infinitive-slot')
-  slot.append(chip)
-  const available = () => {
-    if (typeControl.value !== 'definition') return ''
-    const pos = $('wordPartOfSpeech')?.value
-    return pos === 'verb' ? 'infinitive' : IS_EN && pos === 'noun' ? 'bare-noun' : ''
-  }
+  const slot = element('div', '', 'q-infinitive-slot q-verb-form-slot')
+  slot.setAttribute('role', 'group')
+  slot.setAttribute('aria-label', 'Answer form')
+  const choices = [...forms, ...(IS_EN ? [['bare-noun', 'No article']] : [])].map(([key, label]) => {
+    const chip = element('button', label, 'q-grammar-chip')
+    chip.type = 'button'
+    chip.setAttribute('aria-label', label)
+    chip.addEventListener('click', () => {
+      if (!available().includes(key)) return
+      selected = selected === key ? '' : key
+      legacyPreset = ''
+      if (selected) custom.value = ''
+      sync()
+    })
+    slot.append(chip)
+    return [key, chip]
+  })
   function read () {
-    if (selected && available() === selected) return cleanAnswerForm(selected)
+    if (selected && available().includes(selected)) return cleanAnswerForm(selected)
     const text = custom.value.trim()
     if (!text) return {}
     if (legacyPreset && text === answerFormText({ answerFormPreset: legacyPreset, type: typeControl.value }))
@@ -320,24 +341,20 @@ function createAnswerFormEditor (q, typeControl) {
     return cleanAnswerForm('custom', text)
   }
   function sync () {
-    const preset = available()
-    const visible = Boolean(preset)
+    const presets = available()
+    const visible = presets.length > 0
     panel.toggleAttribute('data-infinitive-available', visible)
-    panel.toggleAttribute('data-bare-noun-available', preset === 'bare-noun')
-    chip.disabled = !visible
+    panel.toggleAttribute('data-bare-noun-available', presets.includes('bare-noun'))
+    panel.toggleAttribute('data-three-forms', presets.length === 3)
     slot.setAttribute('aria-hidden', String(!visible))
-    chip.textContent = preset === 'bare-noun' ? 'No article' : 'Infinitive'
-    chip.setAttribute('aria-pressed', String(visible && selected === preset))
-    chip.title = answerFormText({ answerFormPreset: preset, type: typeControl.value })
+    for (const [key, chip] of choices) {
+      const enabled = presets.includes(key)
+      chip.hidden = !enabled
+      chip.disabled = !enabled
+      chip.setAttribute('aria-pressed', String(enabled && selected === key))
+      chip.title = answerFormText({ answerFormPreset: key, type: typeControl.value })
+    }
   }
-  chip.addEventListener('click', () => {
-    const preset = available()
-    if (!preset) return
-    selected = selected === preset ? '' : preset
-    legacyPreset = ''
-    if (selected) custom.value = ''
-    sync()
-  })
   custom.addEventListener('input', () => {
     legacyPreset = ''
     if (custom.value.trim()) selected = ''
