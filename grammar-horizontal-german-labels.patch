@@ -1,0 +1,50 @@
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -1741,4 +1741,4 @@
+ function partOfSpeechOptions () {
+-  return [
++  return IS_EN ? [
+     ['', 'Not specified'], ['verb', 'Verb'], ['noun', 'Noun'],
+     ['adjective', 'Adjective'], ['adverb', 'Adverb'], ['pronoun', 'Pronoun'],
+@@ -1746,4 +1746,10 @@ function partOfSpeechOptions () {
+     ['determiner', 'Determiner'], ['numeral', 'Numeral'],
+     ['interjection', 'Interjection'], ['phrase', 'Phrase / expression'], ['other', 'Other']
++  ] : [
++    ['', 'Nicht angegeben'], ['verb', 'Verb'], ['noun', 'Nomen'],
++    ['adjective', 'Adjektiv'], ['adverb', 'Adverb'], ['pronoun', 'Pronomen'],
++    ['preposition', 'Präposition'], ['conjunction', 'Konjunktion'],
++    ['determiner', 'Determinativ'], ['numeral', 'Numerale'],
++    ['interjection', 'Interjektion'], ['phrase', 'Wendung / Ausdruck'], ['other', 'Sonstiges']
+   ]
+ }
+@@ -1755,6 +1761,6 @@ function mountPartOfSpeech (value = '') {
+   const row = element('div', '', 'q-word-pos')
+   row.id = 'wordPartOfSpeechRow'
+-  row.lang = 'en'
+-  const label = element('span', 'Part of speech', 'q-pos-label')
++  row.lang = IS_EN ? 'en' : 'de'
++  const label = element('span', IS_EN ? 'Part of speech' : 'Wortart', 'q-pos-label')
+   label.id = 'wordPartOfSpeechLabel'
+   const input = document.createElement('input')
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -15,2 +15,2 @@
+-          if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'noun-plural-7');
++          if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'grammar-layout-de-8');
+           script.src = legacyUrl.href;
+diff --git a/src/numbered-question-fields.css b/src/numbered-question-fields.css
+--- a/src/numbered-question-fields.css
++++ b/src/numbered-question-fields.css
+@@ -413,3 +413,3 @@
+-#wordForm .q-answer-form-settings[data-bare-noun-available] .q-infinitive-slot > .q-grammar-chip { width: 94px; }
++#wordForm .q-answer-form-settings[data-bare-noun-available] .q-infinitive-slot > .q-grammar-chip { width: auto; }
+ /* Three compact verb-form chips share the animated hint row. */
+ #wordForm .q-answer-form-settings[data-three-forms] {
+@@ -428,4 +428,5 @@
+ #wordForm .q-infinitive-slot.q-verb-form-slot > .q-grammar-chip {
+   width: auto;
++  flex: 0 0 auto;
+   margin: 0;
+   white-space: nowrap;

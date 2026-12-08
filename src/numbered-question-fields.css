@@ -409,7 +409,7 @@
 #wordForm .q-answer-form-settings[data-bare-noun-available] {
   grid-template-columns: 102px minmax(0, 1fr);
 }
-#wordForm .q-answer-form-settings[data-bare-noun-available] .q-infinitive-slot > .q-grammar-chip { width: 94px; }
+#wordForm .q-answer-form-settings[data-bare-noun-available] .q-infinitive-slot > .q-grammar-chip { width: auto; }
 /* Three compact verb-form chips share the animated hint row. */
 #wordForm .q-answer-form-settings[data-three-forms] {
   grid-template-columns: 330px minmax(0, 1fr);
@@ -426,6 +426,7 @@
 }
 #wordForm .q-infinitive-slot.q-verb-form-slot > .q-grammar-chip {
   width: auto;
+  flex: 0 0 auto;
   margin: 0;
   white-space: nowrap;
 }

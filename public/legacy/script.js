@@ -1768,12 +1768,18 @@ function compactOptionalField (source, field) {
 }
 // Part of speech is word metadata, separate from topical tags and answer form.
 function partOfSpeechOptions () {
-  return [
+  return IS_EN ? [
     ['', 'Not specified'], ['verb', 'Verb'], ['noun', 'Noun'],
     ['adjective', 'Adjective'], ['adverb', 'Adverb'], ['pronoun', 'Pronoun'],
     ['preposition', 'Preposition'], ['conjunction', 'Conjunction'],
     ['determiner', 'Determiner'], ['numeral', 'Numeral'],
     ['interjection', 'Interjection'], ['phrase', 'Phrase / expression'], ['other', 'Other']
+  ] : [
+    ['', 'Nicht angegeben'], ['verb', 'Verb'], ['noun', 'Nomen'],
+    ['adjective', 'Adjektiv'], ['adverb', 'Adverb'], ['pronoun', 'Pronomen'],
+    ['preposition', 'Präposition'], ['conjunction', 'Konjunktion'],
+    ['determiner', 'Determinativ'], ['numeral', 'Numerale'],
+    ['interjection', 'Interjektion'], ['phrase', 'Wendung / Ausdruck'], ['other', 'Sonstiges']
   ]
 }
 function cleanPartOfSpeech (value) {
@@ -1783,8 +1789,8 @@ function mountPartOfSpeech (value = '') {
   $('wordPartOfSpeechRow')?.remove()
   const row = element('div', '', 'q-word-pos')
   row.id = 'wordPartOfSpeechRow'
-  row.lang = 'en'
-  const label = element('span', 'Part of speech', 'q-pos-label')
+  row.lang = IS_EN ? 'en' : 'de'
+  const label = element('span', IS_EN ? 'Part of speech' : 'Wortart', 'q-pos-label')
   label.id = 'wordPartOfSpeechLabel'
   const input = document.createElement('input')
   input.type = 'hidden'
