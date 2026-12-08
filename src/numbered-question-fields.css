@@ -414,6 +414,9 @@
 #wordForm .q-answer-form-settings[data-three-forms] {
   grid-template-columns: 330px minmax(0, 1fr);
 }
+#wordForm .q-answer-form-settings[data-two-forms] {
+  grid-template-columns: 196px minmax(0, 1fr);
+}
 #wordForm .q-verb-form-slot {
   display: flex;
   flex-wrap: wrap;
@@ -433,6 +436,10 @@
 @media (max-width: 900px) {
   #wordForm .q-answer-form-settings[data-three-forms] { grid-template-columns: minmax(0, 1fr); gap: 5px; }
   #wordForm .q-answer-form-settings[data-three-forms] .q-verb-form-slot { padding: 0; }
+}
+@media (max-width: 600px) {
+  #wordForm .q-answer-form-settings[data-two-forms] { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  #wordForm .q-answer-form-settings[data-two-forms] .q-verb-form-slot { padding: 0; }
 }
 /* Choice and tile modes retain their original dictionary answer. */
 #testRound:has(#answer[hidden]) #ltAnswerFormHint[data-written-only] { display: none; }
