@@ -131,3 +131,27 @@
   outline: 2px solid #1cb0f6;
   outline-offset: 2px;
 }
+#wordForm .q-numbered-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 10px;
+  min-width: 0;
+}
+#wordForm .q-numbered-limit {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted, #64748b);
+  overflow-wrap: anywhere;
+}
+#wordForm .q-numbered-limit[data-state='full'],
+#wordForm .q-numbered-limit[data-state='warning'] {
+  color: var(--row-accent);
+}
+#wordForm .q-numbered-add:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+  filter: none;
+  transform: none;
+}

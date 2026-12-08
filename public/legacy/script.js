@@ -1164,14 +1164,20 @@ function selectEditor (box) {
     if (input.scrollHeight) input.style.height = `${input.scrollHeight + 2}px`
   }
 }
+const MAX_CUSTOM_DISTRACTORS = 9
 // UI adapter: keep the original newline-delimited value for storage and validation.
 function numberedQuestionField (source, title) {
   const root = element('div', '', 'q-numbered')
   root.setAttribute('role', 'group')
   root.dataset.kind = source.className.replace('q-', '')
   const list = element('div', '', 'q-numbered-list')
+  const maxRows = source.classList.contains('q-distractors') ? MAX_CUSTOM_DISTRACTORS : Infinity
+  const footer = element('div', '', 'q-numbered-footer')
+  const status = element('span', '', 'q-numbered-limit')
+  status.setAttribute('role', 'status')
   const add = makeButton('+ Додати рядок', () => {
     const values = readRows()
+    if (values.length >= maxRows) return
     values.push('')
     replaceRows(values, values.length - 1, 0)
     commit()
@@ -1181,6 +1187,17 @@ function numberedQuestionField (source, title) {
   const readRows = () => controls().map(input => input.value)
   const splitLines = value => value.replace(/\r\n?/g, '\n').split('\n')
 
+  function updateLimit (message = '') {
+    if (!Number.isFinite(maxRows)) return
+    const count = controls().length
+    add.disabled = count >= maxRows
+    status.dataset.state = count > maxRows || message ? 'warning' : count === maxRows ? 'full' : 'available'
+    const detail = count > maxRows
+      ? `Видали зайві рядки (${count - maxRows}), щоб зберегти.`
+      : message || (count === maxRows ? 'Досягнуто ліміту.' : '')
+    const text = `${count} / ${maxRows}${detail ? ' · ' + detail : ''}`
+    if (status.textContent !== text) status.textContent = text
+  }
   function updateLabels () {
     const label = title.textContent
     root.setAttribute('aria-label', label)
@@ -1190,6 +1207,7 @@ function numberedQuestionField (source, title) {
       input.setAttribute('aria-label', `${label}: рядок ${i + 1}`)
       input.placeholder = placeholders[i] || (i ? 'Введи текст…' : placeholders[0])
     })
+    updateLimit()
   }
   function fit (input) {
     input.style.height = 'auto'
@@ -1210,6 +1228,10 @@ function numberedQuestionField (source, title) {
       input.className = 'q-numbered-input'
       input.rows = 1
       input.value = value
+      let acceptedValue = value
+      let acceptedStart = value.length, acceptedEnd = value.length
+      const exceedsLimit = parts => parts.length > 1 && controls().length - 1 + parts.length > maxRows
+      const limitMessage = 'Не можна додати більше рядків.'
       const remove = makeButton('×', () => {
         const next = readRows()
         next.splice(i, 1)
@@ -1219,14 +1241,49 @@ function numberedQuestionField (source, title) {
       }, 'q-numbered-remove')
       remove.setAttribute('aria-label', `Видалити рядок ${i + 1}`)
       remove.title = `Видалити рядок ${i + 1}`
+      input.addEventListener('beforeinput', e => {
+        if (input.value === acceptedValue) {
+          acceptedStart = input.selectionStart
+          acceptedEnd = input.selectionEnd
+        }
+        if (!e.isComposing && (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') &&
+            controls().length >= maxRows && e.cancelable) {
+          e.preventDefault()
+          updateLimit(limitMessage)
+        }
+      })
+      input.addEventListener('paste', e => {
+        if (!Number.isFinite(maxRows) || !e.clipboardData) return
+        const pasted = e.clipboardData.getData('text/plain')
+        const candidate = input.value.slice(0, input.selectionStart) + pasted + input.value.slice(input.selectionEnd)
+        if (exceedsLimit(splitLines(candidate))) {
+          e.preventDefault()
+          updateLimit('Вставлення скасовано: забагато рядків.')
+        }
+      })
       function onInput () {
+        if (!list.contains(input)) return
         const parts = splitLines(input.value)
+        // Fallback for non-cancelable input, drag/drop, IME and other input methods.
+        if (exceedsLimit(parts)) {
+          input.value = acceptedValue
+          input.setSelectionRange(acceptedStart, acceptedEnd)
+          fit(input)
+          updateLimit(limitMessage)
+          return
+        }
         if (parts.length > 1) {
           const beforeCaret = splitLines(input.value.slice(0, input.selectionStart))
           const next = readRows()
           next.splice(i, 1, ...parts)
           replaceRows(next, i + beforeCaret.length - 1, beforeCaret.at(-1).length)
-        } else fit(input)
+        } else {
+          acceptedValue = input.value
+          acceptedStart = input.selectionStart
+          acceptedEnd = input.selectionEnd
+          fit(input)
+          updateLimit()
+        }
         commit()
       }
       input.addEventListener('input', e => {
@@ -1262,7 +1319,10 @@ function numberedQuestionField (source, title) {
     if (!rendering && !root.contains(e.relatedTarget))
       source.dispatchEvent(new Event('blur'))
   })
-  root.append(list, add)
+  if (Number.isFinite(maxRows)) {
+    footer.append(add, status)
+    root.append(list, footer)
+  } else root.append(list, add)
   source.hidden = true
   source.tabIndex = -1
   source.numberedRefresh()
@@ -2078,9 +2138,11 @@ $('wordForm').addEventListener('submit', async e => {
         [term, ...answersFor({ term }, q)].map(optionKey)
       )
       q.distractors = q.distractors.filter(a => !excluded.has(optionKey(a)))
-      if (q.distractors.length > 9) {
+      const rawDistractors = all[i].querySelector('.q-distractors').value
+      if (rawDistractors.split(/\r\n?|\n/).length > MAX_CUSTOM_DISTRACTORS ||
+          q.distractors.length > MAX_CUSTOM_DISTRACTORS) {
         fail(
-          `Запитання ${i + 1}: максимум 9 неправильних варіантів.`,
+          `Запитання ${i + 1}: максимум ${MAX_CUSTOM_DISTRACTORS} рядків неправильних варіантів.`,
           all[i],
           '.q-distractors'
         )
