@@ -20,6 +20,55 @@ function renameLabel(input, text) {
   if (label) label.append(document.createTextNode(' ' + text));
   return label;
 }
+// Keep the help button separate from the label: opening help must never toggle
+// the setting, and help remains usable when its checkbox is disabled.
+function addModeHelp(input, title, description) {
+  const label = input.closest('label');
+  const row = make('div', 'lt-test-mode-heading');
+  const trigger = button('lt-test-help-button', 'i');
+  const tooltip = make('div', 'lt-test-help-tooltip');
+  tooltip.id = `${input.id}-mode-help`;
+  tooltip.setAttribute('role', 'tooltip');
+  tooltip.append(make('strong', 'lt-test-help-title', title), make('p', '', description));
+  tooltip.hidden = true;
+  trigger.setAttribute('aria-label', `Інформація: ${title}`);
+  trigger.setAttribute('aria-describedby', tooltip.id);
+  label.before(row);
+  row.append(label, trigger, tooltip);
+  let pinned = false;
+  function show() {
+    if (!tooltip.hidden) return;
+    tooltip.hidden = false;
+    row.removeAttribute('data-help-above');
+    const bounds = tooltip.getBoundingClientRect();
+    if (bounds.bottom > document.documentElement.clientHeight &&
+        row.getBoundingClientRect().top >= bounds.height) {
+      row.setAttribute('data-help-above', '');
+    }
+  }
+  function hide() {
+    pinned = false;
+    tooltip.hidden = true;
+  }
+  trigger.addEventListener('pointerenter', event => {
+    if (event.pointerType !== 'touch') show();
+  });
+  row.addEventListener('pointerleave', () => {
+    if (!pinned && document.activeElement !== trigger) hide();
+  });
+  trigger.addEventListener('focus', show);
+  trigger.addEventListener('blur', hide);
+  trigger.addEventListener('click', () => {
+    if (pinned) hide();
+    else { pinned = true; show(); }
+  });
+  document.addEventListener('pointerdown', event => {
+    if (!row.contains(event.target)) hide();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !tooltip.hidden) hide();
+  });
+}
 function decorateDifficulty(setup) {
   const typed = setup.querySelector('#typedEnabled');
   const rate = setup.querySelector('#typedRate');
@@ -55,6 +104,14 @@ function decorateDifficulty(setup) {
   // Place writing first, then the mutually exclusive automatic mode.
   options.prepend(card);
   card.classList.add('lt-test-mode');
+  addModeHelp(typed, 'Письмове пригадування',
+    'Вписуй слово без готових варіантів. 25% — приблизно кожне четверте завдання письмове, решта — звичайний вибір; 100% — усі письмові. Автоматичне ускладнення вимикається.');
+  addModeHelp(auto, 'Автоматичне ускладнення',
+    'Частину завдань замінює на вибір серед схожих за написанням слів або складання відповіді з частин. Недоступне, коли ввімкнено письмове пригадування.');
+  addModeHelp(adaptive, 'Адаптивна складність',
+    'Враховує історію відповідей: після двох останніх правильних відповідей надає перевагу складним типам запитань, інакше — легким. Потрібно обрати легкі й складні типи.');
+  addModeHelp(delay, 'Затримка показу варіантів',
+    'Спочатку видно лише запитання. Варіанти або частини слова з’являться через заданий час, але їх можна відкрити раніше. На письмові завдання затримка не поширюється.');
   for (const p of [...card.querySelectorAll('.hint'), ...options.querySelectorAll(':scope > .hint')]) p.hidden = true;
   const segments = make('div', 'lt-test-segments');
   segments.setAttribute('role', 'group');

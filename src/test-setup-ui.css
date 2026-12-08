@@ -87,3 +87,63 @@ main.lt-ui .lt-test-tag-empty { margin: 8px 0 0; font-size: 12px; color: var(--m
 @media (prefers-reduced-motion: reduce) {
   main.lt-ui .lt-test-difficulty .lt-test-mode { transition: none; }
 }
+
+/* Contextual help uses the same blue accent and rounded geometry as the
+   existing pickers. It floats over the cards without changing their height. */
+main.lt-ui .lt-test-mode-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  min-width: 0;
+}
+main.lt-ui .lt-test-mode-heading:has(.lt-test-help-tooltip:not([hidden])) { z-index: 20; }
+main.lt-ui .lt-test-mode-heading .sound-toggle { min-width: 0; overflow-wrap: anywhere; }
+main.lt-ui .lt-test-mode-heading .lt-test-help-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid #bce2f8;
+  border-bottom-width: 2px;
+  border-radius: 50%;
+  background: var(--blue-soft, #e8f6ff);
+  color: var(--accent, #17699e);
+  font: 800 14px/1 system-ui, sans-serif;
+  cursor: help;
+}
+main.lt-ui .lt-test-mode-heading .lt-test-help-button:hover,
+main.lt-ui .lt-test-mode-heading .lt-test-help-button:focus-visible {
+  background: #d7efff;
+  border-color: #83ccef;
+  color: var(--accent, #17699e);
+}
+main.lt-ui .lt-test-help-tooltip {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: min(340px, 100%);
+  z-index: 1;
+  padding: 11px 13px;
+  border: 1px solid #bce2f8;
+  border-bottom-width: 2px;
+  border-radius: var(--lt-radius, 12px);
+  background: var(--surface, #fff);
+  color: var(--ink);
+  box-shadow: 0 6px 20px #284f4b22;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  animation: lt-test-help-in 140ms ease-out both;
+}
+main.lt-ui .lt-test-mode-heading[data-help-above] .lt-test-help-tooltip { top: auto; bottom: 100%; }
+main.lt-ui .lt-test-help-title { display: block; color: var(--accent, #17699e); margin-bottom: 4px; }
+main.lt-ui .lt-test-help-tooltip p { margin: 0; }
+@keyframes lt-test-help-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  main.lt-ui .lt-test-help-tooltip { animation: none; }
+}

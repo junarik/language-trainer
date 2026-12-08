@@ -1,0 +1,143 @@
+diff --git a/src/test-setup-ui.css b/src/test-setup-ui.css
+index 1a9fdad..4381d3f 100644
+--- a/src/test-setup-ui.css
++++ b/src/test-setup-ui.css
+@@ -87,3 +87,63 @@ main.lt-ui .lt-test-tag-empty { margin: 8px 0 0; font-size: 12px; color: var(--m
+ @media (prefers-reduced-motion: reduce) {
+   main.lt-ui .lt-test-difficulty .lt-test-mode { transition: none; }
+ }
++
++/* Contextual help uses the same blue accent and rounded geometry as the
++   existing pickers. It floats over the cards without changing their height. */
++main.lt-ui .lt-test-mode-heading {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr) auto;
++  align-items: center;
++  gap: 8px;
++  position: relative;
++  min-width: 0;
++}
++main.lt-ui .lt-test-mode-heading:has(.lt-test-help-tooltip:not([hidden])) { z-index: 20; }
++main.lt-ui .lt-test-mode-heading .sound-toggle { min-width: 0; overflow-wrap: anywhere; }
++main.lt-ui .lt-test-mode-heading .lt-test-help-button {
++  display: grid;
++  place-items: center;
++  flex: none;
++  width: 26px;
++  height: 26px;
++  padding: 0;
++  margin: 0;
++  border: 1px solid #bce2f8;
++  border-bottom-width: 2px;
++  border-radius: 50%;
++  background: var(--blue-soft, #e8f6ff);
++  color: var(--accent, #17699e);
++  font: 800 14px/1 system-ui, sans-serif;
++  cursor: help;
++}
++main.lt-ui .lt-test-mode-heading .lt-test-help-button:hover,
++main.lt-ui .lt-test-mode-heading .lt-test-help-button:focus-visible {
++  background: #d7efff;
++  border-color: #83ccef;
++  color: var(--accent, #17699e);
++}
++main.lt-ui .lt-test-help-tooltip {
++  position: absolute;
++  top: 100%;
++  right: 0;
++  width: min(340px, 100%);
++  z-index: 1;
++  padding: 11px 13px;
++  border: 1px solid #bce2f8;
++  border-bottom-width: 2px;
++  border-radius: var(--lt-radius, 12px);
++  background: var(--surface, #fff);
++  color: var(--ink);
++  box-shadow: 0 6px 20px #284f4b22;
++  font-size: 13px;
++  line-height: 1.5;
++  overflow-wrap: anywhere;
++  animation: lt-test-help-in 140ms ease-out both;
++}
++main.lt-ui .lt-test-mode-heading[data-help-above] .lt-test-help-tooltip { top: auto; bottom: 100%; }
++main.lt-ui .lt-test-help-title { display: block; color: var(--accent, #17699e); margin-bottom: 4px; }
++main.lt-ui .lt-test-help-tooltip p { margin: 0; }
++@keyframes lt-test-help-in { from { opacity: 0; } to { opacity: 1; } }
++@media (prefers-reduced-motion: reduce) {
++  main.lt-ui .lt-test-help-tooltip { animation: none; }
++}
+diff --git a/src/test-setup-ui.js b/src/test-setup-ui.js
+index 1a87462..f8f503b 100644
+--- a/src/test-setup-ui.js
++++ b/src/test-setup-ui.js
+@@ -20,6 +20,55 @@ function renameLabel(input, text) {
+   if (label) label.append(document.createTextNode(' ' + text));
+   return label;
+ }
++// Keep the help button separate from the label: opening help must never toggle
++// the setting, and help remains usable when its checkbox is disabled.
++function addModeHelp(input, title, description) {
++  const label = input.closest('label');
++  const row = make('div', 'lt-test-mode-heading');
++  const trigger = button('lt-test-help-button', 'i');
++  const tooltip = make('div', 'lt-test-help-tooltip');
++  tooltip.id = `${input.id}-mode-help`;
++  tooltip.setAttribute('role', 'tooltip');
++  tooltip.append(make('strong', 'lt-test-help-title', title), make('p', '', description));
++  tooltip.hidden = true;
++  trigger.setAttribute('aria-label', `Інформація: ${title}`);
++  trigger.setAttribute('aria-describedby', tooltip.id);
++  label.before(row);
++  row.append(label, trigger, tooltip);
++  let pinned = false;
++  function show() {
++    if (!tooltip.hidden) return;
++    tooltip.hidden = false;
++    row.removeAttribute('data-help-above');
++    const bounds = tooltip.getBoundingClientRect();
++    if (bounds.bottom > document.documentElement.clientHeight &&
++        row.getBoundingClientRect().top >= bounds.height) {
++      row.setAttribute('data-help-above', '');
++    }
++  }
++  function hide() {
++    pinned = false;
++    tooltip.hidden = true;
++  }
++  trigger.addEventListener('pointerenter', event => {
++    if (event.pointerType !== 'touch') show();
++  });
++  row.addEventListener('pointerleave', () => {
++    if (!pinned && document.activeElement !== trigger) hide();
++  });
++  trigger.addEventListener('focus', show);
++  trigger.addEventListener('blur', hide);
++  trigger.addEventListener('click', () => {
++    if (pinned) hide();
++    else { pinned = true; show(); }
++  });
++  document.addEventListener('pointerdown', event => {
++    if (!row.contains(event.target)) hide();
++  });
++  document.addEventListener('keydown', event => {
++    if (event.key === 'Escape' && !tooltip.hidden) hide();
++  });
++}
+ function decorateDifficulty(setup) {
+   const typed = setup.querySelector('#typedEnabled');
+   const rate = setup.querySelector('#typedRate');
+@@ -55,6 +104,14 @@ function decorateDifficulty(setup) {
+   // Place writing first, then the mutually exclusive automatic mode.
+   options.prepend(card);
+   card.classList.add('lt-test-mode');
++  addModeHelp(typed, 'Письмове пригадування',
++    'Вписуй слово без готових варіантів. 25% — приблизно кожне четверте завдання письмове, решта — звичайний вибір; 100% — усі письмові. Автоматичне ускладнення вимикається.');
++  addModeHelp(auto, 'Автоматичне ускладнення',
++    'Частину завдань замінює на вибір серед схожих за написанням слів або складання відповіді з частин. Недоступне, коли ввімкнено письмове пригадування.');
++  addModeHelp(adaptive, 'Адаптивна складність',
++    'Враховує історію відповідей: після двох останніх правильних відповідей надає перевагу складним типам запитань, інакше — легким. Потрібно обрати легкі й складні типи.');
++  addModeHelp(delay, 'Затримка показу варіантів',
++    'Спочатку видно лише запитання. Варіанти або частини слова з’являться через заданий час, але їх можна відкрити раніше. На письмові завдання затримка не поширюється.');
+   for (const p of [...card.querySelectorAll('.hint'), ...options.querySelectorAll(':scope > .hint')]) p.hidden = true;
+   const segments = make('div', 'lt-test-segments');
+   segments.setAttribute('role', 'group');
