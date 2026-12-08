@@ -3356,10 +3356,17 @@ async function switchLanguage (target) {
     try {
       sessionStorage.setItem('language-trainer-switch-tab', currentTab())
     } catch {}
+    // Animate only after all draft/test guards and persistence have succeeded.
+    try {
+      await window.ltAnimateLanguageSwitch?.(target)
+    } catch {
+      window.ltCancelLanguageSwitch?.()
+    }
     // Reinitialize all runtime state on the same document URL, with no cross-language objects or timers.
     history.replaceState(null, '', '#' + target)
     location.reload()
   } catch (err) {
+    window.ltCancelLanguageSwitch?.()
     alert('Не вдалося перемкнути мову: ' + err.message)
   } finally {
     switchingLanguage = false

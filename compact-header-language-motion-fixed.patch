@@ -1,0 +1,259 @@
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -3351,10 +3351,17 @@ async function switchLanguage (target) {
+     try {
+       sessionStorage.setItem('language-trainer-switch-tab', currentTab())
+     } catch {}
++    // Animate only after all draft/test guards and persistence have succeeded.
++    try {
++      await window.ltAnimateLanguageSwitch?.(target)
++    } catch {
++      window.ltCancelLanguageSwitch?.()
++    }
+     // Reinitialize all runtime state on the same document URL, with no cross-language objects or timers.
+     history.replaceState(null, '', '#' + target)
+     location.reload()
+   } catch (err) {
++    window.ltCancelLanguageSwitch?.()
+     alert('Не вдалося перемкнути мову: ' + err.message)
+   } finally {
+     switchingLanguage = false
+diff --git a/src/language-motion.js b/src/language-motion.js
+new file mode 100644
+index 0000000..3f42c7d
+--- /dev/null
++++ b/src/language-motion.js
+@@ -0,0 +1,65 @@
++// A presentation-only handoff across the legacy full document reload.
++const key = 'language-trainer-motion-v1';
++const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
++const html = document.documentElement;
++try {
++  const marker = JSON.parse(sessionStorage.getItem(key) || 'null');
++  sessionStorage.removeItem(key);
++  const age = Date.now() - marker?.at;
++  if (marker && ['de', 'en'].includes(marker.target) && age >= 0 && age < 15000 &&
++      location.hash.toLowerCase() === `#${marker.target}` && !reduced()) {
++    html.dataset.ltLanguageArrival = marker.target;
++  }
++} catch { /* Storage restrictions must not prevent startup. */ }
++
++export function installLanguageMotion(main) {
++  let recoveryTimer;
++  let originalInert;
++  function cancel() {
++    clearTimeout(recoveryTimer);
++    if (!main.hasAttribute('data-lt-switch-to')) return;
++    delete main.dataset.ltSwitchTo;
++    if (originalInert !== undefined) main.inert = originalInert;
++    originalInert = undefined;
++    try { sessionStorage.removeItem(key); } catch {}
++  }
++  window.ltCancelLanguageSwitch = cancel;
++  window.ltAnimateLanguageSwitch = async target => {
++    if (reduced() || !['de', 'en'].includes(target)) return;
++    try {
++      sessionStorage.setItem(key, JSON.stringify({ target, at: Date.now() }));
++    } catch { /* Outgoing animation still works without sessionStorage. */ }
++    originalInert = main.inert;
++    main.inert = true;
++    main.dataset.ltSwitchTo = target;
++    // Unlock if the browser blocks or cancels navigation.
++    recoveryTimer = setTimeout(cancel, 2500);
++    await new Promise(resolve => setTimeout(resolve, 245));
++  };
++  window.addEventListener('pageshow', event => { if (event.persisted) cancel(); });
++
++  if (!html.dataset.ltLanguageArrival) return;
++  const status = main.querySelector('#storageStatus');
++  let fallback;
++  let observer;
++  function reveal() {
++    observer?.disconnect();
++    clearTimeout(fallback);
++    if (!html.dataset.ltLanguageArrival) return;
++    delete html.dataset.ltLanguageArrival;
++    if (reduced()) return;
++    main.classList.add('lt-language-enter');
++    // Remove animation styles when complete so layout and later transitions
++    // behave normally (including sticky and fixed-position descendants).
++    setTimeout(() => main.classList.remove('lt-language-enter'), 400);
++  }
++  function ready() {
++    if (!main.inert && (!status || status.hidden)) reveal();
++  }
++  observer = new MutationObserver(ready);
++  observer.observe(main, { attributes: true, subtree: true, attributeFilter: ['inert', 'hidden'] });
++  // Fail open on slow or failed initialization; the existing loading/error
++  // status remains visible and the app still controls whether input is allowed.
++  fallback = setTimeout(reveal, 1200);
++  ready();
++}
+diff --git a/src/unified-ui.css b/src/unified-ui.css
+index b130578..d8ba59a 100644
+--- a/src/unified-ui.css
++++ b/src/unified-ui.css
+@@ -203,3 +203,142 @@ main.lt-ui .lt-tag-clear { width: 100%; margin-top: 8px; color: var(--accent); f
+   main.lt-ui .lt-progress-fill, main.lt-ui .goal-fill, main.lt-ui .lt-chevron, main.lt-ui .lt-tag-chip, main.lt-ui #tagFilters label, main.lt-ui #typeFilters label:has(input) { transition: none; }
+   main.lt-ui .lt-tag-panel { animation: none; }
+ }
++
++/* Compact, centered masthead. The original h1 remains accessible. */
++main.lt-ui,
++main.lt-ui:has(#dictionary:not([hidden])) {
++  margin-top: 12px;
++}
++main.lt-ui .app-header {
++  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
++  gap: 6px;
++  min-height: 42px;
++  align-items: center;
++}
++main.lt-ui .app-brand {
++  grid-column: 2;
++  grid-row: 1;
++  justify-self: center;
++}
++main.lt-ui .app-brand h1 {
++  font-size: 0;
++  gap: 0;
++  margin: 0;
++  line-height: 1;
++}
++main.lt-ui .app-brand h1::before {
++  width: 70px;
++  height: 34px;
++  border-radius: 999px;
++  background-size: 28px;
++  box-shadow: inset 0 2px 0 #ffffff35, 0 3px 0 var(--green-edge, #469e08);
++}
++main.lt-ui .app-brand > p { display: none; }
++main.lt-ui .language-switch {
++  grid-column: 3;
++  grid-row: 1;
++  justify-self: end;
++  min-width: 0;
++}
++main.lt-ui > nav {
++  margin: 9px 0 16px;
++  padding-bottom: 12px;
++  gap: 8px;
++}
++main.lt-ui > nav button { min-height: 42px; }
++@media (max-width: 650px) {
++  main.lt-ui .app-brand h1::before { width: 58px; height: 32px; background-size: 25px; }
++  main.lt-ui > nav { flex-wrap: wrap; gap: 6px; }
++}
++
++/* A real sliding selection indicator, independent of the legacy language state. */
++main.lt-ui .language-options {
++  position: relative;
++  isolation: isolate;
++  display: grid;
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++  gap: 0;
++  padding: 3px;
++  border-radius: var(--lt-radius);
++}
++main.lt-ui .language-options::before {
++  content: '';
++  position: absolute;
++  z-index: -1;
++  inset: 3px auto 3px 3px;
++  width: calc((100% - 6px) / 2);
++  box-sizing: border-box;
++  border-radius: 8px;
++  border: 2px solid #b7df98;
++  border-bottom: 3px solid #91c96b;
++  background: var(--lt-chip-active);
++  pointer-events: none;
++  transform: translateX(0);
++  transition: transform 240ms var(--lt-ease);
++}
++html:not([data-lt-language-arrival]) main.lt-ui:not([data-lt-switch-to]) .language-options:has(#languageEN[aria-pressed='true'])::before,
++main.lt-ui[data-lt-switch-to='en'] .language-options::before,
++html[data-lt-language-arrival='en'] main.lt-ui .language-options::before {
++  transform: translateX(100%);
++}
++main.lt-ui[data-lt-switch-to='de'] .language-options::before,
++html[data-lt-language-arrival='de'] main.lt-ui .language-options::before {
++  transform: translateX(0);
++}
++main.lt-ui .language-options button,
++main.lt-ui .language-options button[aria-pressed='true'],
++main.lt-ui .language-options button[aria-pressed='false']:hover,
++main.lt-ui .language-options button[aria-pressed='true']:hover {
++  position: relative;
++  z-index: 1;
++  border-color: transparent;
++  background: transparent;
++  box-shadow: none;
++  color: var(--muted);
++  transition: color 180ms ease;
++}
++main.lt-ui .language-options button[aria-pressed='true'],
++main.lt-ui .language-options button[aria-pressed='true']:hover { color: var(--green-dark); }
++main.lt-ui[data-lt-switch-to] .language-options button,
++main.lt-ui[data-lt-switch-to] .language-options button[aria-pressed='true']:hover,
++html[data-lt-language-arrival] main.lt-ui .language-options button,
++html[data-lt-language-arrival] main.lt-ui .language-options button[aria-pressed='true']:hover { color: var(--muted); }
++main.lt-ui[data-lt-switch-to='de'] #languageDE,
++main.lt-ui[data-lt-switch-to='en'] #languageEN,
++html[data-lt-language-arrival='de'] main.lt-ui #languageDE,
++html[data-lt-language-arrival='en'] main.lt-ui #languageEN { color: var(--green-dark); }
++@media (max-width: 420px) {
++  main.lt-ui .language-options button { min-width: 34px; padding-inline: 5px; }
++}
++
++/* Two short transitions around the existing full-page language reload. */
++main.lt-ui[data-lt-switch-to] .dashboard-panels,
++main.lt-ui[data-lt-switch-to] .daily-sidebar {
++  animation: lt-language-out 240ms ease-in both;
++}
++html[data-lt-language-arrival] main .dashboard-panels,
++html[data-lt-language-arrival] main .daily-sidebar {
++  opacity: 0;
++}
++main.lt-ui.lt-language-enter .dashboard-panels,
++main.lt-ui.lt-language-enter .daily-sidebar {
++  animation: lt-language-in 360ms var(--lt-ease) both;
++}
++@keyframes lt-language-out {
++  from { opacity: 1; transform: translateY(0); }
++  to { opacity: 0; transform: translateY(-5px); }
++}
++@keyframes lt-language-in {
++  from { opacity: 0; transform: translateY(6px); }
++  to { opacity: 1; transform: translateY(0); }
++}
++@media (prefers-reduced-motion: reduce) {
++  main.lt-ui .language-options::before,
++  main.lt-ui .language-options button { transition: none; }
++  main.lt-ui[data-lt-switch-to] .dashboard-panels,
++  main.lt-ui[data-lt-switch-to] .daily-sidebar,
++  main.lt-ui.lt-language-enter .dashboard-panels,
++  main.lt-ui.lt-language-enter .daily-sidebar { animation: none; }
++  html[data-lt-language-arrival] main .dashboard-panels,
++  html[data-lt-language-arrival] main .daily-sidebar { opacity: 1; }
++}
+diff --git a/src/unified-ui.js b/src/unified-ui.js
+index ff19876..ea58b8b 100644
+--- a/src/unified-ui.js
++++ b/src/unified-ui.js
+@@ -1,5 +1,7 @@
+ // Presentation bridge for the legacy DOM controllers. Native controls remain
+ // the source of truth; never write storage or change the learning algorithm.
++import { installLanguageMotion } from "./language-motion.js";
++
+ const progressSelector = 'progress.q-answer-progress, #testProgress, #delayProgress';
+ const installed = new WeakSet();
+ const node = (tag, cls, text) => {
+@@ -196,6 +198,7 @@ export function installUnifiedUI(root) {
+   root.classList.add('lt-ui');
+   decorateProgress(root);
+   decorateDictionaryTags(root.querySelector('#dictionaryTag'));
++  installLanguageMotion(root);
+ }
+ 
+ // React can commit asynchronously after createRoot().render(). Wait for the
