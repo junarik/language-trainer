@@ -273,12 +273,9 @@ function optionalToMatch (q, expected, given) {
 function createAnswerFormEditor (q, typeControl) {
   const panel = element('div', '', 'q-answer-form-settings')
   panel.lang = 'en'
-  const picker = document.createElement('details')
-  picker.className = 'q-answer-form-picker'
-  const trigger = element('summary', '', 'q-answer-form-trigger')
-  const menu = element('div', '', 'q-answer-form-menu')
-  menu.setAttribute('role', 'group')
-  menu.setAttribute('aria-label', 'Answer form')
+  const chips = element('div', '', 'q-grammar-chips')
+  chips.setAttribute('role', 'group')
+  chips.setAttribute('aria-label', 'Answer hint')
   const saved = cleanAnswerForm(q.answerFormPreset, q.answerHint)
   let selected = saved.answerFormPreset || ''
   const custom = document.createElement('input')
@@ -288,45 +285,39 @@ function createAnswerFormEditor (q, typeControl) {
   custom.maxLength = 180
   custom.placeholder = 'e.g. in the past tense'
   custom.value = saved.answerHint || ''
-  const options = answerFormPresets()
+  const options = answerFormPresets().filter(([value]) => value)
+  const quick = new Set(['infinitive', 'custom'])
+  let expanded = false
   const choices = options.map(([value, caption]) => {
-    const choice = element('button', caption, 'q-answer-form-choice')
+    const choice = element('button', value === 'custom' ? 'Custom hint' : caption, 'q-grammar-chip')
     choice.type = 'button'
+    choice.setAttribute('aria-label', choice.textContent)
     choice.addEventListener('click', () => {
-      selected = value
+      selected = selected === value ? '' : value
       sync()
-      picker.open = false
-      if (value === 'custom') custom.focus({ preventScroll: true })
-      else trigger.focus({ preventScroll: true })
+      if (selected === 'custom') custom.focus({ preventScroll: true })
     })
-    menu.append(choice)
+    chips.append(choice)
     return [value, choice]
   })
+  const more = element('button', 'More forms', 'q-grammar-chip q-grammar-more')
+  more.type = 'button'
+  more.addEventListener('click', () => { expanded = !expanded; sync() })
+  chips.append(more)
   const read = () => cleanAnswerForm(selected, custom.value)
   function sync () {
-    const caption = options.find(option => option[0] === selected)?.[1]
-    trigger.textContent = selected ? `Answer: ${caption}` : '+ Answer hint'
-    trigger.title = answerFormText({ ...read(), type: typeControl.value }) || 'Choose an answer form'
-    custom.hidden = selected !== 'custom'
-    picker.toggleAttribute('data-selected', !!selected)
-    for (const [value, choice] of choices)
+    for (const [value, choice] of choices) {
+      choice.hidden = !expanded && !quick.has(value) && value !== selected
       choice.setAttribute('aria-pressed', String(value === selected))
-  }
-  picker.addEventListener('focusout', event => {
-    if (!picker.contains(event.relatedTarget)) picker.open = false
-  })
-  picker.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && picker.open) {
-      event.preventDefault()
-      event.stopPropagation()
-      picker.open = false
-      trigger.focus({ preventScroll: true })
+      choice.title = answerFormText({ answerFormPreset: value, type: typeControl.value }) || 'Custom answer hint'
     }
-  })
+    more.textContent = expanded ? '− Fewer forms' : '+ More forms'
+    more.setAttribute('aria-expanded', String(expanded))
+    custom.hidden = selected !== 'custom'
+  }
   custom.addEventListener('input', sync)
   typeControl.addEventListener('change', sync)
-  picker.append(trigger, menu)
-  panel.append(picker, custom)
+  panel.append(chips, custom)
   sync()
   return { panel, read }
 }
@@ -1737,17 +1728,32 @@ function mountPartOfSpeech (value = '') {
   const row = element('div', '', 'q-word-pos')
   row.id = 'wordPartOfSpeechRow'
   row.lang = 'en'
-  const label = element('label', 'Part of speech')
-  label.htmlFor = 'wordPartOfSpeech'
-  const select = document.createElement('select')
-  select.id = 'wordPartOfSpeech'
-  for (const [key, caption] of partOfSpeechOptions()) select.add(new Option(caption, key))
-  select.value = cleanPartOfSpeech(value)
-  function sync () { row.toggleAttribute('data-selected', !!select.value) }
-  select.addEventListener('change', sync)
+  const label = element('span', 'Part of speech', 'q-pos-label')
+  label.id = 'wordPartOfSpeechLabel'
+  const input = document.createElement('input')
+  input.type = 'hidden'
+  input.id = 'wordPartOfSpeech'
+  input.value = cleanPartOfSpeech(value)
+  const chips = element('div', '', 'q-grammar-chips')
+  chips.setAttribute('role', 'group')
+  chips.setAttribute('aria-labelledby', label.id)
+  const choices = partOfSpeechOptions().filter(([key]) => key).map(([key, caption]) => {
+    const choice = element('button', caption, 'q-grammar-chip')
+    choice.type = 'button'
+    choice.setAttribute('aria-label', choice.textContent)
+    choice.addEventListener('click', () => {
+      input.value = input.value === key ? '' : key
+      sync()
+    })
+    chips.append(choice)
+    return [key, choice]
+  })
+  function sync () {
+    for (const [key, choice] of choices) choice.setAttribute('aria-pressed', String(input.value === key))
+  }
+  row.append(label, input, chips)
+  $('wordForm').querySelector('.editor-top').after(row)
   sync()
-  row.append(label, select)
-  $('wordForm').querySelector('.editor-top').append(row)
 }
 // One editor for the whole word, outside the question navigation/editor.
 function mountWordExtraInfo (value = '', partOfSpeech = '') {
@@ -1951,7 +1957,9 @@ function addEditor (q = null, activate = true) {
   const hint = element('p', '', 'hint')
   questionField.append(hint)
   const formEditor = createAnswerFormEditor(q, select)
-  fields.append(formEditor.panel)
+  const promptFooter = questionField.querySelector('.q-numbered-footer')
+  if (promptFooter) promptFooter.append(formEditor.panel)
+  else questionField.append(formEditor.panel)
   box.readAnswerSpec = formEditor.read
   const answerField = field('Очікувана відповідь', answer)
   answerField.append(
