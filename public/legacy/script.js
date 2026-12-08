@@ -288,8 +288,11 @@ function createAnswerFormEditor (q, typeControl) {
   custom.value = legacyPreset ? answerFormText(q) : saved.answerHint || ''
   const chip = element('button', 'Infinitive', 'q-grammar-chip')
   chip.type = 'button'
+  const slot = element('div', '', 'q-infinitive-slot')
+  slot.append(chip)
+  const available = () => $('wordPartOfSpeech')?.value === 'verb' && typeControl.value === 'definition'
   function read () {
-    if (infinitive) return cleanAnswerForm('infinitive')
+    if (available() && infinitive) return cleanAnswerForm('infinitive')
     const text = custom.value.trim()
     if (!text) return {}
     if (legacyPreset && text === answerFormText({ answerFormPreset: legacyPreset, type: typeControl.value }))
@@ -297,10 +300,15 @@ function createAnswerFormEditor (q, typeControl) {
     return cleanAnswerForm('custom', text)
   }
   function sync () {
-    chip.setAttribute('aria-pressed', String(infinitive))
+    const visible = available()
+    panel.toggleAttribute('data-infinitive-available', visible)
+    chip.disabled = !visible
+    slot.setAttribute('aria-hidden', String(!visible))
+    chip.setAttribute('aria-pressed', String(visible && infinitive))
     chip.title = answerFormText({ answerFormPreset: 'infinitive', type: typeControl.value })
   }
   chip.addEventListener('click', () => {
+    if (!available()) return
     infinitive = !infinitive
     legacyPreset = ''
     if (infinitive) custom.value = ''
@@ -312,7 +320,9 @@ function createAnswerFormEditor (q, typeControl) {
     sync()
   })
   typeControl.addEventListener('change', sync)
-  panel.append(chip, custom)
+  // Word-level changes refresh every mounted question, including inactive ones.
+  panel.syncInfinitive = sync
+  panel.append(slot, custom)
   sync()
   return { panel, read }
 }
@@ -1745,6 +1755,7 @@ function mountPartOfSpeech (value = '') {
   })
   function sync () {
     for (const [key, choice] of choices) choice.setAttribute('aria-pressed', String(input.value === key))
+    $('wordForm').querySelectorAll('.q-answer-form-settings').forEach(panel => panel.syncInfinitive?.())
   }
   row.append(label, input, chips)
   $('wordForm').querySelector('.editor-top').after(row)
