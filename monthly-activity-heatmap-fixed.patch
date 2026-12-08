@@ -1,0 +1,283 @@
+diff --git a/public/legacy/monthly-activity.css b/public/legacy/monthly-activity.css
+new file mode 100644
+index 0000000..e5473dc
+--- /dev/null
++++ b/public/legacy/monthly-activity.css
+@@ -0,0 +1,115 @@
++/* Activity calendar — the same daily goal and saved-history metric as the ring. */
++.daily-sidebar .week-card.lt-month-card {
++  display: block;
++  --lt-month-empty: #e8eee4;
++  --lt-month-radius: 6px;
++  --lt-month-gap: 4px;
++  min-width: 0;
++}
++.lt-month-card .week-title { margin-bottom: 4px; }
++.lt-month-card .lt-month-summary {
++  margin: 0 0 12px;
++  color: var(--muted, #66736d);
++  font-size: 12px;
++  font-weight: 650;
++}
++.lt-month-card .lt-month-grid {
++  display: grid;
++  grid-auto-flow: column;
++  grid-template-rows: repeat(7, auto);
++  grid-template-columns: 23px repeat(var(--lt-month-weeks, 6), minmax(0, 27px));
++  justify-content: center;
++  align-items: center;
++  gap: var(--lt-month-gap);
++  width: 100%;
++}
++.lt-month-card .lt-month-weekday {
++  color: var(--muted, #66736d);
++  font-size: 10px;
++  font-weight: 650;
++  text-align: left;
++  user-select: none;
++}
++.lt-month-card .lt-month-cell,
++.lt-month-card .lt-month-swatch {
++  --lt-cell-bg: var(--lt-month-empty);
++  --lt-cell-edge: #dce5d8;
++  --lt-cell-shine: none;
++  display: block;
++  box-sizing: border-box;
++  background: var(--lt-cell-bg);
++  border: 1px solid var(--lt-cell-edge);
++  border-radius: var(--lt-month-radius);
++  box-shadow: var(--lt-cell-shine);
++}
++.lt-month-card [data-level='1'] { --lt-cell-bg: #d9efbf; --lt-cell-edge: #c9e6aa; }
++.lt-month-card [data-level='2'] { --lt-cell-bg: #a9df75; --lt-cell-edge: #98d363; }
++.lt-month-card [data-level='3'] { --lt-cell-bg: #79ce34; --lt-cell-edge: #65bd24; }
++.lt-month-card [data-level='4'] { --lt-cell-bg: var(--green, #58cc02); --lt-cell-edge: #419a08; }
++.lt-month-card [data-level='5'] {
++  --lt-cell-bg: linear-gradient(155deg, #e1ffae 0%, #96e846 22%, #58cc02 47%, #36a509 70%, #247d08 100%);
++  --lt-cell-edge: #348d0a;
++  --lt-cell-shine: inset 0 1px 2px #ffffffd0, inset 0 -2px 2px #18540035;
++}
++.lt-month-card .lt-month-cell,
++.lt-month-card .lt-month-blank {
++  width: 100%;
++  aspect-ratio: 1;
++  min-width: 0;
++  min-height: 0;
++}
++.lt-month-card .lt-month-cell {
++  padding: 0;
++  margin: 0;
++  cursor: pointer;
++  transition: filter 140ms ease, transform 140ms ease, outline-color 140ms ease;
++}
++.lt-month-card .lt-month-cell:not(:disabled):hover {
++  background: var(--lt-cell-bg);
++  border-color: var(--lt-cell-edge);
++  filter: brightness(1.06);
++  transform: scale(1.08);
++}
++.lt-month-card .lt-month-cell:not(:disabled):active { transform: scale(.95); }
++.lt-month-card .lt-month-cell[aria-current='date'] {
++  outline: 1px solid var(--green-dark, #367d07);
++  outline-offset: 1px;
++}
++.lt-month-card .lt-month-cell[aria-pressed='true'] { border-color: #376624; }
++.lt-month-card .lt-month-cell:focus-visible { outline: 2px solid #1cb0f6; outline-offset: 1px; }
++.lt-month-card .lt-month-detail {
++  min-height: 2.8em;
++  display: flex;
++  align-items: center;
++  margin: 12px 0 9px;
++  padding: 7px 9px;
++  border: 1px solid var(--line, #dce4da);
++  border-radius: 9px;
++  background: #f7faf4;
++  color: var(--muted, #66736d);
++  font-size: 11px;
++  font-weight: 700;
++  line-height: 1.4;
++  overflow-wrap: anywhere;
++}
++.lt-month-card .lt-month-detail[data-level='4'],
++.lt-month-card .lt-month-detail[data-level='5'] {
++  color: var(--green-dark, #367d07);
++  border-color: #b7df98;
++  background: var(--green-soft, #effbe3);
++}
++.lt-month-card .lt-month-legend {
++  display: flex;
++  align-items: center;
++  justify-content: center;
++  gap: 4px;
++  color: var(--muted, #66736d);
++  font-size: 10px;
++  font-weight: 650;
++}
++.lt-month-card .lt-month-swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }
++@media (prefers-reduced-motion: reduce) {
++  .lt-month-card .lt-month-cell { transition: none; }
++  .lt-month-card .lt-month-cell:not(:disabled):hover,
++  .lt-month-card .lt-month-cell:not(:disabled):active { transform: none; }
++}
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index 4d1a1e8..8d9aefe 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -571,32 +571,136 @@ function renderDaily () {
+         : `Ціль перевиконано: +${data.words - goal}`
+       : `Залишилось: ${goal - data.words}`
+   const days = []
+-  for (let i = 6; i >= 0; i--) {
+-    const d = new Date(now)
+-    d.setDate(d.getDate() - i)
+-    days.push({ date: d, words: dayStats(localDay(d)).words })
++  for (let i = 29; i >= 0; i--) {
++    const date = new Date(now)
++    date.setDate(date.getDate() - i)
++    const key = localDay(date)
++    const words = dayStats(key).words
++    const level = words === 0 ? 0 : words < goal * 0.4 ? 1
++      : words < goal * 0.7 ? 2 : words < goal ? 3 : words === goal ? 4 : 5
++    days.push({ date, key, words, level })
+   }
+-  const max = Math.max(goal, ...days.map(d => d.words))
+   const chart = $('weekChart')
++  if (!chart) return
++  // React mounts the existing sidebar once; the legacy controller owns its DOM.
++  // Enhance the existing chart in place, without depending on JSX formatting.
++  const { detail, summary } = ensureMonthlyActivity(chart)
++  const offset = (days[0].date.getDay() + 6) % 7
++  const weeks = Math.ceil((offset + days.length) / 7)
++  const focusedKey = chart.contains(document.activeElement)
++    ? document.activeElement.dataset.day : null
++  let selected = days.findIndex(d => d.key === (focusedKey || chart.dataset.selectedDay))
++  if (selected < 0) selected = days.length - 1
+   chart.replaceChildren()
+-  for (const d of days) {
+-    const node = element(
+-      'div',
+-      '',
+-      'week-day' + (localDay(d.date) === today ? ' today' : '')
+-    )
+-    node.title = d.date.toLocaleDateString('uk-UA') + ': ' + d.words
+-    const bar = element('div', '', 'week-bar'),
+-      fill = element('i')
+-    fill.style.height = (d.words / max) * 100 + '%'
+-    bar.append(fill)
+-    node.append(
+-      element('b', String(d.words)),
+-      bar,
+-      element('span', d.date.toLocaleDateString('uk-UA', { weekday: 'short' }))
+-    )
++  chart.style.setProperty('--lt-month-weeks', String(weeks))
++  summary.textContent = `${days.filter(d => d.words > 0).length} / 30 активних днів`
++  const cells = []
++  const describe = d => {
++    const date = d.date.toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' })
++    const status = d.words > goal ? ` · Ціль +${d.words - goal}!`
++      : d.words === goal ? ' · Ціль виконано!' : ''
++    return `${date} · Слів: ${d.words}${status}`
++  }
++  function showDay (i) {
++    const d = days[i]
++    detail.textContent = describe(d)
++    detail.dataset.level = String(d.level)
++  }
++  function selectDay (i) {
++    selected = i
++    chart.dataset.selectedDay = days[i].key
++    cells.forEach((cell, j) => {
++      cell.tabIndex = j === i ? 0 : -1
++      cell.setAttribute('aria-pressed', String(j === i))
++    })
++    showDay(i)
++  }
++  for (const label of ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд']) {
++    const node = element('span', label, 'lt-month-weekday')
++    node.setAttribute('aria-hidden', 'true')
+     chart.append(node)
+   }
++  for (let i = 0; i < weeks * 7; i++) {
++    const d = days[i - offset]
++    if (!d) {
++      const blank = element('span', '', 'lt-month-blank')
++      blank.setAttribute('aria-hidden', 'true')
++      chart.append(blank)
++      continue
++    }
++    const dayIndex = i - offset
++    const cell = element('button', '', 'lt-month-cell')
++    cell.type = 'button'
++    cell.dataset.level = String(d.level)
++    cell.dataset.day = d.key
++    cell.setAttribute('aria-label', describe(d) + (d.key === today ? ' · Сьогодні' : ''))
++    if (d.key === today) cell.setAttribute('aria-current', 'date')
++    cell.addEventListener('pointerenter', () => showDay(dayIndex))
++    cell.addEventListener('pointerleave', () => showDay(selected))
++    cell.addEventListener('focus', () => selectDay(dayIndex))
++    cell.addEventListener('click', () => selectDay(dayIndex))
++    cell.addEventListener('keydown', e => {
++      const step = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 }[e.key]
++      if (step === undefined && e.key !== 'Home' && e.key !== 'End') return
++      e.preventDefault()
++      const next = e.key === 'Home' ? 0 : e.key === 'End' ? days.length - 1 : dayIndex + step
++      if (next >= 0 && next < cells.length) cells[next].focus()
++    })
++    cells.push(cell)
++    chart.append(cell)
++  }
++  selectDay(selected)
++  if (focusedKey) cells[selected].focus({ preventScroll: true })
++}
++// Initialize the calendar shell only once for this DOM node.
++function ensureMonthlyActivity (chart) {
++  const card = chart.closest('.week-card') || chart.parentElement
++  card.classList.add('lt-month-card')
++  chart.classList.add('lt-month-grid')
++  chart.setAttribute('role', 'group')
++  chart.setAttribute('aria-label', 'Активність за останні 30 днів')
++  if (!$('ltMonthlyActivityStyles')) {
++    const link = document.createElement('link')
++    link.id = 'ltMonthlyActivityStyles'
++    link.rel = 'stylesheet'
++    link.href = new URL('legacy/monthly-activity.css', document.baseURI).href
++    document.head.append(link)
++  }
++  let title = card.querySelector('.week-title') || card.querySelector('h3')
++  if (!title) {
++    title = element('h3', '', 'week-title')
++    chart.before(title)
++  }
++  title.textContent = 'Останні 30 днів'
++  let summary = card.querySelector('#monthActivitySummary')
++  if (!summary) {
++    summary = element('p', '', 'lt-month-summary')
++    summary.id = 'monthActivitySummary'
++    chart.before(summary)
++  }
++  let detail = card.querySelector('#monthActivityDetail')
++  if (!detail) {
++    detail = element('p', '', 'lt-month-detail')
++    detail.id = 'monthActivityDetail'
++    detail.setAttribute('aria-live', 'polite')
++    chart.after(detail)
++  }
++  if (!card.querySelector('.lt-month-legend')) {
++    const legend = element('div', '', 'lt-month-legend')
++    legend.setAttribute('aria-label', 'Від відсутності активності до перевиконаної цілі')
++    legend.append(element('span', '0'))
++    for (let level = 0; level <= 5; level++) {
++      const swatch = element('span', '', 'lt-month-swatch')
++      swatch.dataset.level = String(level)
++      swatch.setAttribute('aria-hidden', 'true')
++      legend.append(swatch)
++    }
++    legend.append(element('span', 'Ціль+'))
++    detail.after(legend)
++  }
++  // Hide only the obsolete chart caption, never the daily-goal explanation.
++  for (const caption of card.querySelectorAll('.goal-foot')) caption.hidden = true
++  return { detail, summary }
+ }
+ let lastDailyDay = ''
+ function refreshDailyDate () {

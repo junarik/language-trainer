@@ -1,0 +1,115 @@
+/* Activity calendar — the same daily goal and saved-history metric as the ring. */
+.daily-sidebar .week-card.lt-month-card {
+  display: block;
+  --lt-month-empty: #e8eee4;
+  --lt-month-radius: 6px;
+  --lt-month-gap: 4px;
+  min-width: 0;
+}
+.lt-month-card .week-title { margin-bottom: 4px; }
+.lt-month-card .lt-month-summary {
+  margin: 0 0 12px;
+  color: var(--muted, #66736d);
+  font-size: 12px;
+  font-weight: 650;
+}
+.lt-month-card .lt-month-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, auto);
+  grid-template-columns: 23px repeat(var(--lt-month-weeks, 6), minmax(0, 27px));
+  justify-content: center;
+  align-items: center;
+  gap: var(--lt-month-gap);
+  width: 100%;
+}
+.lt-month-card .lt-month-weekday {
+  color: var(--muted, #66736d);
+  font-size: 10px;
+  font-weight: 650;
+  text-align: left;
+  user-select: none;
+}
+.lt-month-card .lt-month-cell,
+.lt-month-card .lt-month-swatch {
+  --lt-cell-bg: var(--lt-month-empty);
+  --lt-cell-edge: #dce5d8;
+  --lt-cell-shine: none;
+  display: block;
+  box-sizing: border-box;
+  background: var(--lt-cell-bg);
+  border: 1px solid var(--lt-cell-edge);
+  border-radius: var(--lt-month-radius);
+  box-shadow: var(--lt-cell-shine);
+}
+.lt-month-card [data-level='1'] { --lt-cell-bg: #d9efbf; --lt-cell-edge: #c9e6aa; }
+.lt-month-card [data-level='2'] { --lt-cell-bg: #a9df75; --lt-cell-edge: #98d363; }
+.lt-month-card [data-level='3'] { --lt-cell-bg: #79ce34; --lt-cell-edge: #65bd24; }
+.lt-month-card [data-level='4'] { --lt-cell-bg: var(--green, #58cc02); --lt-cell-edge: #419a08; }
+.lt-month-card [data-level='5'] {
+  --lt-cell-bg: linear-gradient(155deg, #e1ffae 0%, #96e846 22%, #58cc02 47%, #36a509 70%, #247d08 100%);
+  --lt-cell-edge: #348d0a;
+  --lt-cell-shine: inset 0 1px 2px #ffffffd0, inset 0 -2px 2px #18540035;
+}
+.lt-month-card .lt-month-cell,
+.lt-month-card .lt-month-blank {
+  width: 100%;
+  aspect-ratio: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.lt-month-card .lt-month-cell {
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  transition: filter 140ms ease, transform 140ms ease, outline-color 140ms ease;
+}
+.lt-month-card .lt-month-cell:not(:disabled):hover {
+  background: var(--lt-cell-bg);
+  border-color: var(--lt-cell-edge);
+  filter: brightness(1.06);
+  transform: scale(1.08);
+}
+.lt-month-card .lt-month-cell:not(:disabled):active { transform: scale(.95); }
+.lt-month-card .lt-month-cell[aria-current='date'] {
+  outline: 1px solid var(--green-dark, #367d07);
+  outline-offset: 1px;
+}
+.lt-month-card .lt-month-cell[aria-pressed='true'] { border-color: #376624; }
+.lt-month-card .lt-month-cell:focus-visible { outline: 2px solid #1cb0f6; outline-offset: 1px; }
+.lt-month-card .lt-month-detail {
+  min-height: 2.8em;
+  display: flex;
+  align-items: center;
+  margin: 12px 0 9px;
+  padding: 7px 9px;
+  border: 1px solid var(--line, #dce4da);
+  border-radius: 9px;
+  background: #f7faf4;
+  color: var(--muted, #66736d);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.lt-month-card .lt-month-detail[data-level='4'],
+.lt-month-card .lt-month-detail[data-level='5'] {
+  color: var(--green-dark, #367d07);
+  border-color: #b7df98;
+  background: var(--green-soft, #effbe3);
+}
+.lt-month-card .lt-month-legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--muted, #66736d);
+  font-size: 10px;
+  font-weight: 650;
+}
+.lt-month-card .lt-month-swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+@media (prefers-reduced-motion: reduce) {
+  .lt-month-card .lt-month-cell { transition: none; }
+  .lt-month-card .lt-month-cell:not(:disabled):hover,
+  .lt-month-card .lt-month-cell:not(:disabled):active { transform: none; }
+}
