@@ -215,33 +215,34 @@ function savedQuestionCreationDate (isNew, original, savedAt) {
 // Grammatical instructions belong to a question, not to the dictionary term.
 function answerFormPresets () {
   const common = [
-    ['', 'Не вказувати', ''],
-    ['infinitive', 'Інфінітив', IS_EN ? 'in the infinitive' : 'im Infinitiv'],
-    ['singular', 'Однина', IS_EN ? 'in the singular' : 'im Singular'],
-    ['plural', 'Множина', IS_EN ? 'in the plural' : 'im Plural'],
-    ['with-article', 'З артиклем', IS_EN ? 'with an article' : 'mit Artikel'],
-    ['without-article', 'Без артикля', IS_EN ? 'without an article' : 'ohne Artikel'],
-    ['comparative', 'Вищий ступінь', IS_EN ? 'in the comparative' : 'im Komparativ'],
-    ['superlative', 'Найвищий ступінь', IS_EN ? 'in the superlative' : 'im Superlativ']
+    ['', 'No hint', ''],
+    ['infinitive', 'Infinitive', 'in the infinitive'],
+    ['custom', 'Custom hint…', ''],
+    ['singular', 'Singular', 'in the singular'],
+    ['plural', 'Plural', 'in the plural'],
+    ['with-article', 'With an article', 'with an article'],
+    ['without-article', 'Without an article', 'without an article'],
+    ['comparative', 'Comparative', 'in the comparative'],
+    ['superlative', 'Superlative', 'in the superlative']
   ]
   const specific = IS_EN ? [
-    ['bare-infinitive', 'Інфінітив без to', 'in the infinitive without to'],
-    ['to-infinitive', 'Інфінітив з to', 'in the infinitive with to'],
+    ['bare-infinitive', 'Infinitive without to', 'in the infinitive without to'],
+    ['to-infinitive', 'Infinitive with to', 'in the infinitive with to'],
     ['past-simple', 'Past Simple', 'in the Past Simple'],
     ['past-participle', 'Past participle', 'as a past participle'],
-    ['ing-form', 'Форма -ing', 'in the -ing form'],
-    ['third-person', '3-тя особа однини', 'in the third-person singular']
+    ['ing-form', '-ing form', 'in the -ing form'],
+    ['third-person', 'Third-person singular', 'in the third-person singular']
   ] : [
-    ['present', 'Präsens', 'im Präsens'],
-    ['preterite', 'Präteritum', 'im Präteritum'],
-    ['perfect', 'Perfekt', 'im Perfekt'],
-    ['participle', 'Partizip II', 'als Partizip II'],
-    ['nominative', 'Nominativ', 'im Nominativ'],
-    ['accusative', 'Akkusativ', 'im Akkusativ'],
-    ['dative', 'Dativ', 'im Dativ'],
-    ['genitive', 'Genitiv', 'im Genitiv']
+    ['present', 'Present tense', 'in the present tense'],
+    ['preterite', 'Preterite', 'in the preterite'],
+    ['perfect', 'Perfect tense', 'in the perfect tense'],
+    ['participle', 'Past participle (Partizip II)', 'as a past participle (Partizip II)'],
+    ['nominative', 'Nominative', 'in the nominative'],
+    ['accusative', 'Accusative', 'in the accusative'],
+    ['dative', 'Dative', 'in the dative'],
+    ['genitive', 'Genitive', 'in the genitive']
   ]
-  return [...common.slice(0, 2), ...specific, ...common.slice(2), ['custom', 'Власна підказка…', '']]
+  return [...common.slice(0, 3), ...specific, ...common.slice(3)]
 }
 function cleanAnswerForm (preset, hint) {
   if (!preset || !answerFormPresets().some(option => option[0] === preset)) return {}
@@ -271,39 +272,61 @@ function optionalToMatch (q, expected, given) {
 }
 function createAnswerFormEditor (q, typeControl) {
   const panel = element('div', '', 'q-answer-form-settings')
-  const formLabel = element('label', 'Форма відповіді', 'q-numbered-title')
-  const preset = document.createElement('select')
-  preset.className = 'q-answer-form-preset'
-  for (const [value, caption] of answerFormPresets()) preset.add(new Option(caption, value))
+  panel.lang = 'en'
+  const picker = document.createElement('details')
+  picker.className = 'q-answer-form-picker'
+  const trigger = element('summary', '', 'q-answer-form-trigger')
+  const menu = element('div', '', 'q-answer-form-menu')
+  menu.setAttribute('role', 'group')
+  menu.setAttribute('aria-label', 'Answer form')
   const saved = cleanAnswerForm(q.answerFormPreset, q.answerHint)
-  preset.value = saved.answerFormPreset || ''
-  formLabel.append(preset)
-  const customLabel = element('label', 'Власна підказка', 'q-numbered-title q-answer-form-custom')
+  let selected = saved.answerFormPreset || ''
   const custom = document.createElement('input')
   custom.type = 'text'
   custom.className = 'q-answer-form-hint'
+  custom.setAttribute('aria-label', 'Custom answer hint')
   custom.maxLength = 180
-  custom.placeholder = IS_EN ? 'Наприклад, in the past tense' : 'Наприклад, mit bestimmtem Artikel'
+  custom.placeholder = 'e.g. in the past tense'
   custom.value = saved.answerHint || ''
-  customLabel.append(custom)
-  const preview = element('p', '', 'hint q-answer-form-preview')
-  const guidance = element('p', '', 'hint q-answer-form-guidance')
-  const read = () => cleanAnswerForm(preset.value, custom.value)
+  const options = answerFormPresets()
+  const choices = options.map(([value, caption]) => {
+    const choice = element('button', caption, 'q-answer-form-choice')
+    choice.type = 'button'
+    choice.addEventListener('click', () => {
+      selected = value
+      sync()
+      picker.open = false
+      if (value === 'custom') custom.focus({ preventScroll: true })
+      else trigger.focus({ preventScroll: true })
+    })
+    menu.append(choice)
+    return [value, choice]
+  })
+  const read = () => cleanAnswerForm(selected, custom.value)
   function sync () {
-    customLabel.hidden = preset.value !== 'custom'
-    const spec = { ...read(), type: typeControl.value }
-    const text = answerFormText(spec)
-    preview.textContent = text ? `${IS_EN ? 'Answer' : 'Antwort'}: ${text}` : ''
-    preview.hidden = !text
-    guidance.textContent = allowsOptionalTo(spec)
-      ? 'Лише тут у письмовому режимі to є необов’язковим.'
-      : preset.value ? 'Форма — підказка. Вкажи потрібне написання в очікуваній відповіді.' : ''
-    guidance.hidden = !guidance.textContent
+    const caption = options.find(option => option[0] === selected)?.[1]
+    trigger.textContent = selected ? `Answer: ${caption}` : '+ Answer hint'
+    trigger.title = answerFormText({ ...read(), type: typeControl.value }) || 'Choose an answer form'
+    custom.hidden = selected !== 'custom'
+    picker.toggleAttribute('data-selected', !!selected)
+    for (const [value, choice] of choices)
+      choice.setAttribute('aria-pressed', String(value === selected))
   }
-  preset.addEventListener('change', sync)
+  picker.addEventListener('focusout', event => {
+    if (!picker.contains(event.relatedTarget)) picker.open = false
+  })
+  picker.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && picker.open) {
+      event.preventDefault()
+      event.stopPropagation()
+      picker.open = false
+      trigger.focus({ preventScroll: true })
+    }
+  })
   custom.addEventListener('input', sync)
   typeControl.addEventListener('change', sync)
-  panel.append(formLabel, customLabel, preview, guidance)
+  picker.append(trigger, menu)
+  panel.append(picker, custom)
   sync()
   return { panel, read }
 }
@@ -315,7 +338,7 @@ function showAnswerFormHint (q) {
     $('answerForm').before(hint)
   }
   const text = answerFormText(q)
-  hint.textContent = text ? `${IS_EN ? 'Answer' : 'Antwort'}: ${text}` : ''
+  hint.textContent = text ? `Answer: ${text}` : ''
   hint.hidden = !text
 }
 function question (
@@ -488,6 +511,7 @@ function upgrade (w, enrich) {
     term: w.term,
     questions: qs,
     ...(typeof w.extraInfo === 'string' ? { extraInfo: w.extraInfo } : {}),
+    ...(typeof w.partOfSpeech === 'string' ? { partOfSpeech: cleanPartOfSpeech(w.partOfSpeech) } : {}),
     createdAt: creationDate(w.createdAt),
     tags: Array.isArray(w.tags)
       ? [
@@ -1695,8 +1719,38 @@ function compactOptionalField (source, field) {
   updateCount()
   return details
 }
+// Part of speech is word metadata, separate from topical tags and answer form.
+function partOfSpeechOptions () {
+  return [
+    ['', 'Not specified'], ['verb', 'Verb'], ['noun', 'Noun'],
+    ['adjective', 'Adjective'], ['adverb', 'Adverb'], ['pronoun', 'Pronoun'],
+    ['preposition', 'Preposition'], ['conjunction', 'Conjunction'],
+    ['determiner', 'Determiner'], ['numeral', 'Numeral'],
+    ['interjection', 'Interjection'], ['phrase', 'Phrase / expression'], ['other', 'Other']
+  ]
+}
+function cleanPartOfSpeech (value) {
+  return partOfSpeechOptions().some(option => option[0] === value) ? value : ''
+}
+function mountPartOfSpeech (value = '') {
+  $('wordPartOfSpeechRow')?.remove()
+  const row = element('div', '', 'q-word-pos')
+  row.id = 'wordPartOfSpeechRow'
+  row.lang = 'en'
+  const label = element('label', 'Part of speech')
+  label.htmlFor = 'wordPartOfSpeech'
+  const select = document.createElement('select')
+  select.id = 'wordPartOfSpeech'
+  for (const [key, caption] of partOfSpeechOptions()) select.add(new Option(caption, key))
+  select.value = cleanPartOfSpeech(value)
+  function sync () { row.toggleAttribute('data-selected', !!select.value) }
+  select.addEventListener('change', sync)
+  sync()
+  row.append(label, select)
+  $('wordForm').querySelector('.editor-top').append(row)
+}
 // One editor for the whole word, outside the question navigation/editor.
-function mountWordExtraInfo (value = '') {
+function mountWordExtraInfo (value = '', partOfSpeech = '') {
   $('wordExtraInfo')?.closest('.q-word-info')?.remove()
   const source = document.createElement('textarea')
   source.id = 'wordExtraInfo'
@@ -1710,6 +1764,7 @@ function mountWordExtraInfo (value = '') {
   const details = compactOptionalField(source, field)
   details.classList.add('q-word-info')
   $('wordForm').querySelector('.editor-top').after(details)
+  mountPartOfSpeech(partOfSpeech)
 }
 function addEditor (q = null, activate = true) {
   const isNewQuestion = q === null
@@ -2325,6 +2380,8 @@ function render () {
     const row = element('div', '', 'word'),
       term = element('span', '', 'dictionary-word-identity')
     term.append(element('strong', w.term))
+    const pos = cleanPartOfSpeech(w.partOfSpeech)
+    if (pos) term.append(element('span', partOfSpeechOptions().find(option => option[0] === pos)[1], 'lt-pos-badge'))
     term.append(element('span', 'Створено: ' +
       (creationDate(w.createdAt) ? dateText(w.createdAt) : 'невідомо'), 'hint'))
     if (w.tags?.length) {
@@ -2364,7 +2421,7 @@ function render () {
       if (q.type === 'photo' && q.photo)
         content.insertBefore(photoPreview(q), content.lastChild)
       const formText = answerFormText(q)
-      if (formText) content.append(element('div', `${IS_EN ? 'Answer' : 'Antwort'}: ${formText}`, 'hint'))
+      if (formText) content.append(element('div', `Answer: ${formText}`, 'hint'))
       const accepted = answersFor(w, q)
       const marked = markedAlternatives(accepted, q.correctAlternatives)
       const soft = accepted.slice(1).filter(value => !marked.includes(normalize(value)))
@@ -2452,7 +2509,7 @@ function editWord (w) {
   $('tagInput').value = ''
   drawDraftTags()
   $('term').value = w.term
-  mountWordExtraInfo(w.extraInfo)
+  mountWordExtraInfo(w.extraInfo, w.partOfSpeech)
   $('questionEditors').replaceChildren()
   w.questions.forEach(q => addEditor(q, false))
   if (!w.questions.length) addEditor()
@@ -2572,7 +2629,8 @@ $('wordForm').addEventListener('submit', async e => {
       }
     }
   }
-  const data = { term, questions: qs, tags: [...draftTags], extraInfo: $('wordExtraInfo').value.trim() }
+  const data = { term, questions: qs, tags: [...draftTags], extraInfo: $('wordExtraInfo').value.trim(),
+    partOfSpeech: cleanPartOfSpeech($('wordPartOfSpeech')?.value) }
   const next = editing
     ? words.map(w => (w.id === editing ? { ...w, ...data, createdAt: creationDate(w.createdAt) } : w))
     : [
@@ -3776,6 +3834,7 @@ function hasDraft () {
       $('term').value.trim() ||
       $('tagInput').value.trim() ||
       $('wordExtraInfo')?.value.trim() ||
+      $('wordPartOfSpeech')?.value ||
       draftTags.length ||
       editors().some(
         b =>
