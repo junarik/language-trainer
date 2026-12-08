@@ -12,7 +12,7 @@ export function loadLegacy() {
           const script = document.createElement("script");
           const legacyUrl = new URL(`legacy/${file}`, document.baseURI);
           if (file === 'script.js') legacyUrl.searchParams.set('ui', 'word-info-correct-alternatives-1');
-          if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'chips-2');
+          if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'simple-hint-3');
           script.src = legacyUrl.href;
           script.async = false;
           script.onload = resolve;
