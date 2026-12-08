@@ -2362,21 +2362,23 @@ function syncDifficultyOptions () {
     auto = $('autoHard')
   adaptive.disabled = !available.adaptive
   adaptive.checked = available.adaptive && difficultyPreferences.adaptive
-  auto.disabled = !available.auto
-  auto.checked = available.auto && difficultyPreferences.auto
+  const typed = $('typedEnabled').checked
+  auto.disabled = !available.auto || typed
+  auto.checked = !auto.disabled && difficultyPreferences.auto
   $('adaptiveHint').textContent = available.adaptive
-    ? 'Після двох останніх правильних відповідей — перевага складним типам; інакше — легким. Лише серед позначених типів.'
-    : 'Недоступно: для адаптивної складності обери хоча б один легкий і один складний тип. Попередній вибір відновиться автоматично.'
-  $('autoHardHint').textContent = available.auto
-    ? ($('typedEnabled').checked && $('typedRate').value === '100'
-      ? 'У режимі 100% письмових завдань автоматичний вибір і складання з частин не призначаються.'
-      : 'Серед неписьмових завдань: 50% звичайний вибір, 25% схожі слова, 25% складання з частин. Якщо бракує варіантів, використовується звичайний вибір.')
-    : 'Недоступно: не обрано жодного типу запитань. Попередній вибір збережено.'
+    ? ''
+    : 'Обери легкі й складні типи.'
+  $('autoHardHint').textContent = typed
+    ? 'Недоступно у письмовому режимі.'
+    : available.auto ? '' : 'Обери тип запитань.'
 }
 // Select a response mechanic only after selecting the original question.
 function applyAutoMechanic (w, q) {
-  if ($('typedEnabled').checked && ($('typedRate').value === '100' || Math.random() < 0.25))
-    return { ...q, baseType: q.type, generated: true, autoMechanic: 'typed' }
+  if ($('typedEnabled').checked) {
+    return $('typedRate').value === '100' || Math.random() < 0.25
+      ? { ...q, baseType: q.type, generated: true, autoMechanic: 'typed' }
+      : q
+  }
   if (!$('autoHard').checked || !difficultyOptionsAvailable().auto) return q
   const roll = Math.random()
   if (roll < 0.5) return q
