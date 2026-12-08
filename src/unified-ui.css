@@ -1,0 +1,205 @@
+/* Shared presentation tokens. Keep the existing semantic colors and controls. */
+main.lt-ui {
+  --lt-radius: 12px;
+  --lt-gap: 10px;
+  --lt-track: #e8eee4;
+  --lt-motion: 420ms;
+  --lt-ease: cubic-bezier(.22, .78, .24, 1);
+  --lt-chip-bg: #f8faf6;
+  --lt-chip-border: var(--line, #dce4da);
+  --lt-chip-active: var(--green-soft, #effbe3);
+  --lt-chip-active-border: #b7df98;
+  --lt-chip-ink: var(--green-dark, #367d07);
+  --lt-rail: clamp(240px, 15vw, 292px);
+  --lt-rail-gap: 20px;
+  --lt-gutter: calc(var(--lt-rail) + var(--lt-rail-gap) + 20px);
+  position: relative;
+}
+/* One viewport-centered content axis on every tab. Match the specificity of
+   the previous dictionary-only wide layout, including its active selector. */
+main.lt-ui,
+main.lt-ui:has(#dictionary:not([hidden])) {
+  width: min(100%, 1360px);
+  max-width: 1360px;
+  margin-inline: auto;
+  padding-inline: clamp(12px, 2vw, 24px);
+}
+main.lt-ui .dashboard-layout { grid-template-columns: minmax(0, 1fr); }
+main.lt-ui .daily-sidebar {
+  position: static;
+  inset: auto;
+  width: auto;
+  grid-row: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  padding: 0;
+  z-index: auto;
+}
+main.lt-ui .daily-sidebar .card { margin-bottom: 0; }
+@media (min-width: 1560px) {
+  main.lt-ui,
+  main.lt-ui:has(#dictionary:not([hidden])) {
+    width: min(1360px, calc(100% - 2 * var(--lt-gutter)));
+  }
+  main.lt-ui .daily-sidebar {
+    position: absolute;
+    top: 0;
+    left: calc(100% + var(--lt-rail-gap));
+    right: auto;
+    width: var(--lt-rail);
+    display: block;
+    z-index: 5;
+  }
+  main.lt-ui .daily-sidebar .card { margin-bottom: 16px; }
+}
+@media (max-width: 650px) {
+  main.lt-ui .daily-sidebar { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+}
+main.lt-ui .app-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--lt-gap);
+}
+main.lt-ui .app-brand { grid-column: 2; grid-row: 1; text-align: center; order: 0; }
+main.lt-ui .app-brand h1 { justify-content: center; }
+main.lt-ui .app-brand > p { padding-left: 0; }
+main.lt-ui .language-switch {
+  position: static;
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+main.lt-ui > nav { justify-content: center; }
+@media (max-width: 650px) {
+  main.lt-ui .app-header { grid-template-columns: minmax(0, 1fr); }
+  main.lt-ui .app-brand { grid-column: 1; }
+  main.lt-ui .language-switch { grid-column: 1; grid-row: 2; justify-self: center; }
+  main.lt-ui > nav button { flex: 1 1 44%; min-width: 0; }
+}
+/* The native progress remains accessible and writable; only its paint is
+   replaced. All three fills use real CSS transitions instead of UA internals. */
+main.lt-ui .lt-progress {
+  position: relative;
+  width: 100%;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--lt-track);
+  box-shadow: inset 0 1px 2px #31462a12;
+  overflow: hidden;
+  margin: 0 0 12px;
+}
+main.lt-ui .lt-progress[data-kind='test'] { height: 16px; margin-bottom: 23px; }
+main.lt-ui .lt-progress[data-kind='delay'] { height: 10px; margin: 10px 0; }
+main.lt-ui #wordForm .lt-progress > .q-answer-progress,
+main.lt-ui .lt-progress > #testProgress,
+main.lt-ui .lt-progress > #delayProgress {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+main.lt-ui .lt-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--green, #58cc02);
+  box-shadow: inset 0 3px 0 #ffffff36;
+  transition: width var(--lt-motion) var(--lt-ease), background-color 200ms ease;
+}
+main.lt-ui .lt-progress[data-kind='delay'] .lt-progress-fill {
+  background: #1cb0f6;
+  transition: width 100ms linear, background-color 200ms ease;
+}
+main.lt-ui .q-answer-panel[data-state='warning'] .lt-progress-fill { background: #e47462; }
+main.lt-ui .lt-progress[data-reset] .lt-progress-fill { transition: none; }
+main.lt-ui .goal-fill { transition: stroke-dashoffset var(--lt-motion) var(--lt-ease); }
+/* Equal-width answer columns; don't leave an isolated input at half width. */
+@container (min-width: 520px) {
+  main.lt-ui #wordForm .q-answer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 850px) {
+  main.lt-ui #wordForm .q-answer-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); }
+  main.lt-ui #wordForm .q-numbered[data-kind='distractors'] .q-numbered-list { grid-template-columns: minmax(0, 1fr); }
+  main.lt-ui #wordForm .q-numbered[data-kind='distractors'] .q-numbered-list:has(.q-numbered-row:nth-child(3)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* Dictionary filter shares its shape, selection colors and focus treatment
+   with the test tag/type chips and the existing tag suggestion picker. */
+main.lt-ui #dictionary .dictionary-tools { flex-wrap: wrap; gap: 8px; }
+main.lt-ui #dictionary .word-search { flex: 1 1 140px; min-width: 0; }
+main.lt-ui .lt-tag-picker { position: relative; flex: 0 1 172px; min-width: 0; }
+main.lt-ui .lt-tag-trigger {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 10px;
+  font-size: 13px;
+  border-radius: var(--lt-radius);
+  border-bottom-width: 3px;
+}
+main.lt-ui .lt-tag-caption { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+main.lt-ui .lt-tag-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 4h8l10 10-7 7L3 10z' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'/%3E%3Ccircle cx='7.5' cy='8' r='1.5' fill='black'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+main.lt-ui .lt-chevron { width: 8px; height: 8px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); margin: -4px 2px 0 0; flex: none; transition: transform 180ms ease; }
+main.lt-ui .lt-tag-trigger[aria-expanded='true'] .lt-chevron { transform: rotate(225deg); margin-top: 4px; }
+main.lt-ui .lt-tag-panel {
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  width: min(340px, calc(100vw - 48px));
+  z-index: 45;
+  background: var(--surface, #fff);
+  border: 2px solid #cfe0e8;
+  border-radius: 14px;
+  box-shadow: 0 8px 24px #284f4b22;
+  padding: 12px;
+  animation: lt-pop-in 160ms var(--lt-ease) both;
+}
+@keyframes lt-pop-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+main.lt-ui .lt-tag-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px; }
+main.lt-ui .lt-tag-count { background: var(--blue-soft, #e8f6ff); color: var(--accent, #17699e); border-radius: 8px; padding: 2px 7px; font-size: 12px; font-weight: 750; }
+main.lt-ui .lt-tag-search { font-size: 13px; padding: 8px 10px; margin: 0 0 10px; }
+main.lt-ui .lt-tag-choices { display: flex; flex-wrap: wrap; align-content: start; gap: 6px; max-height: 220px; overflow: auto; padding: 4px; overscroll-behavior: contain; }
+main.lt-ui .lt-tag-chip, main.lt-ui #tagFilters label, main.lt-ui #typeFilters label:has(input) {
+  background: var(--lt-chip-bg);
+  border: 2px solid var(--lt-chip-border);
+  border-bottom-width: 3px;
+  border-radius: var(--lt-radius);
+  font-size: 13px;
+  font-weight: 650;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+main.lt-ui .lt-tag-chip { padding: 5px 9px; text-align: left; max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+main.lt-ui .lt-tag-chip[aria-pressed='true'], main.lt-ui .lt-tag-trigger[data-filtered], main.lt-ui #tagFilters label:has(input:checked), main.lt-ui #typeFilters label:has(input:checked) {
+  color: var(--lt-chip-ink);
+  background: var(--lt-chip-active);
+  border-color: var(--lt-chip-active-border);
+  border-bottom-color: #91c96b;
+}
+main.lt-ui .lt-tag-chip[aria-pressed='true']::before { content: '✓ '; }
+main.lt-ui .lt-tag-chip:not(:disabled):hover, main.lt-ui #tagFilters label:hover, main.lt-ui #typeFilters label:has(input):hover { border-color: #91c96b; }
+main.lt-ui .lt-tag-empty { margin: 6px 0; color: var(--muted); font-size: 12px; }
+main.lt-ui .lt-tag-clear { width: 100%; margin-top: 8px; color: var(--accent); font-size: 12px; padding: 6px 9px; border-radius: var(--lt-radius); }
+@media (max-width: 540px) {
+  main.lt-ui #dictionary .dictionary-tools { flex-direction: column; align-items: stretch; }
+  main.lt-ui #dictionary .word-search, main.lt-ui .lt-tag-picker { flex: 0 0 auto; width: 100%; }
+  main.lt-ui .lt-tag-panel { left: 0; right: 0; width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  main.lt-ui .lt-progress-fill, main.lt-ui .goal-fill, main.lt-ui .lt-chevron, main.lt-ui .lt-tag-chip, main.lt-ui #tagFilters label, main.lt-ui #typeFilters label:has(input) { transition: none; }
+  main.lt-ui .lt-tag-panel { animation: none; }
+}
