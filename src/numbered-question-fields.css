@@ -417,6 +417,9 @@
 #wordForm .q-answer-form-settings[data-two-forms] {
   grid-template-columns: 196px minmax(0, 1fr);
 }
+#wordForm .q-answer-form-settings[data-four-forms] {
+  grid-template-columns: min(410px, 65%) minmax(0, 1fr);
+}
 #wordForm .q-verb-form-slot {
   display: flex;
   flex-wrap: wrap;
@@ -435,8 +438,10 @@
 #wordForm .q-answer-form-settings[data-three-forms] .q-verb-form-slot > .q-grammar-chip { width: auto; }
 /* Wrap the hint beneath the chips when the editor itself is narrow. */
 @media (max-width: 900px) {
-  #wordForm .q-answer-form-settings[data-three-forms] { grid-template-columns: minmax(0, 1fr); gap: 5px; }
-  #wordForm .q-answer-form-settings[data-three-forms] .q-verb-form-slot { padding: 0; }
+  #wordForm .q-answer-form-settings[data-three-forms],
+  #wordForm .q-answer-form-settings[data-four-forms] { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  #wordForm .q-answer-form-settings[data-three-forms] .q-verb-form-slot,
+  #wordForm .q-answer-form-settings[data-four-forms] .q-verb-form-slot { padding: 0; }
 }
 @media (max-width: 600px) {
   #wordForm .q-answer-form-settings[data-two-forms] { grid-template-columns: minmax(0, 1fr); gap: 5px; }

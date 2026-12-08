@@ -292,7 +292,7 @@ function createAnswerFormEditor (q, typeControl) {
   panel.lang = 'en'
   const saved = cleanAnswerForm(q.answerFormPreset, q.answerHint)
   const forms = IS_EN
-    ? [['infinitive', 'Infinitive'], ['past-simple', 'Past Simple'], ['past-participle', 'Past Participle']]
+    ? [['infinitive', 'Infinitive'], ['past-simple', 'Past Simple'], ['past-participle', 'Past Participle'], ['ing-form', '-ing form']]
     : [['infinitive', 'Infinitive'], ['preterite', 'Preterite'], ['participle', 'Past Participle']]
   function available () {
     const pos = $('wordPartOfSpeech')?.value
@@ -354,6 +354,7 @@ function createAnswerFormEditor (q, typeControl) {
     panel.toggleAttribute('data-infinitive-available', visible)
     panel.toggleAttribute('data-bare-noun-available', presets.includes('bare-noun'))
     panel.toggleAttribute('data-three-forms', presets.length === 3)
+    panel.toggleAttribute('data-four-forms', presets.length === 4)
     panel.toggleAttribute('data-two-forms', presets.length === 2)
     slot.setAttribute('aria-hidden', String(!visible))
     for (const [key, chip] of choices) {
