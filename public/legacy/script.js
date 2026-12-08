@@ -1193,9 +1193,7 @@ function numberedQuestionField (source, title) {
   const peerSlots = () => peer ? questionOptionSlots(peer.value, !isDistractor) : 0
   const maxRows = () => peer ? Math.max(isDistractor ? 0 : 1, MAX_CUSTOM_OPTIONS - peerSlots()) : Infinity
   const footer = element('div', '', 'q-numbered-footer')
-  const status = element('span', '', 'q-numbered-limit')
-  status.setAttribute('role', 'status')
-  const add = makeButton('+ Додати рядок', () => {
+  const add = makeButton(peer ? (isDistractor ? '+ Додати варіант' : '+ Додати відповідь') : '+ Додати рядок', () => {
     const values = readRows()
     if (values.length >= maxRows()) return
     values.push('')
@@ -1217,12 +1215,7 @@ function numberedQuestionField (source, title) {
     // At zero remaining slots keep only a disabled empty placeholder visible.
     if (isDistractor && inputs.length === 1)
       inputs[0].disabled = limit === 0 && !inputs[0].value.trim()
-    status.dataset.state = total > MAX_CUSTOM_OPTIONS || message ? 'warning' : total === MAX_CUSTOM_OPTIONS ? 'full' : 'available'
-    const detail = total > MAX_CUSTOM_OPTIONS
-      ? `Видали зайві рядки (${total - MAX_CUSTOM_OPTIONS}), щоб зберегти.`
-      : message || (total === MAX_CUSTOM_OPTIONS ? 'Досягнуто спільного ліміту.' : '')
-    const text = `${total} / ${MAX_CUSTOM_OPTIONS} разом${detail ? ' · ' + detail : ''}`
-    if (status.textContent !== text) status.textContent = text
+    source.numberedBudget?.(total, message)
   }
   function updateLabels () {
     const label = title.textContent
@@ -1352,13 +1345,82 @@ function numberedQuestionField (source, title) {
       source.dispatchEvent(new Event('blur'))
   })
   if (peer) {
-    footer.append(add, status)
+    footer.append(add)
     root.append(list, footer)
   } else root.append(list, add)
   source.hidden = true
   source.tabIndex = -1
   source.numberedRefresh()
   return root
+}
+// One shared visual budget; the original row limits and save validation remain authoritative.
+function compactAnswerPanel (answer, distractors, answerField, distractorField) {
+  const panel = element('section', '', 'q-answer-panel full')
+  panel.setAttribute('aria-label', 'Варіанти відповідей')
+  const head = element('div', '', 'q-answer-head')
+  const title = element('strong', 'Варіанти відповідей')
+  const status = element('span', '', 'q-answer-status')
+  status.setAttribute('role', 'status')
+  status.setAttribute('aria-atomic', 'true')
+  const count = element('span', '', 'q-answer-count')
+  const detail = element('span', '', 'q-answer-detail')
+  status.append(count, detail)
+  head.append(title, status)
+  const bar = document.createElement('progress')
+  bar.className = 'q-answer-progress'
+  bar.max = MAX_CUSTOM_OPTIONS
+  bar.setAttribute('aria-label', 'Використано місць для відповідей')
+  const grid = element('div', '', 'q-answer-grid')
+  grid.append(answerField, distractorField)
+  panel.append(head, bar, grid)
+  function update (total, message = '') {
+    panel.dataset.state = total > MAX_CUSTOM_OPTIONS || message ? 'warning' : total === MAX_CUSTOM_OPTIONS ? 'full' : 'available'
+    const text = `${total} / ${MAX_CUSTOM_OPTIONS}`
+    const hint = total > MAX_CUSTOM_OPTIONS
+      ? `Видали зайві рядки (${total - MAX_CUSTOM_OPTIONS}).`
+      : message || (total === MAX_CUSTOM_OPTIONS ? 'Ліміт досягнуто' : '')
+    if (count.textContent !== text) count.textContent = text
+    if (detail.textContent !== hint) detail.textContent = hint
+    bar.value = Math.min(total, MAX_CUSTOM_OPTIONS)
+    bar.setAttribute('aria-valuetext', `${text}${hint ? ' · ' + hint : ''}`)
+  }
+  answer.numberedBudget = distractors.numberedBudget = update
+  update(questionOptionSlots(answer.value) + questionOptionSlots(distractors.value, true))
+  return panel
+}
+// Keep the original controls mounted: closing a section never changes its draft.
+function compactOptionalField (source, field) {
+  const details = element('details', '', 'q-optional full')
+  details.dataset.kind = source.className.replace('q-', '')
+  const title = field.querySelector('.q-numbered-title')
+  const summary = element('summary', '', 'q-optional-head')
+  const label = element('span', title.textContent, 'q-optional-label')
+  const count = element('span', '', 'q-optional-count')
+  const chevron = element('span', '', 'q-optional-chevron')
+  chevron.setAttribute('aria-hidden', 'true')
+  summary.append(label, count, chevron)
+  details.append(summary, field)
+  function updateCount () {
+    const n = source.value.split(/\r\n?|\n/).filter(line => line.trim()).length
+    const last = n % 10, lastTwo = n % 100
+    const noun = lastTwo >= 11 && lastTwo <= 14 ? 'записів'
+      : last === 1 ? 'запис' : last >= 2 && last <= 4 ? 'записи' : 'записів'
+    count.textContent = n ? `${n} ${noun}` : 'Необов’язково'
+    details.dataset.filled = String(n > 0)
+  }
+  source.addEventListener('input', updateCount)
+  const refresh = source.numberedRefresh
+  source.numberedRefresh = () => { refresh(); updateCount() }
+  const focus = source.numberedFocus
+  source.numberedFocus = () => { details.open = true; focus() }
+  details.addEventListener('toggle', () => {
+    if (details.open) for (const input of field.querySelectorAll('.q-numbered-input')) {
+      input.style.height = 'auto'
+      if (input.scrollHeight) input.style.height = `${input.scrollHeight + 2}px`
+    }
+  })
+  updateCount()
+  return details
 }
 function addEditor (q = null, activate = true) {
   const isNewQuestion = q === null
@@ -1542,24 +1604,20 @@ function addEditor (q = null, activate = true) {
   answerField.append(
     element(
       'p',
-      'Перша відповідь — основна, наступні — допустимі альтернативи. Усього з неправильними — до 10 рядків.',
+      'Перша — основна, решта — допустимі форми.',
       'hint'
     ),
     autoStatus
   )
-  field('Пояснення після відповіді', note).append(
-    element('p', 'Необов’язково.', 'hint')
-  )
-  const distractorField = field(
-    'Неправильні варіанти для тесту',
-    distractors,
-    true
-  )
+  const distractorField = field('Неправильні варіанти', distractors)
   const distractorHint = element('p', '', 'hint')
   distractorField.append(distractorHint)
-  field('Форми слова та додаткова інформація', extraInfo, true).append(
-    element('p', 'Необов’язково · множина, форми дієслова, керування, важливі нюанси. Показується після відповіді та не впливає на її перевірку чи ліміт варіантів.', 'hint')
-  )
+  fields.append(compactAnswerPanel(answer, distractors, answerField, distractorField))
+  const noteField = field('Пояснення після відповіді', note, true)
+  fields.append(compactOptionalField(note, noteField))
+  const extraField = field('Форми слова та додаткова інформація', extraInfo, true)
+  extraField.append(element('p', 'Множина, форми дієслова, керування, примітки. Не впливає на перевірку відповіді чи ліміт варіантів.', 'hint'))
+  fields.append(compactOptionalField(extraInfo, extraField))
   box.append(fields)
   let previousType = q.type
   function update () {
@@ -1579,7 +1637,6 @@ function addEditor (q = null, activate = true) {
     previousType = type
     distractorField.hidden = false
     distractorHint.textContent =
-      'Необов’язково · до 10 рядків разом із правильними відповідями. ' +
       'Решту добере словник, спочатку за спільними тегами.'
     box.syncAnswer()
     photoField.hidden = type !== 'photo'
