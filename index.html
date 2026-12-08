@@ -4,6 +4,69 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Вивчення мов</title>
+    <!-- Must be available before the first paint, even before React mounts. -->
+    <style>
+      @view-transition { navigation: auto; }
+      html[data-lt-language-handoff]::view-transition-group(root) {
+        animation: none;
+      }
+      html[data-lt-language-handoff]::view-transition-new(root) {
+        animation: none;
+        mix-blend-mode: normal;
+      }
+      html[data-lt-language-handoff]::view-transition-old(root) {
+        z-index: 1;
+        mix-blend-mode: normal;
+        animation: lt-handoff-out 100ms ease-out both;
+      }
+      html[data-lt-language-handoff="waiting"]::view-transition-old(root) {
+        animation-play-state: paused;
+      }
+      @keyframes lt-handoff-out {
+        from { opacity: 1; }
+        to { opacity: 0; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html[data-lt-language-handoff]::view-transition-old(root) {
+          animation-duration: 1ms;
+        }
+      }
+    </style>
+    <script>
+      (() => {
+        const root = document.documentElement;
+        const key = 'language-trainer-handoff-v2';
+        let arrival = false;
+        try {
+          const marker = JSON.parse(sessionStorage.getItem(key) || 'null');
+          sessionStorage.removeItem(key);
+          const age = Date.now() - marker?.at;
+          arrival = marker?.url === location.href && age >= 0 && age < 15000;
+        } catch { /* Storage restrictions must not prevent startup. */ }
+        arrival = arrival && 'onpagereveal' in window;
+        if (arrival) root.dataset.ltLanguageHandoff = 'waiting';
+        // Unrelated navigations must retain their normal browser behavior.
+        addEventListener('pageswap', event => {
+          if (!window.ltLanguageNavigationPending) event.viewTransition?.skipTransition();
+        });
+        addEventListener('pagereveal', event => {
+          if (!arrival || !event.viewTransition) {
+            event.viewTransition?.skipTransition();
+            delete root.dataset.ltLanguageHandoff;
+            return;
+          }
+          // Bound the old snapshot on initialization failure / slow storage.
+          const release = setTimeout(() => {
+            root.dataset.ltLanguageHandoff = 'ready';
+          }, 2500);
+          const cleanup = () => {
+            clearTimeout(release);
+            delete root.dataset.ltLanguageHandoff;
+          };
+          event.viewTransition.finished.then(cleanup, cleanup);
+        });
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

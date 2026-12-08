@@ -274,16 +274,10 @@ main.lt-ui .language-options::before {
   background: var(--lt-chip-active);
   pointer-events: none;
   transform: translateX(0);
-  transition: transform 240ms var(--lt-ease);
+  transition: transform 100ms var(--lt-ease);
 }
-html:not([data-lt-language-arrival]) main.lt-ui:not([data-lt-switch-to]) .language-options:has(#languageEN[aria-pressed='true'])::before,
-main.lt-ui[data-lt-switch-to='en'] .language-options::before,
-html[data-lt-language-arrival='en'] main.lt-ui .language-options::before {
+main.lt-ui .language-options:has(#languageEN[aria-pressed='true'])::before {
   transform: translateX(100%);
-}
-main.lt-ui[data-lt-switch-to='de'] .language-options::before,
-html[data-lt-language-arrival='de'] main.lt-ui .language-options::before {
-  transform: translateX(0);
 }
 main.lt-ui .language-options button,
 main.lt-ui .language-options button[aria-pressed='true'],
@@ -295,50 +289,20 @@ main.lt-ui .language-options button[aria-pressed='true']:hover {
   background: transparent;
   box-shadow: none;
   color: var(--muted);
-  transition: color 180ms ease;
+  transition: color 100ms ease;
 }
 main.lt-ui .language-options button[aria-pressed='true'],
 main.lt-ui .language-options button[aria-pressed='true']:hover { color: var(--green-dark); }
-main.lt-ui[data-lt-switch-to] .language-options button,
-main.lt-ui[data-lt-switch-to] .language-options button[aria-pressed='true']:hover,
-html[data-lt-language-arrival] main.lt-ui .language-options button,
-html[data-lt-language-arrival] main.lt-ui .language-options button[aria-pressed='true']:hover { color: var(--muted); }
-main.lt-ui[data-lt-switch-to='de'] #languageDE,
-main.lt-ui[data-lt-switch-to='en'] #languageEN,
-html[data-lt-language-arrival='de'] main.lt-ui #languageDE,
-html[data-lt-language-arrival='en'] main.lt-ui #languageEN { color: var(--green-dark); }
 @media (max-width: 420px) {
   main.lt-ui .language-options button { min-width: 34px; padding-inline: 5px; }
 }
 
-/* Two short transitions around the existing full-page language reload. */
-main.lt-ui[data-lt-switch-to] .dashboard-panels,
-main.lt-ui[data-lt-switch-to] .daily-sidebar {
-  animation: lt-language-out 240ms ease-in both;
-}
-html[data-lt-language-arrival] main .dashboard-panels,
-html[data-lt-language-arrival] main .daily-sidebar {
-  opacity: 0;
-}
-main.lt-ui.lt-language-enter .dashboard-panels,
-main.lt-ui.lt-language-enter .daily-sidebar {
-  animation: lt-language-in 360ms var(--lt-ease) both;
-}
-@keyframes lt-language-out {
-  from { opacity: 1; transform: translateY(0); }
-  to { opacity: 0; transform: translateY(-5px); }
-}
-@keyframes lt-language-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+/* Never hide or move the application during a language change. */
+html[data-lt-language-handoff] main.lt-ui .language-options::before,
+html[data-lt-language-handoff] main.lt-ui .language-options button {
+  transition: none;
 }
 @media (prefers-reduced-motion: reduce) {
   main.lt-ui .language-options::before,
   main.lt-ui .language-options button { transition: none; }
-  main.lt-ui[data-lt-switch-to] .dashboard-panels,
-  main.lt-ui[data-lt-switch-to] .daily-sidebar,
-  main.lt-ui.lt-language-enter .dashboard-panels,
-  main.lt-ui.lt-language-enter .daily-sidebar { animation: none; }
-  html[data-lt-language-arrival] main .dashboard-panels,
-  html[data-lt-language-arrival] main .daily-sidebar { opacity: 1; }
 }
