@@ -220,13 +220,15 @@ function question (
   photo = '',
   enabled = true,
   distractors = [],
-  createdAt = null
+  createdAt = null,
+  extraInfo = ''
 ) {
   return {
     type,
     prompt,
     answers,
     note,
+    ...(typeof extraInfo === 'string' && extraInfo.trim() ? { extraInfo: extraInfo.trim() } : {}),
     enabled: enabled !== false,
     ...(type === 'photo' && validPhoto(photo) ? { photo } : {}),
     distractors: uniqueOptions(distractors),
@@ -346,7 +348,8 @@ function cleanQuestion (q) {
         q.photo,
         q.enabled,
         q.distractors,
-        q.createdAt
+        q.createdAt,
+        q.extraInfo
       )
     : null
 }
@@ -651,6 +654,7 @@ function renderHistory () {
         element('p', 'Допустимі: ' + a.accepted.join(' / '))
       )
       if (a.note) item.append(element('p', a.note, 'muted'))
+      appendExtraInfo(item, a.extraInfo)
       details.append(item)
     }
     cell.append(details)
@@ -1164,20 +1168,36 @@ function selectEditor (box) {
     if (input.scrollHeight) input.style.height = `${input.scrollHeight + 2}px`
   }
 }
-const MAX_CUSTOM_DISTRACTORS = 9
+const MAX_CUSTOM_OPTIONS = 10
+function appendExtraInfo (parent, value) {
+  if (typeof value !== 'string' || !value.trim()) return
+  const card = element('div', '', 'lt-extra-info')
+  card.append(element('strong', 'Форми слова та додаткова інформація'))
+  card.append(element('div', value, 'lt-extra-info-text'))
+  parent.append(card)
+}
+// Reserve one correct slot; a single empty distractor is only a placeholder.
+// Additional blank rows count toward the shared budget.
+function questionOptionSlots (value, distractor = false) {
+  const rows = value.replace(/\r\n?/g, '\n').split('\n')
+  return distractor && rows.length === 1 && !rows[0].trim() ? 0 : rows.length
+}
 // UI adapter: keep the original newline-delimited value for storage and validation.
 function numberedQuestionField (source, title) {
   const root = element('div', '', 'q-numbered')
   root.setAttribute('role', 'group')
   root.dataset.kind = source.className.replace('q-', '')
   const list = element('div', '', 'q-numbered-list')
-  const maxRows = source.classList.contains('q-distractors') ? MAX_CUSTOM_DISTRACTORS : Infinity
+  const isDistractor = source.classList.contains('q-distractors')
+  const peer = source.numberedPeer
+  const peerSlots = () => peer ? questionOptionSlots(peer.value, !isDistractor) : 0
+  const maxRows = () => peer ? Math.max(isDistractor ? 0 : 1, MAX_CUSTOM_OPTIONS - peerSlots()) : Infinity
   const footer = element('div', '', 'q-numbered-footer')
   const status = element('span', '', 'q-numbered-limit')
   status.setAttribute('role', 'status')
   const add = makeButton('+ Додати рядок', () => {
     const values = readRows()
-    if (values.length >= maxRows) return
+    if (values.length >= maxRows()) return
     values.push('')
     replaceRows(values, values.length - 1, 0)
     commit()
@@ -1188,14 +1208,20 @@ function numberedQuestionField (source, title) {
   const splitLines = value => value.replace(/\r\n?/g, '\n').split('\n')
 
   function updateLimit (message = '') {
-    if (!Number.isFinite(maxRows)) return
-    const count = controls().length
-    add.disabled = count >= maxRows
-    status.dataset.state = count > maxRows || message ? 'warning' : count === maxRows ? 'full' : 'available'
-    const detail = count > maxRows
-      ? `Видали зайві рядки (${count - maxRows}), щоб зберегти.`
-      : message || (count === maxRows ? 'Досягнуто ліміту.' : '')
-    const text = `${count} / ${maxRows}${detail ? ' · ' + detail : ''}`
+    if (!peer) return
+    const inputs = controls()
+    const count = questionOptionSlots(readRows().join('\n'), isDistractor)
+    const total = count + peerSlots()
+    const limit = maxRows()
+    add.disabled = inputs.length >= limit
+    // At zero remaining slots keep only a disabled empty placeholder visible.
+    if (isDistractor && inputs.length === 1)
+      inputs[0].disabled = limit === 0 && !inputs[0].value.trim()
+    status.dataset.state = total > MAX_CUSTOM_OPTIONS || message ? 'warning' : total === MAX_CUSTOM_OPTIONS ? 'full' : 'available'
+    const detail = total > MAX_CUSTOM_OPTIONS
+      ? `Видали зайві рядки (${total - MAX_CUSTOM_OPTIONS}), щоб зберегти.`
+      : message || (total === MAX_CUSTOM_OPTIONS ? 'Досягнуто спільного ліміту.' : '')
+    const text = `${total} / ${MAX_CUSTOM_OPTIONS} разом${detail ? ' · ' + detail : ''}`
     if (status.textContent !== text) status.textContent = text
   }
   function updateLabels () {
@@ -1216,6 +1242,8 @@ function numberedQuestionField (source, title) {
   function commit () {
     source.value = readRows().join('\n')
     source.dispatchEvent(new Event('input'))
+    updateLimit()
+    peer?.numberedUpdateLimit?.()
   }
   function replaceRows (values, focusIndex = -1, caret = null) {
     rendering = true
@@ -1230,7 +1258,9 @@ function numberedQuestionField (source, title) {
       input.value = value
       let acceptedValue = value
       let acceptedStart = value.length, acceptedEnd = value.length
-      const exceedsLimit = parts => parts.length > 1 && controls().length - 1 + parts.length > maxRows
+      const exceedsLimit = parts =>
+        (parts.length > 1 && controls().length - 1 + parts.length > maxRows()) ||
+        (isDistractor && maxRows() === 0 && controls().length === 1 && !acceptedValue.trim() && parts.some(part => part.trim()))
       const limitMessage = 'Не можна додати більше рядків.'
       const remove = makeButton('×', () => {
         const next = readRows()
@@ -1247,13 +1277,13 @@ function numberedQuestionField (source, title) {
           acceptedEnd = input.selectionEnd
         }
         if (!e.isComposing && (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') &&
-            controls().length >= maxRows && e.cancelable) {
+            controls().length >= maxRows() && e.cancelable) {
           e.preventDefault()
           updateLimit(limitMessage)
         }
       })
       input.addEventListener('paste', e => {
-        if (!Number.isFinite(maxRows) || !e.clipboardData) return
+        if (!peer || !e.clipboardData) return
         const pasted = e.clipboardData.getData('text/plain')
         const candidate = input.value.slice(0, input.selectionStart) + pasted + input.value.slice(input.selectionEnd)
         if (exceedsLimit(splitLines(candidate))) {
@@ -1312,14 +1342,16 @@ function numberedQuestionField (source, title) {
       replaceRows(values, active < 0 ? -1 : Math.min(active, values.length - 1),
         active < 0 ? null : inputs[active].selectionStart)
     } else updateLabels()
+    peer?.numberedUpdateLimit?.()
   }
+  source.numberedUpdateLimit = updateLimit
   source.numberedFocus = () => controls()[0]?.focus()
   // The legacy auto-answer handler should run only when leaving the whole group.
   root.addEventListener('focusout', e => {
     if (!rendering && !root.contains(e.relatedTarget))
       source.dispatchEvent(new Event('blur'))
   })
-  if (Number.isFinite(maxRows)) {
+  if (peer) {
     footer.append(add, status)
     root.append(list, footer)
   } else root.append(list, add)
@@ -1363,6 +1395,8 @@ function addEditor (q = null, activate = true) {
   const distractors = document.createElement('textarea')
   distractors.className = 'q-distractors'
   distractors.value = (q.distractors || []).join('\n')
+  answer.numberedPeer = distractors
+  distractors.numberedPeer = answer
   distractors.placeholder = IS_EN
     ? 'Наприклад, achieve\navoid'
     : 'Наприклад, Interesse\nEntspannung'
@@ -1422,6 +1456,10 @@ function addEditor (q = null, activate = true) {
   note.className = 'q-note'
   note.value = q.note
   note.placeholder = 'Приклад, граматика, нюанс…'
+  const extraInfo = document.createElement('textarea')
+  extraInfo.className = 'q-extra-info'
+  extraInfo.value = typeof q.extraInfo === 'string' ? q.extraInfo : ''
+  extraInfo.placeholder = IS_EN ? 'Наприклад, Past: went' : 'Наприклад, Plural: die Zelte'
   const fields = element('div', '', 'q-fields')
   function field (label, control, full = false) {
     const l = element('div', '', 'q-numbered-field' + (full ? ' full' : ''))
@@ -1504,7 +1542,7 @@ function addEditor (q = null, activate = true) {
   answerField.append(
     element(
       'p',
-      'Перша відповідь — основна, наступні — допустимі форми.',
+      'Перша відповідь — основна, наступні — допустимі альтернативи. Усього з неправильними — до 10 рядків.',
       'hint'
     ),
     autoStatus
@@ -1519,6 +1557,9 @@ function addEditor (q = null, activate = true) {
   )
   const distractorHint = element('p', '', 'hint')
   distractorField.append(distractorHint)
+  field('Форми слова та додаткова інформація', extraInfo, true).append(
+    element('p', 'Необов’язково · множина, форми дієслова, керування, важливі нюанси. Показується після відповіді та не впливає на її перевірку чи ліміт варіантів.', 'hint')
+  )
   box.append(fields)
   let previousType = q.type
   function update () {
@@ -1538,7 +1579,7 @@ function addEditor (q = null, activate = true) {
     previousType = type
     distractorField.hidden = false
     distractorHint.textContent =
-      'Необов’язково · до 9 унікальних варіантів. ' +
+      'Необов’язково · до 10 рядків разом із правильними відповідями. ' +
       'Решту добере словник, спочатку за спільними тегами.'
     box.syncAnswer()
     photoField.hidden = type !== 'photo'
@@ -1980,6 +2021,7 @@ function render () {
         toggleQuestion(w, q, flag, preview, summaryStats)
       )
       if (q.note) content.append(element('div', 'Пояснення: ' + q.note, 'preview-note'))
+      appendExtraInfo(content, q.extraInfo)
       preview.append(content, flag)
       questionList.append(preview)
     }
@@ -2082,7 +2124,8 @@ $('wordForm').addEventListener('submit', async e => {
       box.photoData,
       box.questionEnabled,
       answerLines(box.querySelector('.q-distractors').value),
-      savedQuestionCreationDate(box.isNewQuestion, box.sourceQuestion, savedAt)
+      savedQuestionCreationDate(box.isNewQuestion, box.sourceQuestion, savedAt),
+      box.querySelector('.q-extra-info').value.trim()
     )
   )
   function fail (msg, box, selector) {
@@ -2138,13 +2181,16 @@ $('wordForm').addEventListener('submit', async e => {
         [term, ...answersFor({ term }, q)].map(optionKey)
       )
       q.distractors = q.distractors.filter(a => !excluded.has(optionKey(a)))
+      const rawAnswers = all[i].querySelector('.q-answers').value
       const rawDistractors = all[i].querySelector('.q-distractors').value
-      if (rawDistractors.split(/\r\n?|\n/).length > MAX_CUSTOM_DISTRACTORS ||
-          q.distractors.length > MAX_CUSTOM_DISTRACTORS) {
+      const correctSlots = questionOptionSlots(rawAnswers)
+      const wrongSlots = questionOptionSlots(rawDistractors, true)
+      if (correctSlots + wrongSlots > MAX_CUSTOM_OPTIONS ||
+          Math.max(1, q.answers.length) + q.distractors.length > MAX_CUSTOM_OPTIONS) {
         fail(
-          `Запитання ${i + 1}: максимум ${MAX_CUSTOM_DISTRACTORS} рядків неправильних варіантів.`,
+          `Запитання ${i + 1}: максимум ${MAX_CUSTOM_OPTIONS} рядків правильних і неправильних відповідей разом.`,
           all[i],
-          '.q-distractors'
+          correctSlots >= MAX_CUSTOM_OPTIONS || !wrongSlots ? '.q-answers' : '.q-distractors'
         )
         return
       }
@@ -2865,6 +2911,7 @@ function check (skip = false) {
     accepted: [...accepted],
     ok,
     note: q.note,
+    ...(typeof q.extraInfo === 'string' && q.extraInfo.trim() ? { extraInfo: q.extraInfo } : {}),
     difficulty: questionDifficulty(q),
     mechanic: roundMode,
     ...(q.photo ? { photo: q.photo } : {})
@@ -2892,6 +2939,7 @@ function check (skip = false) {
     n.style.whiteSpace = 'pre-wrap'
     $('review').append(n)
   }
+  appendExtraInfo($('review'), q.extraInfo)
   $('review').hidden = false
   $('testProgress').value = index + 1
   $('answer').disabled = true
@@ -3114,6 +3162,7 @@ function renderLearnedList (data = learningData()) {
           element('p', 'Допустимі: ' + (a.accepted || []).join(' / '))
         )
         if (a.note) item.append(element('p', a.note, 'muted'))
+        appendExtraInfo(item, a.extraInfo)
         content.append(item)
       }
     })
@@ -3205,7 +3254,7 @@ function hasDraft () {
         b =>
           b.photoData ||
           b.photoBusy ||
-          ['.q-prompt', '.q-answers', '.q-note', '.q-distractors'].some(sel =>
+          ['.q-prompt', '.q-answers', '.q-note', '.q-distractors', '.q-extra-info'].some(sel =>
             b.querySelector(sel).value.trim()
           )
       )

@@ -155,3 +155,30 @@
   filter: none;
   transform: none;
 }
+
+#wordForm .q-numbered[data-kind='extra-info'] {
+  --row-accent: #7147a6;
+  --row-tint: #f5efff;
+  --row-edge: #dfcdf6;
+}
+#wordForm .q-numbered-input:disabled {
+  cursor: not-allowed;
+  opacity: .6;
+}
+.lt-extra-info {
+  margin-top: 8px;
+  padding: 9px 12px;
+  border: 1px solid #dfcdf6;
+  border-bottom-width: 2px;
+  border-radius: 12px;
+  background: #f5efff;
+  color: #543780;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.lt-extra-info-text {
+  margin-top: 4px;
+  white-space: pre-wrap;
+}
