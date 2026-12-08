@@ -16,11 +16,11 @@ main.lt-ui .lt-test-difficulty .lt-test-mode {
   background: #fff;
   transition: background-color 140ms ease, border-color 140ms ease;
 }
-main.lt-ui .lt-test-difficulty .lt-test-mode:has(input:checked):not(:has(input:disabled)) {
+main.lt-ui .lt-test-difficulty .lt-test-mode:has(.lt-test-mode-heading input:checked:not(:disabled)) {
   background: var(--lt-chip-active, #effbe3);
   border-color: var(--lt-chip-active-border, #b7df98);
 }
-main.lt-ui .lt-test-difficulty .lt-test-mode:has(input[type='checkbox']:disabled) {
+main.lt-ui .lt-test-difficulty .lt-test-mode:has(.lt-test-mode-heading input[type='checkbox']:disabled) {
   background: #f3f5f1;
   border-color: var(--line);
 }
@@ -28,21 +28,17 @@ main.lt-ui .lt-test-difficulty .sound-toggle { min-height: 24px; cursor: pointer
 main.lt-ui .lt-test-difficulty .sound-toggle:has(input:disabled) { cursor: not-allowed; }
 main.lt-ui .lt-test-difficulty .hint { margin: 0; font-size: 11px; }
 main.lt-ui .lt-test-difficulty .hint:empty { display: none; }
-main.lt-ui .lt-test-segments { display: flex; flex-wrap: wrap; gap: 5px; }
-main.lt-ui .lt-test-segment {
-  flex: 1 1 auto;
-  padding: 6px 9px;
-  border-radius: 9px;
+/* Optional writing is a nested setting of automatic difficulty. */
+main.lt-ui .lt-test-difficulty .lt-test-mixed {
+  border-top: 1px solid var(--lt-chip-active-border, #b7df98);
+  padding: 8px 0 2px 12px;
   font-size: 12px;
-  border-bottom-width: 3px;
-  background: #fff;
-  white-space: normal;
+  font-weight: 650;
+  overflow-wrap: anywhere;
 }
-main.lt-ui .lt-test-segment[aria-pressed='true'] {
-  color: var(--green-dark);
-  background: var(--green-soft);
-  border-color: #a9d887;
-  border-bottom-color: #91c96b;
+main.lt-ui .lt-test-difficulty .lt-test-mixed input {
+  width: 16px !important;
+  height: 16px;
 }
 main.lt-ui .lt-test-difficulty .delay-row { gap: 6px; font-size: 12px; }
 main.lt-ui .lt-test-difficulty .delay-row input { width: 65px; padding: 5px 8px; }

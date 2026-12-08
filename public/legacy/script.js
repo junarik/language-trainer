@@ -873,8 +873,7 @@ function initTrainingMechanics() {
     difficultyPreferences.auto = true
     difficultyPreferences.adaptive = false
     $('typedEnabled').checked = false
-    $('typedRate').value = '25'
-    $('typedRate').disabled = true
+    $('typedMixed').checked = false
     $('autoHard').checked = true
     $('adaptiveDifficulty').checked = false
     $('recallDelay').checked = false
@@ -2365,22 +2364,24 @@ function syncDifficultyOptions () {
   const typed = $('typedEnabled').checked
   auto.disabled = !available.auto || typed
   auto.checked = !auto.disabled && difficultyPreferences.auto
+  $('typedMixed').disabled = !auto.checked
   $('adaptiveHint').textContent = available.adaptive
     ? ''
     : 'Обери легкі й складні типи.'
   $('autoHardHint').textContent = typed
-    ? 'Недоступно у письмовому режимі.'
+    ? 'Недоступно у режимі 100%.'
     : available.auto ? '' : 'Обери тип запитань.'
 }
 // Select a response mechanic only after selecting the original question.
 function applyAutoMechanic (w, q) {
-  if ($('typedEnabled').checked) {
-    return $('typedRate').value === '100' || Math.random() < 0.25
-      ? { ...q, baseType: q.type, generated: true, autoMechanic: 'typed' }
-      : q
-  }
+  if ($('typedEnabled').checked)
+    return { ...q, baseType: q.type, generated: true, autoMechanic: 'typed' }
   if (!$('autoHard').checked || !difficultyOptionsAvailable().auto) return q
   const roll = Math.random()
+  // In mixed mode, writing replaces half of the standard-choice share.
+  const mixed = $('typedMixed').checked
+  if (mixed && roll < 0.25)
+    return { ...q, baseType: q.type, generated: true, autoMechanic: 'typed' }
   if (roll < 0.5) return q
   const mode = roll < 0.75 ? 'spelling' : 'tiles'
   if (
@@ -2531,8 +2532,9 @@ function saveDifficultySettings () {
         hiddenTypes: [...hiddenQuestionTypes],
         auto: difficultyPreferences.auto,
         adaptive: difficultyPreferences.adaptive,
-        typed: $('typedEnabled').checked,
-        typedRate: $('typedRate').value === '100' ? 100 : 25,
+        // Preserve the existing backup/settings schema.
+        typed: $('typedEnabled').checked || (difficultyPreferences.auto && $('typedMixed').checked),
+        typedRate: $('typedEnabled').checked ? 100 : 25,
         delay: $('recallDelay').checked,
         seconds: delayValue()
       })
@@ -2551,10 +2553,12 @@ function restoreDifficultySettings () {
         savedTypeSelection = settings.types
       difficultyPreferences.auto = settings.auto !== false
       difficultyPreferences.adaptive = !!settings.adaptive
+      $('typedEnabled').checked = settings.typed === true && settings.typedRate === 100
+      $('typedMixed').checked = settings.typed === true && settings.typedRate !== 100
+      // Old standalone 25% mode now belongs to automatic difficulty.
+      if ($('typedMixed').checked) difficultyPreferences.auto = true
       $('autoHard').checked = difficultyPreferences.auto
       $('adaptiveDifficulty').checked = difficultyPreferences.adaptive
-      $('typedEnabled').checked = settings.typed === true
-      $('typedRate').value = settings.typedRate === 100 ? '100' : '25'
       $('recallDelay').checked = !!settings.delay
       $('delaySeconds').value = Math.max(
         1,
@@ -2563,7 +2567,7 @@ function restoreDifficultySettings () {
     }
   } catch {}
   $('delaySeconds').disabled = !$('recallDelay').checked
-  $('typedRate').disabled = !$('typedEnabled').checked
+  $('typedMixed').disabled = $('typedEnabled').checked || !difficultyPreferences.auto
 }
 for (const id of [
   'autoHard',
@@ -2571,7 +2575,7 @@ for (const id of [
   'recallDelay',
   'delaySeconds',
   'typedEnabled',
-  'typedRate'
+  'typedMixed'
 ])
   $(id).addEventListener('change', () => {
     if (id === 'autoHard' && !$(id).disabled)
@@ -2580,7 +2584,9 @@ for (const id of [
       difficultyPreferences.adaptive = $(id).checked
     $('delaySeconds').value = delayValue()
     $('delaySeconds').disabled = !$('recallDelay').checked
-    $('typedRate').disabled = !$('typedEnabled').checked
+    if ((id === 'typedEnabled' && $('typedEnabled').checked) ||
+        (id === 'autoHard' && !difficultyPreferences.auto))
+      $('typedMixed').checked = false
     saveDifficultySettings()
     updateAvailability()
   })

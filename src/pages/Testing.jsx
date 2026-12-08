@@ -80,12 +80,9 @@ export default function Testing() {
                 {" Автоматично ускладнювати механіку відповіді"}
               </label>
               <p id="autoHardHint" className="hint" aria-live="polite">Схожі за написанням слова або складання відповіді з частин для будь-якого вибраного типу.</p>
+              <label className="sound-toggle lt-test-mixed"><input id="typedMixed" type="checkbox" disabled /> Додати письмові завдання (25%)</label>
               <div className="lt-typed-settings">
-                <label className="sound-toggle"><input id="typedEnabled" type="checkbox" /> Письмове пригадування</label>
-                <label className="lt-typed-rate" htmlFor="typedRate">Частка письмових завдань
-                  <select id="typedRate" defaultValue="25" disabled><option value="25">25%</option><option value="100">100%</option></select>
-                </label>
-                <p className="hint">25% — приблизно кожне четверте запитання, 100% — усі. Решта механік діє для неписьмових завдань. Режим можна змінювати під час тесту.</p>
+                <label className="sound-toggle"><input id="typedEnabled" type="checkbox" /> Письмове пригадування (100%)</label>
               </div>
               <label className="sound-toggle">
                 <input id="adaptiveDifficulty" type="checkbox" aria-describedby="adaptiveHint" />

@@ -71,17 +71,17 @@ function addModeHelp(input, title, description) {
 }
 function decorateDifficulty(setup) {
   const typed = setup.querySelector('#typedEnabled');
-  const rate = setup.querySelector('#typedRate');
+  const mixed = setup.querySelector('#typedMixed');
   const auto = setup.querySelector('#autoHard');
   const adaptive = setup.querySelector('#adaptiveDifficulty');
   const delay = setup.querySelector('#recallDelay');
-  if (!typed || !rate || !auto || !adaptive || !delay) return;
+  if (!typed || !mixed || !auto || !adaptive || !delay) return;
   const block = typed.closest('.setting-block');
   const options = typed.closest('.difficulty-options');
   const card = typed.closest('.lt-typed-settings');
-  const rateLabel = rate.closest('label');
+  const mixedLabel = mixed.closest('label');
   const delayRow = options.querySelector('.delay-row');
-  if (!block || !options || !card || !rateLabel || !delayRow) return;
+  if (!block || !options || !card || !mixedLabel || !delayRow) return;
   block.classList.add('lt-test-difficulty');
   block.querySelector('h3').textContent = 'Режим відповіді';
   const autoLabel = renameLabel(auto, 'Автоматичне ускладнення');
@@ -92,7 +92,7 @@ function decorateDifficulty(setup) {
   // Group each control and its availability message in a compact card.
   const autoCard = make('div', 'lt-test-mode');
   autoLabel.before(autoCard);
-  autoCard.append(autoLabel, autoHint);
+  autoCard.append(autoLabel, mixedLabel, autoHint);
   const adaptiveLabel = adaptive.closest('label');
   const adaptiveCard = make('div', 'lt-test-mode');
   adaptiveLabel.before(adaptiveCard);
@@ -105,37 +105,17 @@ function decorateDifficulty(setup) {
   options.prepend(card);
   card.classList.add('lt-test-mode');
   addModeHelp(typed, 'Письмове пригадування',
-    'Вписуй слово без готових варіантів. 25% — приблизно кожне четверте завдання письмове, решта — звичайний вибір; 100% — усі письмові. Автоматичне ускладнення вимикається.');
+    'Усі завдання починаються без готових варіантів: вписуй відповідь самостійно. Автоматичне ускладнення вимикається. Під час тесту можна показати варіанти вручну.');
   addModeHelp(auto, 'Автоматичне ускладнення',
-    'Частину завдань замінює на вибір серед схожих за написанням слів або складання відповіді з частин. Недоступне, коли ввімкнено письмове пригадування.');
+    'Додає вибір серед схожих слів і складання з частин. За додатковою галочкою приблизно 25% завдань будуть письмовими. Недоступне у режимі 100%.');
   addModeHelp(adaptive, 'Адаптивна складність',
     'Враховує історію відповідей: після двох останніх правильних відповідей надає перевагу складним типам запитань, інакше — легким. Потрібно обрати легкі й складні типи.');
   addModeHelp(delay, 'Затримка показу варіантів',
     'Спочатку видно лише запитання. Варіанти або частини слова з’являться через заданий час, але їх можна відкрити раніше. На письмові завдання затримка не поширюється.');
   for (const p of [...card.querySelectorAll('.hint'), ...options.querySelectorAll(':scope > .hint')]) p.hidden = true;
-  const segments = make('div', 'lt-test-segments');
-  segments.setAttribute('role', 'group');
-  segments.setAttribute('aria-label', 'Частка письмових завдань');
-  const rateButtons = [['25', '25% · Мікс'], ['100', '100% · Лише письмово']].map(([value, title]) => {
-    const b = button('lt-test-segment', title);
-    b.addEventListener('click', () => {
-      if (!typed.checked || rate.disabled || rate.value === value) return;
-      rate.value = value;
-      rate.dispatchEvent(new Event('change', {bubbles: true}));
-      sync();
-    });
-    segments.append(b);
-    return [value, b];
-  });
-  rateLabel.after(segments);
-  rateLabel.hidden = true;
   function sync() {
-    segments.hidden = !typed.checked;
+    mixedLabel.hidden = !auto.checked || auto.disabled;
     delayRow.hidden = !delay.checked;
-    for (const [value, b] of rateButtons) {
-      if (b.disabled !== rate.disabled) b.disabled = rate.disabled;
-      b.setAttribute('aria-pressed', String(rate.value === value));
-    }
   }
   options.addEventListener('change', sync);
   // Legacy restore/reset can change checked/value as properties without events.
