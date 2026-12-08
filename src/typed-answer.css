@@ -1,0 +1,40 @@
+/* Shared warm accent for a valid, non-target answer. */
+:root {
+  --lt-alternative-bg: #fff8df;
+  --lt-alternative-border: #efcf77;
+  --lt-alternative-ink: #795300;
+}
+#wordForm .q-numbered[data-kind="answers"] .q-numbered-footer { display: none; }
+#wordForm .q-optional[data-kind="alternatives"] {
+  --optional-ink: var(--lt-alternative-ink);
+  background: var(--lt-alternative-bg);
+  border-color: var(--lt-alternative-border);
+  color: var(--lt-alternative-ink);
+}
+#wordForm .q-numbered[data-kind="alternatives"] {
+  --row-accent: var(--lt-alternative-ink);
+  --row-tint: var(--lt-alternative-bg);
+  --row-edge: var(--lt-alternative-border);
+}
+.lt-typed-settings {
+  padding: 12px; border: 1px solid #d6e8f0; border-radius: 12px; background: #f0f9fc;
+  display: grid; gap: 8px;
+}
+.lt-typed-rate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.lt-typed-rate select { width: auto; min-width: 90px; }
+.lt-answer-mode-row { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+.lt-answer-mode { display: inline-flex; gap: 8px; align-items: center; border-radius: 12px; font-weight: 700; }
+.lt-answer-mode[aria-pressed="true"] { background: #e8f6fc; color: #176d91; border-color: #9bd6ef; }
+#answer:not([hidden]) { width: 100%; min-height: 48px; font-size: 1.15rem; border-radius: 12px; }
+.lt-alternative-text { color: var(--lt-alternative-ink); }
+#feedback.lt-alternative-feedback {
+  white-space: pre-line; background: var(--lt-alternative-bg); color: var(--lt-alternative-ink);
+  border: 1px solid var(--lt-alternative-border); border-bottom-width: 3px; border-radius: 12px;
+  padding: 14px; font-weight: 700; margin-block: 12px;
+}
+#acceptAlternative { background: #ffe393; color: #674700; border-color: #d6a939; font-weight: 700; }
+#retryAlternative { color: var(--lt-alternative-ink); border-color: var(--lt-alternative-border); }
+#toggleAnswerMode[hidden], #acceptAlternative[hidden], #retryAlternative[hidden] { display: none !important; }
+@media (prefers-reduced-motion: no-preference) {
+  .lt-answer-mode, #acceptAlternative, #retryAlternative { transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
+}

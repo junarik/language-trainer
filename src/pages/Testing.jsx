@@ -80,6 +80,13 @@ export default function Testing() {
                 {" Автоматично ускладнювати механіку відповіді"}
               </label>
               <p id="autoHardHint" className="hint" aria-live="polite">Схожі за написанням слова або складання відповіді з частин для будь-якого вибраного типу.</p>
+              <div className="lt-typed-settings">
+                <label className="sound-toggle"><input id="typedEnabled" type="checkbox" /> Письмове пригадування</label>
+                <label className="lt-typed-rate" htmlFor="typedRate">Частка письмових завдань
+                  <select id="typedRate" defaultValue="25" disabled><option value="25">25%</option><option value="100">100%</option></select>
+                </label>
+                <p className="hint">25% — приблизно кожне четверте запитання, 100% — усі. Решта механік діє для неписьмових завдань. Режим можна змінювати під час тесту.</p>
+              </div>
               <label className="sound-toggle">
                 <input id="adaptiveDifficulty" type="checkbox" aria-describedby="adaptiveHint" />
                 {" Адаптивна складність за історією відповідей"}
@@ -112,6 +119,12 @@ export default function Testing() {
         <p id="instruction" className="muted"></p>
         <p id="prompt"></p>
         <img id="questionPhoto" className="photo-question" alt="Зображення для запитання" hidden />
+        <div className="lt-answer-mode-row">
+          <button id="toggleAnswerMode" type="button" className="lt-answer-mode" aria-pressed="false" hidden>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 10h.01M10 10h.01M14 10h.01M17 10h.01M7 14h10"/></svg>
+            <span id="answerModeLabel">Вписати самостійно</span>
+          </button>
+        </div>
         <form id="answerForm">
           <div id="delayPanel" hidden>
             <p id="delayMessage" role="status">Спробуй пригадати відповідь</p>
@@ -131,6 +144,8 @@ export default function Testing() {
           <div className="actions">
             <button id="checkAnswer" className="primary" type="submit">Перевірити</button>
             <button id="skipAnswer" type="button">Не знаю</button>
+            <button id="retryAlternative" type="button" className="lt-alt-retry" hidden>Спробувати ще</button>
+            <button id="acceptAlternative" type="button" className="lt-alt-accept" hidden>Зарахувати й показати слово</button>
             <button id="nextAnswer" type="button" className="primary" hidden>Далі</button>
           </div>
         </form>

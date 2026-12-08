@@ -648,11 +648,12 @@ function renderHistory () {
       item.append(
         element(
           'p',
-          'Твоя відповідь: ' + (a.answer || '—'),
-          a.ok ? 'good' : 'bad'
+          'Твоя відповідь: ' + (a.answer || '—') + (a.verdict === 'alternative' ? ' · Допустима альтернатива' : ''),
+          a.verdict === 'alternative' ? 'lt-alternative-text' : a.ok ? 'good' : 'bad'
         ),
-        element('p', 'Допустимі: ' + a.accepted.join(' / '))
+        element('p', a.verdict ? 'Очікувана: ' + (a.accepted[0] || '—') : 'Допустимі: ' + a.accepted.join(' / '))
       )
+      appendAttemptDetails(item, a)
       if (a.note) item.append(element('p', a.note, 'muted'))
       appendExtraInfo(item, a.extraInfo)
       details.append(item)
@@ -871,6 +872,9 @@ function initTrainingMechanics() {
     for (const i of $('typeFilters').querySelectorAll('input[type=checkbox]')) i.checked = true
     difficultyPreferences.auto = true
     difficultyPreferences.adaptive = false
+    $('typedEnabled').checked = false
+    $('typedRate').value = '25'
+    $('typedRate').disabled = true
     $('autoHard').checked = true
     $('adaptiveDifficulty').checked = false
     $('recallDelay').checked = false
@@ -1191,7 +1195,7 @@ function numberedQuestionField (source, title) {
   const isDistractor = source.classList.contains('q-distractors')
   const peer = source.numberedPeer
   const peerSlots = () => peer ? questionOptionSlots(peer.value, !isDistractor) : 0
-  const maxRows = () => peer ? Math.max(isDistractor ? 0 : 1, MAX_CUSTOM_OPTIONS - peerSlots()) : Infinity
+  const maxRows = () => source.classList.contains('q-answers') ? 1 : peer ? Math.max(isDistractor ? 0 : 1, MAX_CUSTOM_OPTIONS - peerSlots()) : Infinity
   const footer = element('div', '', 'q-numbered-footer')
   const add = makeButton(peer ? (isDistractor ? '+ Додати варіант' : '+ Додати відповідь') : '+ Додати рядок', () => {
     const values = readRows()
@@ -1453,7 +1457,11 @@ function addEditor (q = null, activate = true) {
   prompt.required = true
   const answer = document.createElement('textarea')
   answer.className = 'q-answers'
-  answer.value = q.answers.join('\n')
+  answer.value = q.answers[0] || ''
+  const alternatives = document.createElement('textarea')
+  alternatives.className = 'q-alternatives'
+  alternatives.value = q.answers.slice(1).join('\n')
+  alternatives.placeholder = IS_EN ? 'Наприклад, get over' : 'Наприклад, lösen'
   const distractors = document.createElement('textarea')
   distractors.className = 'q-distractors'
   distractors.value = (q.distractors || []).join('\n')
@@ -1509,10 +1517,12 @@ function addEditor (q = null, activate = true) {
       box.syncAnswer()
   })
   box.readAnswers = () => {
-    const lines = answerLines(answer.value)
-    return !explicitType(select.value) && autoAnswer && lines.length <= 1
-      ? []
-      : lines
+    const primary = answerLines(answer.value)[0] || (!explicitType(select.value) ? $('term').value.trim() : '')
+    if (!primary) return []
+    const other = [...new Set(answerLines(alternatives.value).map(normalize))]
+      .filter(value => value !== normalize(primary))
+    if (!explicitType(select.value) && autoAnswer && !other.length) return []
+    return [primary, ...other]
   }
   const note = document.createElement('textarea')
   note.className = 'q-note'
@@ -1600,11 +1610,11 @@ function addEditor (q = null, activate = true) {
   showPhoto()
   const hint = element('p', '', 'hint')
   questionField.append(hint)
-  const answerField = field('Правильні відповіді', answer)
+  const answerField = field('Очікувана відповідь', answer)
   answerField.append(
     element(
       'p',
-      'Перша — основна, решта — допустимі форми.',
+      'Одне слово або вираз, який потрібно пригадати.',
       'hint'
     ),
     autoStatus
@@ -1613,6 +1623,9 @@ function addEditor (q = null, activate = true) {
   const distractorHint = element('p', '', 'hint')
   distractorField.append(distractorHint)
   fields.append(compactAnswerPanel(answer, distractors, answerField, distractorField))
+  const alternativeField = field('Допустимі альтернативи', alternatives, true)
+  alternativeField.append(element('p', 'Синоніми або інші доречні відповіді. У письмовому режимі позначаються жовтим; не займають місць серед 10 варіантів.', 'hint'))
+  fields.append(compactOptionalField(alternatives, alternativeField))
   const noteField = field('Пояснення після відповіді', note, true)
   fields.append(compactOptionalField(note, noteField))
   const extraField = field('Форми слова та додаткова інформація', extraInfo, true)
@@ -1655,7 +1668,7 @@ function addEditor (q = null, activate = true) {
       type === 'gap'
         ? 'Познач пропуск як ___. За потреби заміни основну відповідь на потрібну граматичну форму.'
         : explicit
-        ? 'Вкажи всі допустимі варіанти.'
+        ? 'Вкажи очікувану відповідь.'
         : 'За замовчуванням відповідь — слово зі словника.'
     typeBadge.replaceChildren(typeIcon(type))
     typeBadge.title = TYPES[type].label
@@ -2060,10 +2073,12 @@ function render () {
       content.append(
         heading,
         element('div', q.prompt, 'preview-prompt'),
-        element('div', 'Відповідь: ' + answersFor(w, q).join(' / '), 'preview-answer')
+        element('div', 'Очікувана відповідь: ' + answersFor(w, q)[0], 'preview-answer')
       )
       if (q.type === 'photo' && q.photo)
         content.insertBefore(photoPreview(q), content.lastChild)
+      if (answersFor(w, q).length > 1)
+        content.append(element('div', 'Допустимі альтернативи: ' + answersFor(w, q).slice(1).join(' / '), 'lt-alternative-text'))
       content.append(element('div', 'Створено: ' +
         (creationDate(q.createdAt) ? dateText(q.createdAt) : 'невідомо'), 'hint'))
       if (q.distractors?.length)
@@ -2242,12 +2257,11 @@ $('wordForm').addEventListener('submit', async e => {
       const rawDistractors = all[i].querySelector('.q-distractors').value
       const correctSlots = questionOptionSlots(rawAnswers)
       const wrongSlots = questionOptionSlots(rawDistractors, true)
-      if (correctSlots + wrongSlots > MAX_CUSTOM_OPTIONS ||
-          Math.max(1, q.answers.length) + q.distractors.length > MAX_CUSTOM_OPTIONS) {
+      if (correctSlots !== 1 || wrongSlots > MAX_CUSTOM_OPTIONS - 1 || q.distractors.length > MAX_CUSTOM_OPTIONS - 1) {
         fail(
-          `Запитання ${i + 1}: максимум ${MAX_CUSTOM_OPTIONS} рядків правильних і неправильних відповідей разом.`,
+          `Запитання ${i + 1}: одна очікувана відповідь і максимум ${MAX_CUSTOM_OPTIONS - 1} неправильних варіантів.`,
           all[i],
-          correctSlots >= MAX_CUSTOM_OPTIONS || !wrongSlots ? '.q-answers' : '.q-distractors'
+          correctSlots !== 1 ? '.q-answers' : '.q-distractors'
         )
         return
       }
@@ -2354,11 +2368,15 @@ function syncDifficultyOptions () {
     ? 'Після двох останніх правильних відповідей — перевага складним типам; інакше — легким. Лише серед позначених типів.'
     : 'Недоступно: для адаптивної складності обери хоча б один легкий і один складний тип. Попередній вибір відновиться автоматично.'
   $('autoHardHint').textContent = available.auto
-    ? 'Для будь-якого позначеного типу: 50% звичайний вибір, 25% схожі за написанням слова, 25% складання з частин. Кількість запитань не змінюється. Якщо бракує варіантів для схожих слів, використовується звичайний вибір.'
+    ? ($('typedEnabled').checked && $('typedRate').value === '100'
+      ? 'У режимі 100% письмових завдань автоматичний вибір і складання з частин не призначаються.'
+      : 'Серед неписьмових завдань: 50% звичайний вибір, 25% схожі слова, 25% складання з частин. Якщо бракує варіантів, використовується звичайний вибір.')
     : 'Недоступно: не обрано жодного типу запитань. Попередній вибір збережено.'
 }
 // Select a response mechanic only after selecting the original question.
 function applyAutoMechanic (w, q) {
+  if ($('typedEnabled').checked && ($('typedRate').value === '100' || Math.random() < 0.25))
+    return { ...q, baseType: q.type, generated: true, autoMechanic: 'typed' }
   if (!$('autoHard').checked || !difficultyOptionsAvailable().auto) return q
   const roll = Math.random()
   if (roll < 0.5) return q
@@ -2511,6 +2529,8 @@ function saveDifficultySettings () {
         hiddenTypes: [...hiddenQuestionTypes],
         auto: difficultyPreferences.auto,
         adaptive: difficultyPreferences.adaptive,
+        typed: $('typedEnabled').checked,
+        typedRate: $('typedRate').value === '100' ? 100 : 25,
         delay: $('recallDelay').checked,
         seconds: delayValue()
       })
@@ -2531,6 +2551,8 @@ function restoreDifficultySettings () {
       difficultyPreferences.adaptive = !!settings.adaptive
       $('autoHard').checked = difficultyPreferences.auto
       $('adaptiveDifficulty').checked = difficultyPreferences.adaptive
+      $('typedEnabled').checked = settings.typed === true
+      $('typedRate').value = settings.typedRate === 100 ? '100' : '25'
       $('recallDelay').checked = !!settings.delay
       $('delaySeconds').value = Math.max(
         1,
@@ -2539,12 +2561,15 @@ function restoreDifficultySettings () {
     }
   } catch {}
   $('delaySeconds').disabled = !$('recallDelay').checked
+  $('typedRate').disabled = !$('typedEnabled').checked
 }
 for (const id of [
   'autoHard',
   'adaptiveDifficulty',
   'recallDelay',
-  'delaySeconds'
+  'delaySeconds',
+  'typedEnabled',
+  'typedRate'
 ])
   $(id).addEventListener('change', () => {
     if (id === 'autoHard' && !$(id).disabled)
@@ -2553,6 +2578,7 @@ for (const id of [
       difficultyPreferences.adaptive = $(id).checked
     $('delaySeconds').value = delayValue()
     $('delaySeconds').disabled = !$('recallDelay').checked
+    $('typedRate').disabled = !$('typedEnabled').checked
     saveDifficultySettings()
     updateAvailability()
   })
@@ -2855,12 +2881,72 @@ $('clearTiles').addEventListener('click', () => {
     renderTiles()
   }
 })
+// Keep manual mode and attempts local to each question.
+let alternativePending = false, alternativeAnswer = '', typedAttempts = [], modeChanges = [], choicesSeen = false
+let plannedMode = 'standard', roundOptions = null, savedTypedDraft = ''
+function updateAnswerModeButton () {
+  const typed = roundMode === 'typed', button = $('toggleAnswerMode')
+  button.setAttribute('aria-pressed', String(typed))
+  $('answerModeLabel').textContent = typed ? 'Показати варіанти' : 'Вписати самостійно'
+  button.title = $('answerModeLabel').textContent
+}
+function changeRoundMode () {
+  if (checked || alternativePending || startedAt === null) return
+  const next = roundMode === 'typed' ? (plannedMode === 'tiles' ? 'tiles' : plannedMode === 'spelling' ? 'spelling' : 'standard') : 'typed'
+  if (roundMode === 'typed') savedTypedDraft = $('answer').value
+  roundMode = next
+  modeChanges.push(next)
+  renderRoundMechanic(true)
+}
+$('toggleAnswerMode').addEventListener('click', changeRoundMode)
+$('answer').addEventListener('input', () => {
+  if (roundMode === 'typed' && !checked && !alternativePending)
+    $('checkAnswer').disabled = !$('answer').value.trim()
+})
+$('retryAlternative').addEventListener('click', () => {
+  if (!alternativePending || checked) return
+  alternativePending = false
+  $('retryAlternative').hidden = $('acceptAlternative').hidden = true
+  $('toggleAnswerMode').disabled = false
+  $('answer').disabled = false
+  $('answer').value = ''
+  savedTypedDraft = ''
+  $('checkAnswer').hidden = $('skipAnswer').hidden = false
+  $('checkAnswer').disabled = true
+  $('feedback').textContent = ''
+  $('feedback').className = ''
+  $('answer').focus()
+})
+$('acceptAlternative').addEventListener('click', () => {
+  if (alternativePending && !checked) check(false, true)
+})
+function appendAttemptDetails (parent, a) {
+  if (a.verdict && a.accepted?.length > 1) parent.append(element('p', 'Допустимі: ' + a.accepted.slice(1).join(' / '), 'muted'))
+  if (Array.isArray(a.attempts)) {
+    const labels = { exact: 'точно', alternative: 'альтернатива', wrong: 'неправильно' }
+    const modes = { typed: 'письмово', tiles: 'частини', standard: 'вибір', spelling: 'схожі слова' }
+    parent.append(element('p', `Режим: ${modes[a.mechanic] || a.mechanic || '—'} · Підказки: ${a.choicesSeen ? 'показано' : 'не показано'}`, 'muted'))
+    if (a.modeChanges?.length) parent.append(element('p', 'Зміни режиму: ' + [a.plannedMechanic, ...a.modeChanges].map(m => modes[m] || '—').join(' → '), 'muted'))
+    for (const [i, attempt] of a.attempts.entries())
+      parent.append(element('p', `${i + 1}. ${attempt.answer || '—'} · ${labels[attempt.verdict] || '—'} · ${modes[attempt.mechanic] || '—'}${attempt.choicesSeen ? ' · з підказками' : ''}`, attempt.verdict === 'alternative' ? 'lt-alternative-text' : 'muted'))
+  }
+}
 function showQuestion () {
   cancelDelay()
   checked = false
+  alternativePending = false
+  alternativeAnswer = ''
+  typedAttempts = []
+  modeChanges = []
+  choicesSeen = false
+  roundOptions = null
+  savedTypedDraft = ''
+  $('retryAlternative').hidden = $('acceptAlternative').hidden = true
+  $('toggleAnswerMode').hidden = false
+  $('toggleAnswerMode').disabled = false
   const w = queue[index],
     q = w.q
-  roundMode = questionMechanic(q)
+  roundMode = plannedMode = questionMechanic(q)
   $('progress').textContent = `Запитання ${index + 1} з ${queue.length}`
   $('testProgress').max = queue.length
   $('testProgress').value = index
@@ -2869,17 +2955,18 @@ function showQuestion () {
     ' · ' +
     questionDifficultyLabel(q) +
     (q.generated ? ' · Авто' : '')
-  $('instruction').textContent = q.autoMechanic
-    ? {
-        spelling: 'Обери правильну відповідь серед схожих за написанням.',
-        tiles: 'Склади правильну відповідь із частин.'
-      }[q.autoMechanic]
-    : choiceInstruction(q.type)
   $('prompt').textContent = q.prompt
   const photo = $('questionPhoto')
   photo.hidden = !q.photo
   if (photo.hidden) photo.removeAttribute('src')
   else photo.src = q.photo
+  renderRoundMechanic()
+}
+function renderRoundMechanic (manual = false) {
+  cancelDelay()
+  const w = queue[index], q = w.q
+  $('instruction').textContent = roundMode === 'typed' ? 'Впиши слово або вираз без підказок.' : roundMode === 'tiles' ? 'Склади правильну відповідь із частин.' : roundMode === 'spelling' ? 'Обери правильну відповідь серед схожих за написанням.' : choiceInstruction(q.type)
+  updateAnswerModeButton()
   const input = $('answer'),
     choices = $('gapChoices')
   input.value = ''
@@ -2900,17 +2987,28 @@ function showQuestion () {
   $('feedback').className = ''
   $('review').hidden = true
   $('review').replaceChildren()
+  if (roundMode === 'typed') {
+    input.hidden = false
+    $('answerLabel').hidden = false
+    input.value = savedTypedDraft
+    $('checkAnswer').disabled = !input.value.trim()
+    input.focus()
+    return
+  }
+  const present = reveal => manual ? reveal() : beginDelay(reveal)
   if (roundMode === 'tiles') {
     tileParts = buildTiles(w)
-    beginDelay(() => {
+    present(() => {
+      choicesSeen = true
       $('tilePanel').hidden = false
       renderTiles()
       $('tileBank').querySelector('button')?.focus()
     })
     return
   }
-  const options = choiceOptions(w)
-  beginDelay(() => {
+  const options = roundOptions || (roundOptions = choiceOptions({ ...w, q: { ...q, autoMechanic: roundMode } }))
+  present(() => {
+    choicesSeen = true
     choices.hidden = false
     for (const [i, value] of options.entries()) {
       const button = makeButton(
@@ -2946,18 +3044,47 @@ function showQuestion () {
 function normalize (s) {
   return s.normalize('NFC').trim().replace(/\s+/g, ' ')
 }
-function check (skip = false) {
-  if (checked) return
-  const w = queue[index],
-    q = w.q,
-    answer = $('answer').value.trim(),
-    accepted = answersFor(w, q)
-  if (!skip && (!answer || $('checkAnswer').disabled)) return
+function answerVerdict (accepted, answer, typed, skip = false) {
+  if (skip || !answer) return 'wrong'
+  if (normalize(accepted[0]) === normalize(answer)) return 'exact'
+  if (typed && accepted.slice(1).some(a => normalize(a) === normalize(answer))) return 'alternative'
+  return 'wrong'
+}
+function check (skip = false, acceptAlternative = false) {
+  if (checked || (alternativePending && !acceptAlternative)) return
+  const w = queue[index], q = w.q, accepted = answersFor(w, q)
+  let answer = $('answer').value.trim()
+  if (!skip && !acceptAlternative && (!answer || $('checkAnswer').disabled)) return
+  let verdict = answerVerdict(accepted, answer, roundMode === 'typed', skip)
+  if (!acceptAlternative) typedAttempts.push({ answer: skip ? '' : answer, verdict, mechanic: roundMode, choicesSeen })
+  if (verdict === 'alternative' && !acceptAlternative) {
+    alternativeAnswer = answer
+    alternativePending = true
+    cancelDelay()
+    $('feedback').textContent = 'Це допустима відповідь! Але тут потрібно пригадати інше слово. Спробуй ще або зарахуй цей варіант.'
+    $('feedback').className = 'lt-alternative-feedback'
+    $('answer').disabled = true
+    $('checkAnswer').hidden = $('skipAnswer').hidden = true
+    $('toggleAnswerMode').disabled = true
+    $('retryAlternative').hidden = $('acceptAlternative').hidden = false
+    $('retryAlternative').focus()
+    return
+  }
+  // Retain a valid alternative even if a subsequent attempt fails or the test is stopped.
+  if (alternativeAnswer && (acceptAlternative || verdict === 'wrong')) {
+    answer = alternativeAnswer
+    if (roundMode === 'typed') $('answer').value = answer
+    verdict = 'alternative'
+    skip = false
+  }
+  alternativePending = false
+  $('retryAlternative').hidden = $('acceptAlternative').hidden = true
+  $('toggleAnswerMode').hidden = true
   cancelDelay()
   checked = true
   if (roundMode === 'tiles' && !$('tilePanel').hidden) renderTiles()
-  const ok = !skip && accepted.some(a => normalize(a) === normalize(answer))
-  playAnswerSound(ok)
+  const ok = verdict !== 'wrong'
+  if (verdict !== 'alternative') playAnswerSound(ok)
   if (ok) correct++
   else errors.push({ ...w, answer: skip ? '' : answer })
   roundAnswers.push({
@@ -2967,22 +3094,21 @@ function check (skip = false) {
     answer: skip ? '' : answer,
     accepted: [...accepted],
     ok,
+    verdict,
+    attempts: typedAttempts.map(a => ({ ...a })),
+    plannedMechanic: plannedMode,
+    modeChanges: [...modeChanges],
+    choicesSeen,
     note: q.note,
     ...(typeof q.extraInfo === 'string' && q.extraInfo.trim() ? { extraInfo: q.extraInfo } : {}),
     difficulty: questionDifficulty(q),
-    mechanic: roundMode,
+    mechanic: verdict === 'alternative' ? 'typed' : roundMode,
     ...(q.photo ? { photo: q.photo } : {})
   })
   $('feedback').textContent =
-    (ok
-      ? 'Правильно!'
-      : skip
-      ? 'Без відповіді.'
-      : 'Неправильно за записаними варіантами.') +
-    '\n' +
-    (accepted.length > 1 ? 'Допустимі відповіді: ' : 'Правильна відповідь: ') +
-    accepted.join(' / ')
-  $('feedback').className = ok ? 'good' : 'bad'
+    (verdict === 'alternative' ? 'Допустиму відповідь зараховано.' : ok ? 'Правильно!' : skip ? 'Без відповіді.' : 'Неправильно за записаними варіантами.') +
+    '\nОчікувана відповідь: ' + accepted[0]
+  $('feedback').className = verdict === 'alternative' ? 'lt-alternative-feedback' : ok ? 'good' : 'bad'
   $('review').append(element('strong', 'Слово: ' + w.term))
   if (q.prompt.includes('___') && (q.type === 'gap' || q.baseType === 'gap'))
     $('review').append(
@@ -3002,7 +3128,7 @@ function check (skip = false) {
   $('answer').disabled = true
   for (const button of $('gapChoices').children) {
     button.disabled = true
-    if (accepted.some(a => normalize(a) === normalize(button.dataset.value)))
+    if (normalize(accepted[0]) === normalize(button.dataset.value))
       button.classList.add('is-correct')
     else if (!skip && button.dataset.value === answer)
       button.classList.add('is-wrong')
@@ -3016,6 +3142,7 @@ function check (skip = false) {
 }
 async function finish () {
   if (startedAt === null) return
+  if (!checked && alternativeAnswer) check(false, true)
   roundAdaptive = false
   syncMusic()
   cancelDelay()
@@ -3053,10 +3180,9 @@ async function finish () {
   }
   $('testRound').hidden = true
   $('testResult').hidden = false
-  showPerfect(answered > 0 && answered === queue.length && correct === answered)
-  $(
-    'score'
-  ).textContent = `Правильних відповідей: ${correct} з ${answered}. Пройдено: ${answered} з ${queue.length}.`
+  const alternativeCount = roundAnswers.filter(a => a.verdict === 'alternative').length
+  showPerfect(answered > 0 && answered === queue.length && correct === answered && !alternativeCount)
+  $('score').textContent = `Точних: ${correct - alternativeCount} · Допустимих альтернатив: ${alternativeCount} · Помилок: ${errors.length}. Пройдено: ${answered} з ${queue.length}.`
   $('mistakes').replaceChildren()
   $('retryMistakes').hidden = !errors.length
   updateAvailability()
@@ -3071,7 +3197,7 @@ async function finish () {
         element('p', 'Твоя відповідь: ' + (w.answer || '—'), 'bad'),
         element(
           'p',
-          'Правильні відповіді: ' + answersFor(w, w.q).join(' / '),
+          'Очікувана відповідь: ' + answersFor(w, w.q)[0],
           'good'
         )
       )
@@ -3207,8 +3333,8 @@ function renderLearnedList (data = learningData()) {
         item.append(
           element(
             'strong',
-            dateText(date) + ' · ' + (a.ok ? 'Правильно' : 'Помилка'),
-            a.ok ? 'good' : 'bad'
+            dateText(date) + ' · ' + (a.verdict === 'alternative' ? 'Допустима альтернатива' : a.ok ? 'Правильно' : 'Помилка'),
+            a.verdict === 'alternative' ? 'lt-alternative-text' : a.ok ? 'good' : 'bad'
           ),
           element('p', a.type || ''),
           element('p', a.prompt || '')
@@ -3216,8 +3342,9 @@ function renderLearnedList (data = learningData()) {
         if (a.photo) item.append(photoPreview({ photo: a.photo }))
         item.append(
           element('p', 'Твоя відповідь: ' + (a.answer || '—')),
-          element('p', 'Допустимі: ' + (a.accepted || []).join(' / '))
+          element('p', a.verdict ? 'Очікувана: ' + ((a.accepted || [])[0] || '—') : 'Допустимі: ' + (a.accepted || []).join(' / '))
         )
+        appendAttemptDetails(item, a)
         if (a.note) item.append(element('p', a.note, 'muted'))
         appendExtraInfo(item, a.extraInfo)
         content.append(item)
@@ -3311,7 +3438,7 @@ function hasDraft () {
         b =>
           b.photoData ||
           b.photoBusy ||
-          ['.q-prompt', '.q-answers', '.q-note', '.q-distractors', '.q-extra-info'].some(sel =>
+          ['.q-prompt', '.q-answers', '.q-note', '.q-distractors', '.q-extra-info', '.q-alternatives'].some(sel =>
             b.querySelector(sel).value.trim()
           )
       )
