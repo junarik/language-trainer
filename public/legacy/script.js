@@ -2655,10 +2655,14 @@ function buildQueue (source = words) {
       for (const a of [...(r.answers || [])].reverse()) {
         const key = optionKey(a.term),
           list = latest.get(key) || []
-        if (list.length < 2) {
-          list.push(a.ok)
-          latest.set(key, list)
-        }
+        // Keep five recent decisive outcomes per word. Alternatives are neutral
+        // unless a later attempt on that question was explicitly wrong.
+        if (list.length >= 5 || list.includes(false)) continue
+        const failed = a.ok !== true || a.verdict === 'wrong' ||
+          (Array.isArray(a.attempts) && a.attempts.some(attempt => attempt.verdict === 'wrong'))
+        if (!failed && a.verdict === 'alternative') continue
+        list.push(!failed)
+        latest.set(key, list)
       }
   }
   return shuffled(eligibleWords(source))
@@ -2667,9 +2671,14 @@ function buildQueue (source = words) {
       let qs = w.questions
       if (adaptive) {
         const hits = latest.get(optionKey(w.term)) || [],
-          level = hits.length === 2 && hits.every(Boolean) ? 'hard' : 'easy',
-          preferred = qs.filter(q => questionDifficulty(q) === level)
-        if (preferred.length) qs = preferred
+          streak = hits.includes(false) ? hits.indexOf(false) : hits.length,
+          hardChance = (30 + 10 * Math.min(5, streak)) / 100,
+          hard = qs.filter(q => questionDifficulty(q) === 'hard'),
+          easy = qs.filter(q => questionDifficulty(q) !== 'hard')
+        // Roll only when both levels exist for this word after filtering.
+        // Auto mechanics are independent and applied after this choice.
+        if (hard.length && easy.length)
+          qs = Math.random() < hardChance ? hard : easy
       }
       return {
         id: w.id,

@@ -1,0 +1,52 @@
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -2646,10 +2646,14 @@ function buildQueue (source = words) {
+       for (const a of [...(r.answers || [])].reverse()) {
+         const key = optionKey(a.term),
+           list = latest.get(key) || []
+-        if (list.length < 2) {
+-          list.push(a.ok)
+-          latest.set(key, list)
+-        }
++        // Keep five recent decisive outcomes per word. Alternatives are neutral
++        // unless a later attempt on that question was explicitly wrong.
++        if (list.length >= 5 || list.includes(false)) continue
++        const failed = a.ok !== true || a.verdict === 'wrong' ||
++          (Array.isArray(a.attempts) && a.attempts.some(attempt => attempt.verdict === 'wrong'))
++        if (!failed && a.verdict === 'alternative') continue
++        list.push(!failed)
++        latest.set(key, list)
+       }
+   }
+   return shuffled(eligibleWords(source))
+@@ -2658,9 +2662,14 @@ function buildQueue (source = words) {
+       let qs = w.questions
+       if (adaptive) {
+         const hits = latest.get(optionKey(w.term)) || [],
+-          level = hits.length === 2 && hits.every(Boolean) ? 'hard' : 'easy',
+-          preferred = qs.filter(q => questionDifficulty(q) === level)
+-        if (preferred.length) qs = preferred
++          streak = hits.includes(false) ? hits.indexOf(false) : hits.length,
++          hardChance = (30 + 10 * Math.min(5, streak)) / 100,
++          hard = qs.filter(q => questionDifficulty(q) === 'hard'),
++          easy = qs.filter(q => questionDifficulty(q) !== 'hard')
++        // Roll only when both levels exist for this word after filtering.
++        // Auto mechanics are independent and applied after this choice.
++        if (hard.length && easy.length)
++          qs = Math.random() < hardChance ? hard : easy
+       }
+       return {
+         id: w.id,
+diff --git a/src/test-setup-ui.js b/src/test-setup-ui.js
+--- a/src/test-setup-ui.js
++++ b/src/test-setup-ui.js
+@@ -110,7 +110,7 @@
+   addModeHelp(auto, 'Автоматичне ускладнення',
+     'Додає вибір серед схожих слів і складання з частин. За додатковою галочкою приблизно 25% завдань будуть письмовими. Недоступне у режимі 100%.');
+   addModeHelp(adaptive, 'Адаптивна складність',
+-    'Враховує історію відповідей: після двох останніх правильних відповідей надає перевагу складним типам запитань, інакше — легким. Потрібно обрати легкі й складні типи.');
++    'Для кожного слова шанс складного запитання починається з 30% і зростає на 10 в. п. за кожну точну відповідь поспіль: 40%, 50%, 60%, 70%, 80%. Після помилки або пропуску — знову 30%. Допустима альтернатива сама по собі не змінює серію. Потрібні обидва типи запитань.');
+   addModeHelp(delay, 'Затримка показу варіантів',
+     'Спочатку видно лише запитання. Варіанти або частини слова з’являться через заданий час, але їх можна відкрити раніше. На письмові завдання затримка не поширюється.');
+   for (const p of [...card.querySelectorAll('.hint'), ...options.querySelectorAll(':scope > .hint')]) p.hidden = true;
