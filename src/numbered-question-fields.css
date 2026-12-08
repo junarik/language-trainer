@@ -336,6 +336,31 @@
     box-shadow: 0 -7px 12px #fff;
   }
 }
+
+/* Optional grammatical hint: same spacing and accents as the question editor. */
+#wordForm .q-answer-form-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px 10px;
+  padding: 9px 11px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: #fff;
+}
+#wordForm .q-answer-form-settings label { min-width: 0; margin: 0; }
+#wordForm .q-answer-form-settings select,
+#wordForm .q-answer-form-settings input { margin-top: 4px; padding: 7px 9px; font-size: 13px; }
+#wordForm .q-answer-form-preview { margin: 0; color: var(--accent); font-weight: 700; overflow-wrap: anywhere; }
+#wordForm .q-answer-form-guidance { margin: 0; }
+#ltAnswerFormHint { display: table; max-width: 100%; margin: 0 0 12px; overflow-wrap: anywhere; }
+@media (min-width: 650px) {
+  #wordForm .q-answer-form-settings:has(.q-answer-form-custom:not([hidden])) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #wordForm .q-answer-form-preview, #wordForm .q-answer-form-guidance { grid-column: 1 / -1; }
+}
+
 @media (max-width: 480px) {
   #wordForm .q-answer-panel { padding: 8px; }
   #wordForm .q-optional-head { grid-template-columns: minmax(0, 1fr) 14px; gap: 3px 8px; }

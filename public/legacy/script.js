@@ -212,6 +212,112 @@ function importedCreationDate (value, importedAt) {
 function savedQuestionCreationDate (isNew, original, savedAt) {
   return isNew ? savedAt : creationDate(original?.createdAt)
 }
+// Grammatical instructions belong to a question, not to the dictionary term.
+function answerFormPresets () {
+  const common = [
+    ['', 'Не вказувати', ''],
+    ['infinitive', 'Інфінітив', IS_EN ? 'in the infinitive' : 'im Infinitiv'],
+    ['singular', 'Однина', IS_EN ? 'in the singular' : 'im Singular'],
+    ['plural', 'Множина', IS_EN ? 'in the plural' : 'im Plural'],
+    ['with-article', 'З артиклем', IS_EN ? 'with an article' : 'mit Artikel'],
+    ['without-article', 'Без артикля', IS_EN ? 'without an article' : 'ohne Artikel'],
+    ['comparative', 'Вищий ступінь', IS_EN ? 'in the comparative' : 'im Komparativ'],
+    ['superlative', 'Найвищий ступінь', IS_EN ? 'in the superlative' : 'im Superlativ']
+  ]
+  const specific = IS_EN ? [
+    ['bare-infinitive', 'Інфінітив без to', 'in the infinitive without to'],
+    ['to-infinitive', 'Інфінітив з to', 'in the infinitive with to'],
+    ['past-simple', 'Past Simple', 'in the Past Simple'],
+    ['past-participle', 'Past participle', 'as a past participle'],
+    ['ing-form', 'Форма -ing', 'in the -ing form'],
+    ['third-person', '3-тя особа однини', 'in the third-person singular']
+  ] : [
+    ['present', 'Präsens', 'im Präsens'],
+    ['preterite', 'Präteritum', 'im Präteritum'],
+    ['perfect', 'Perfekt', 'im Perfekt'],
+    ['participle', 'Partizip II', 'als Partizip II'],
+    ['nominative', 'Nominativ', 'im Nominativ'],
+    ['accusative', 'Akkusativ', 'im Akkusativ'],
+    ['dative', 'Dativ', 'im Dativ'],
+    ['genitive', 'Genitiv', 'im Genitiv']
+  ]
+  return [...common.slice(0, 2), ...specific, ...common.slice(2), ['custom', 'Власна підказка…', '']]
+}
+function cleanAnswerForm (preset, hint) {
+  if (!preset || !answerFormPresets().some(option => option[0] === preset)) return {}
+  return {
+    answerFormPreset: preset,
+    ...(preset === 'custom' && typeof hint === 'string' && hint.trim()
+      ? { answerHint: hint.trim().slice(0, 180) } : {})
+  }
+}
+function allowsOptionalTo (q) {
+  return IS_EN && q?.answerFormPreset === 'infinitive' &&
+    ['definition', 'photo'].includes(q.baseType || q.type)
+}
+function answerFormText (q) {
+  const { answerFormPreset: preset, answerHint } = cleanAnswerForm(q?.answerFormPreset, q?.answerHint)
+  if (preset === 'custom') return answerHint || ''
+  if (allowsOptionalTo(q)) return 'in the infinitive (with or without to)'
+  return answerFormPresets().find(option => option[0] === preset)?.[2] || ''
+}
+function optionalToMatch (q, expected, given) {
+  if (!allowsOptionalTo(q) || typeof expected !== 'string' || typeof given !== 'string') return false
+  const full = normalize(expected), input = normalize(given), prefix = /^to /i
+  const expectedHasTo = prefix.test(full), givenHasTo = prefix.test(input)
+  if (expectedHasTo === givenHasTo) return false
+  const bare = (expectedHasTo ? full : input).slice(3)
+  return !!bare && !prefix.test(bare) && bare === (expectedHasTo ? input : full)
+}
+function createAnswerFormEditor (q, typeControl) {
+  const panel = element('div', '', 'q-answer-form-settings')
+  const formLabel = element('label', 'Форма відповіді', 'q-numbered-title')
+  const preset = document.createElement('select')
+  preset.className = 'q-answer-form-preset'
+  for (const [value, caption] of answerFormPresets()) preset.add(new Option(caption, value))
+  const saved = cleanAnswerForm(q.answerFormPreset, q.answerHint)
+  preset.value = saved.answerFormPreset || ''
+  formLabel.append(preset)
+  const customLabel = element('label', 'Власна підказка', 'q-numbered-title q-answer-form-custom')
+  const custom = document.createElement('input')
+  custom.type = 'text'
+  custom.className = 'q-answer-form-hint'
+  custom.maxLength = 180
+  custom.placeholder = IS_EN ? 'Наприклад, in the past tense' : 'Наприклад, mit bestimmtem Artikel'
+  custom.value = saved.answerHint || ''
+  customLabel.append(custom)
+  const preview = element('p', '', 'hint q-answer-form-preview')
+  const guidance = element('p', '', 'hint q-answer-form-guidance')
+  const read = () => cleanAnswerForm(preset.value, custom.value)
+  function sync () {
+    customLabel.hidden = preset.value !== 'custom'
+    const spec = { ...read(), type: typeControl.value }
+    const text = answerFormText(spec)
+    preview.textContent = text ? `${IS_EN ? 'Answer' : 'Antwort'}: ${text}` : ''
+    preview.hidden = !text
+    guidance.textContent = allowsOptionalTo(spec)
+      ? 'Лише тут у письмовому режимі to є необов’язковим.'
+      : preset.value ? 'Форма — підказка. Вкажи потрібне написання в очікуваній відповіді.' : ''
+    guidance.hidden = !guidance.textContent
+  }
+  preset.addEventListener('change', sync)
+  custom.addEventListener('input', sync)
+  typeControl.addEventListener('change', sync)
+  panel.append(formLabel, customLabel, preview, guidance)
+  sync()
+  return { panel, read }
+}
+function showAnswerFormHint (q) {
+  let hint = $('ltAnswerFormHint')
+  if (!hint) {
+    hint = element('p', '', 'badge lt-answer-form-hint')
+    hint.id = 'ltAnswerFormHint'
+    $('answerForm').before(hint)
+  }
+  const text = answerFormText(q)
+  hint.textContent = text ? `${IS_EN ? 'Answer' : 'Antwort'}: ${text}` : ''
+  hint.hidden = !text
+}
 function question (
   type,
   prompt,
@@ -222,13 +328,15 @@ function question (
   distractors = [],
   createdAt = null,
   extraInfo = '',
-  correctAlternatives = []
+  correctAlternatives = [],
+  formSpec = {}
 ) {
   const marked = markedAlternatives(answers, correctAlternatives)
   return {
     type,
     prompt,
     answers,
+    ...cleanAnswerForm(formSpec?.answerFormPreset, formSpec?.answerHint),
     ...(marked.length ? { correctAlternatives: marked } : {}),
     note,
     ...(typeof extraInfo === 'string' && extraInfo.trim() ? { extraInfo: extraInfo.trim() } : {}),
@@ -353,7 +461,8 @@ function cleanQuestion (q) {
         q.distractors,
         q.createdAt,
         q.extraInfo,
-        q.correctAlternatives
+        q.correctAlternatives,
+        q
       )
     : null
 }
@@ -1786,6 +1895,9 @@ function addEditor (q = null, activate = true) {
   showPhoto()
   const hint = element('p', '', 'hint')
   questionField.append(hint)
+  const formEditor = createAnswerFormEditor(q, select)
+  fields.append(formEditor.panel)
+  box.readAnswerSpec = formEditor.read
   const answerField = field('Очікувана відповідь', answer)
   answerField.append(
     element(
@@ -2251,6 +2363,8 @@ function render () {
       )
       if (q.type === 'photo' && q.photo)
         content.insertBefore(photoPreview(q), content.lastChild)
+      const formText = answerFormText(q)
+      if (formText) content.append(element('div', `${IS_EN ? 'Answer' : 'Antwort'}: ${formText}`, 'hint'))
       const accepted = answersFor(w, q)
       const marked = markedAlternatives(accepted, q.correctAlternatives)
       const soft = accepted.slice(1).filter(value => !marked.includes(normalize(value)))
@@ -2376,7 +2490,8 @@ $('wordForm').addEventListener('submit', async e => {
       answerLines(box.querySelector('.q-distractors').value),
       savedQuestionCreationDate(box.isNewQuestion, box.sourceQuestion, savedAt),
       '',
-      box.readCorrectAlternatives()
+      box.readCorrectAlternatives(),
+      box.readAnswerSpec()
     )
   )
   function fail (msg, box, selector) {
@@ -2403,6 +2518,17 @@ $('wordForm').addEventListener('submit', async e => {
   }
   for (let i = 0; i < qs.length; i++) {
     const q = qs[i]
+    if (q.answerFormPreset === 'custom' && !q.answerHint) {
+      fail(`Запитання ${i + 1}: введи власну підказку.`, all[i], '.q-answer-form-hint')
+      return
+    }
+    if (IS_EN && ['bare-infinitive', 'to-infinitive'].includes(q.answerFormPreset)) {
+      const expected = normalize(q.answers[0] || (explicitType(q.type) ? '' : term))
+      if (expected && /^to /i.test(expected) !== (q.answerFormPreset === 'to-infinitive')) {
+        fail(`Запитання ${i + 1}: узгодь очікувану відповідь із вибраною формою інфінітива.`, all[i], '.q-answers')
+        return
+      }
+    }
     if (all[i].photoBusy) {
       fail(`Запитання ${i + 1}: фото ще обробляється.`, all[i], '.q-type')
       return
@@ -3119,6 +3245,9 @@ $('acceptAlternative').addEventListener('click', () => {
   if (alternativePending && !checked) check(false, true)
 })
 function appendAttemptDetails (parent, a) {
+  if (typeof a.answerFormText === 'string' && a.answerFormText)
+    parent.append(element('p', 'Форма відповіді: ' + a.answerFormText, 'muted'))
+  if (a.normalizedInfinitive) parent.append(element('p', 'Зараховано інфінітив з/без to.', 'good'))
   if (a.verdict && a.accepted?.length > 1) {
     const marked = markedAlternatives(a.accepted, a.correctAlternatives)
     const soft = a.accepted.slice(1).filter(value => !marked.includes(normalize(value)))
@@ -3159,6 +3288,7 @@ function showQuestion () {
     questionDifficultyLabel(q) +
     (q.generated ? ' · Авто' : '')
   $('prompt').textContent = q.prompt
+  showAnswerFormHint(q)
   const photo = $('questionPhoto')
   photo.hidden = !q.photo
   if (photo.hidden) photo.removeAttribute('src')
@@ -3247,9 +3377,10 @@ function renderRoundMechanic (manual = false) {
 function normalize (s) {
   return s.normalize('NFC').trim().replace(/\s+/g, ' ')
 }
-function answerVerdict (accepted, answer, typed, skip = false, marked = []) {
+function answerVerdict (accepted, answer, typed, skip = false, marked = [], q = null) {
   if (skip || !answer) return 'wrong'
   if (normalize(accepted[0]) === normalize(answer)) return 'exact'
+  if (typed && optionalToMatch(q, accepted[0], answer)) return 'exact'
   if (typed && accepted.slice(1).some(a => normalize(a) === normalize(answer)))
     return isCorrectAlternative(accepted, marked, answer) ? 'exact' : 'alternative'
   return 'wrong'
@@ -3260,7 +3391,7 @@ function check (skip = false, acceptAlternative = false) {
   const marked = markedAlternatives(accepted, q.correctAlternatives)
   let answer = $('answer').value.trim()
   if (!skip && !acceptAlternative && (!answer || $('checkAnswer').disabled)) return
-  let verdict = answerVerdict(accepted, answer, roundMode === 'typed', skip, marked)
+  let verdict = answerVerdict(accepted, answer, roundMode === 'typed', skip, marked, q)
   const isMarkedCorrect = () => verdict === 'exact' && roundMode === 'typed' && isCorrectAlternative(accepted, marked, answer)
   if (!acceptAlternative) typedAttempts.push({ answer: skip ? '' : answer, verdict, ...(isMarkedCorrect() ? { correctAlternative: true } : {}), mechanic: roundMode, choicesSeen })
   if (verdict === 'alternative' && !acceptAlternative) {
@@ -3298,6 +3429,8 @@ function check (skip = false, acceptAlternative = false) {
     type: TYPES[q.type].label,
     prompt: q.prompt,
     answer: skip ? '' : answer,
+    ...(answerFormText(q) ? { answerFormText: answerFormText(q) } : {}),
+    ...(verdict === 'exact' && roundMode === 'typed' && optionalToMatch(q, accepted[0], answer) ? { normalizedInfinitive: true } : {}),
     accepted: [...accepted],
     ...(marked.length ? { correctAlternatives: [...marked] } : {}),
     ...(isMarkedCorrect() ? { correctAlternative: true } : {}),
@@ -3648,6 +3781,7 @@ function hasDraft () {
         b =>
           b.photoData ||
           b.photoBusy ||
+          b.readAnswerSpec?.().answerFormPreset ||
           ['.q-prompt', '.q-answers', '.q-note', '.q-distractors', '.q-alternatives'].some(sel =>
             b.querySelector(sel).value.trim()
           )
