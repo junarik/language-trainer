@@ -406,6 +406,12 @@
 }
 #wordForm .q-answer-form-settings[data-infinitive-available] .q-infinitive-slot { opacity: 1; }
 #wordForm .q-infinitive-slot > .q-grammar-chip { width: 86px; margin: 3px 5px 3px 3px; white-space: nowrap; }
+#wordForm .q-answer-form-settings[data-bare-noun-available] {
+  grid-template-columns: 102px minmax(0, 1fr);
+}
+#wordForm .q-answer-form-settings[data-bare-noun-available] .q-infinitive-slot > .q-grammar-chip { width: 94px; }
+/* Choice and tile modes retain their original dictionary answer. */
+#testRound:has(#answer[hidden]) #ltAnswerFormHint[data-written-only] { display: none; }
 #wordForm .q-answer-form-settings > .q-answer-form-hint { width: 100%; min-width: 0; }
 @media (prefers-reduced-motion: reduce) {
   #wordForm .q-answer-form-settings, #wordForm .q-infinitive-slot { transition: none; }

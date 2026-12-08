@@ -226,6 +226,7 @@ function answerFormPresets () {
     ['superlative', 'Superlative', 'in the superlative']
   ]
   const specific = IS_EN ? [
+    ['bare-noun', 'No article', 'without an article'],
     ['bare-infinitive', 'Infinitive without to', 'in the infinitive without to'],
     ['to-infinitive', 'Infinitive with to', 'in the infinitive with to'],
     ['past-simple', 'Past Simple', 'in the Past Simple'],
@@ -271,13 +272,28 @@ function optionalToMatch (q, expected, given) {
   const bare = (expectedHasTo ? full : input).slice(3)
   return !!bare && !prefix.test(bare) && bare === (expectedHasTo ? input : full)
 }
+// Only the explicitly selected English noun preset changes written grading.
+function requiresBareNoun (q) {
+  return IS_EN && q?.answerFormPreset === 'bare-noun' &&
+    (q.baseType || q.type) === 'definition'
+}
+function bareNounResult (accepted, marked, answer) {
+  const article = /^(?:a|an|the) /i
+  const bare = value => normalize(value).replace(article, '')
+  const input = normalize(answer)
+  if (!input || article.test(input)) return 'wrong'
+  if (typeof accepted[0] === 'string' && bare(accepted[0]) === input) return 'primary'
+  const matching = accepted.slice(1).filter(value => typeof value === 'string' && bare(value) === input)
+  if (matching.some(value => isCorrectAlternative(accepted, marked, value))) return 'marked'
+  return matching.length ? 'alternative' : 'wrong'
+}
 function createAnswerFormEditor (q, typeControl) {
   const panel = element('div', '', 'q-answer-form-settings')
   panel.lang = 'en'
   const saved = cleanAnswerForm(q.answerFormPreset, q.answerHint)
-  let infinitive = saved.answerFormPreset === 'infinitive'
+  let selected = ['infinitive', 'bare-noun'].includes(saved.answerFormPreset) ? saved.answerFormPreset : ''
   // Keep old grammatical presets intact until the user actually edits them.
-  let legacyPreset = !infinitive && saved.answerFormPreset !== 'custom'
+  let legacyPreset = !selected && saved.answerFormPreset !== 'custom'
     ? saved.answerFormPreset : ''
   const custom = document.createElement('input')
   custom.type = 'text'
@@ -290,9 +306,13 @@ function createAnswerFormEditor (q, typeControl) {
   chip.type = 'button'
   const slot = element('div', '', 'q-infinitive-slot')
   slot.append(chip)
-  const available = () => $('wordPartOfSpeech')?.value === 'verb' && typeControl.value === 'definition'
+  const available = () => {
+    if (typeControl.value !== 'definition') return ''
+    const pos = $('wordPartOfSpeech')?.value
+    return pos === 'verb' ? 'infinitive' : IS_EN && pos === 'noun' ? 'bare-noun' : ''
+  }
   function read () {
-    if (available() && infinitive) return cleanAnswerForm('infinitive')
+    if (selected && available() === selected) return cleanAnswerForm(selected)
     const text = custom.value.trim()
     if (!text) return {}
     if (legacyPreset && text === answerFormText({ answerFormPreset: legacyPreset, type: typeControl.value }))
@@ -300,23 +320,27 @@ function createAnswerFormEditor (q, typeControl) {
     return cleanAnswerForm('custom', text)
   }
   function sync () {
-    const visible = available()
+    const preset = available()
+    const visible = Boolean(preset)
     panel.toggleAttribute('data-infinitive-available', visible)
+    panel.toggleAttribute('data-bare-noun-available', preset === 'bare-noun')
     chip.disabled = !visible
     slot.setAttribute('aria-hidden', String(!visible))
-    chip.setAttribute('aria-pressed', String(visible && infinitive))
-    chip.title = answerFormText({ answerFormPreset: 'infinitive', type: typeControl.value })
+    chip.textContent = preset === 'bare-noun' ? 'No article' : 'Infinitive'
+    chip.setAttribute('aria-pressed', String(visible && selected === preset))
+    chip.title = answerFormText({ answerFormPreset: preset, type: typeControl.value })
   }
   chip.addEventListener('click', () => {
-    if (!available()) return
-    infinitive = !infinitive
+    const preset = available()
+    if (!preset) return
+    selected = selected === preset ? '' : preset
     legacyPreset = ''
-    if (infinitive) custom.value = ''
+    if (selected) custom.value = ''
     sync()
   })
   custom.addEventListener('input', () => {
     legacyPreset = ''
-    if (custom.value.trim()) infinitive = false
+    if (custom.value.trim()) selected = ''
     sync()
   })
   typeControl.addEventListener('change', sync)
@@ -335,6 +359,7 @@ function showAnswerFormHint (q) {
   }
   const text = answerFormText(q)
   hint.textContent = text ? `Answer: ${text}` : ''
+  hint.toggleAttribute('data-written-only', requiresBareNoun(q))
   hint.hidden = !text
 }
 function question (
@@ -3451,6 +3476,10 @@ function normalize (s) {
 }
 function answerVerdict (accepted, answer, typed, skip = false, marked = [], q = null) {
   if (skip || !answer) return 'wrong'
+  if (typed && requiresBareNoun(q)) {
+    const result = bareNounResult(accepted, marked, answer)
+    return result === 'primary' || result === 'marked' ? 'exact' : result
+  }
   if (normalize(accepted[0]) === normalize(answer)) return 'exact'
   if (typed && optionalToMatch(q, accepted[0], answer)) return 'exact'
   if (typed && accepted.slice(1).some(a => normalize(a) === normalize(answer)))
@@ -3464,7 +3493,8 @@ function check (skip = false, acceptAlternative = false) {
   let answer = $('answer').value.trim()
   if (!skip && !acceptAlternative && (!answer || $('checkAnswer').disabled)) return
   let verdict = answerVerdict(accepted, answer, roundMode === 'typed', skip, marked, q)
-  const isMarkedCorrect = () => verdict === 'exact' && roundMode === 'typed' && isCorrectAlternative(accepted, marked, answer)
+  const isMarkedCorrect = () => verdict === 'exact' && roundMode === 'typed' &&
+    (requiresBareNoun(q) ? bareNounResult(accepted, marked, answer) === 'marked' : isCorrectAlternative(accepted, marked, answer))
   if (!acceptAlternative) typedAttempts.push({ answer: skip ? '' : answer, verdict, ...(isMarkedCorrect() ? { correctAlternative: true } : {}), mechanic: roundMode, choicesSeen })
   if (verdict === 'alternative' && !acceptAlternative) {
     alternativeAnswer = answer
