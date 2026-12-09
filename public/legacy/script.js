@@ -609,6 +609,8 @@ let db = null,
   startedTick = 0,
   roundAnswers = [],
   pendingResult = null
+// AI and dictionary testing share one round engine, never two active queues.
+let aiSession = null
 function openDatabase () {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION)
@@ -1226,6 +1228,7 @@ function initTrainingMechanics() {
 initTrainingMechanics()
 
 function choiceOptions (w, source = words) {
+  if (w.q.aiQuestion) return shuffled([answersFor(w, w.q)[0], ...w.q.distractors])
   const accepted = answersFor(w, w.q),
     main = normalize(accepted[0]),
     mode = questionMechanic(w.q),
@@ -2912,6 +2915,10 @@ $('wordForm').addEventListener('submit', async e => {
   $('term').focus()
 })
 function showTab (name) {
+  if (name === 'test' && aiSession) {
+    if (startedAt !== null && !confirm('Завершити AI-тест без збереження та перейти до звичайного тестування?')) return
+    clearAISession()
+  }
   if (name !== 'settings') musicPreview = false
   for (const n of [
     'dictionary',
@@ -2920,7 +2927,9 @@ function showTab (name) {
     'history',
     'settings'
   ])
-    $(n).hidden = n !== name
+    $(n).hidden = aiSession && name === 'aiTraining' ? n !== 'test' : n !== name
+  $('test').setAttribute('aria-labelledby', aiSession ? 'aiTrainingTab' : 'testTab')
+  $('aiTrainingTab').setAttribute('aria-controls', aiSession ? 'test' : 'aiTraining')
   window.dispatchEvent(new CustomEvent('trainer:tab', { detail: name }))
   if (name === 'history') renderHistory()
   else if (db) {
@@ -3065,7 +3074,7 @@ function updateAvailability () {
       }`
     : 'Немає слів з увімкненими запитаннями за вибраними фільтрами.'
   $('startTest').disabled = !count
-  $('restartTest').disabled = !count
+  $('restartTest').disabled = aiSession ? false : !count
   for (const b of document.querySelectorAll('[data-count]'))
     b.setAttribute(
       'aria-pressed',
@@ -3343,8 +3352,36 @@ function start (source = words) {
   }
   const next = buildQueue(source)
   if (!next.length) return
-  roundAdaptive =
+  beginRound(next)
+}
+function startAI (request, raw) {
+  if (startedAt !== null || pendingResult || writeBusy || switchingLanguage || aiSession)
+    throw new Error('Спочатку заверши поточний тест або збереження результатів.')
+  if (request?.language !== LANGUAGE) throw new Error('Мова словника змінилася. Створи новий промпт.')
+  const next = window.languageTrainerAI.makeAIQueue(request, raw)
+  if (!next.length) throw new Error('Немає імпортованих завдань.')
+  aiSession = { queue: next }
+  showTab('aiTraining')
+  beginRound(next)
+}
+function clearAISession () {
+  if (!aiSession) return
+  cancelDelay()
+  aiSession = null
+  startedAt = null
+  roundAdaptive = false
+  queue = []; errors = []; roundAnswers = []
+  $('testRound').hidden = $('testResult').hidden = true
+  $('testSetup').hidden = false
+  $('viewHistory').hidden = false
+  $('test').setAttribute('aria-labelledby', 'testTab')
+  updateAvailability()
+}
+function beginRound (next) {
+  roundAdaptive = !aiSession &&
     $('adaptiveDifficulty').checked && difficultyOptionsAvailable().adaptive
+  $('viewHistory').hidden = !!aiSession
+  $('testResult').querySelector('h2').textContent = aiSession ? 'Результат AI Training' : 'Результат'
   roundMusicMuted = false
   musicPreview = false
   primeCelebrationAudio()
@@ -3451,7 +3488,7 @@ function buildTiles (w) {
     }
   }
   // If the original candidates are exhausted, add other unique dictionary fragments.
-  if (extras.length < trainingMechanics.tileExtras) {
+  if (!w.q.aiQuestion && extras.length < trainingMechanics.tileExtras) {
     for (const word of shuffled(words)) {
       if (extras.length >= trainingMechanics.tileExtras) break
       for (const candidate of dictionaryCandidates(word, w.q.baseType || w.q.type)) {
@@ -3589,10 +3626,11 @@ function showQuestion () {
   roundOptions = null
   savedTypedDraft = ''
   $('retryAlternative').hidden = $('acceptAlternative').hidden = true
-  $('toggleAnswerMode').hidden = false
   $('toggleAnswerMode').disabled = false
   const w = queue[index],
     q = w.q
+  // A typed-only AI request has no generated options to reveal.
+  $('toggleAnswerMode').hidden = !!q.aiQuestion && q.autoMechanic === 'typed'
   roundMode = plannedMode = questionMechanic(q)
   $('progress').textContent = `Запитання ${index + 1} з ${queue.length}`
   $('testProgress').max = queue.length
@@ -3601,7 +3639,7 @@ function showQuestion () {
     questionLabel(q) +
     ' · ' +
     questionDifficultyLabel(q) +
-    (q.generated ? ' · Авто' : '')
+    (q.aiQuestion ? ' · AI' : q.generated ? ' · Авто' : '')
   const parts = questionParts(q)
   const combined = parts.length > 1
   $('prompt').textContent = combined ? '' : q.prompt
@@ -3712,7 +3750,7 @@ function renderRoundMechanic (manual = false) {
       )
       choices.append(button)
     }
-    if (options.length < trainingMechanics.choiceMin) {
+    if (!q.aiQuestion && options.length < trainingMechanics.choiceMin) {
       $('gapShortage').textContent =
         'У словнику недостатньо відповідних унікальних відповідей.' +
         ' Доступно: ' +
@@ -3861,11 +3899,11 @@ async function finish () {
     ' · ' +
     accuracy(correct, answered)
   $('retrySaveResult').hidden = true
-  $('resultSaveStatus').textContent = answered
-    ? ''
-    : 'Тест без відповідей не додається до історії.'
+  $('resultSaveStatus').textContent = aiSession
+    ? 'AI Training · результат цієї сесії не змінює статистику словника.'
+    : answered ? '' : 'Тест без відповідей не додається до історії.'
   let saving = null
-  if (answered) {
+  if (answered && !aiSession) {
     pendingResult = record
     saving = savePendingResult()
   }
@@ -3902,14 +3940,20 @@ async function finish () {
   if (saving) await saving
 }
 $('startTest').addEventListener('click', () => start())
-$('restartTest').addEventListener('click', () => start())
+$('restartTest').addEventListener('click', () => aiSession ? beginRound(aiSession.queue) : start())
 $('retryMistakes').addEventListener('click', () => {
+  if (aiSession) {
+    const next = errors.map(({answer, ...word}) => word)
+    if (next.length) beginRound(next)
+    return
+  }
   const ids = new Set(errors.map(e => e.id))
   const source = words.filter(w => ids.has(w.id))
   if (eligibleWords(source).length) start(source)
   else alert('Немає доступних запитань для цих слів.')
 })
 $('backToSetup').addEventListener('click', () => {
+  if (aiSession) {clearAISession(); showTab('aiTraining'); return}
   $('testResult').hidden = true
   $('testSetup').hidden = false
   updateAvailability()
@@ -4060,6 +4104,7 @@ const TAB_NAMES = [
   'settings'
 ]
 function currentTab () {
+  if (aiSession && !$('test').hidden) return 'aiTraining'
   return TAB_NAMES.find(n => !$(n).hidden) || 'dictionary'
 }
 function saveWorkspace () {
@@ -4160,7 +4205,7 @@ async function switchLanguage (target) {
   if (
     startedAt !== null &&
     !confirm(
-      'Завершити поточний тест, зберегти вже перевірені відповіді та перемкнути мову?'
+      aiSession ? 'Завершити AI-тест без збереження та перемкнути мову?' : 'Завершити поточний тест, зберегти вже перевірені відповіді та перемкнути мову?'
     )
   )
     return

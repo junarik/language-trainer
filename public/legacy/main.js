@@ -1,10 +1,10 @@
 'use strict';
 // Bridge for the React navigation. The old engine still owns the page contents.
-window.languageTrainer = Object.freeze({ showTab, async aiTrainingSource() {
+window.languageTrainer = Object.freeze({ showTab, startAI, aiRunActive: () => !!aiSession, async aiTrainingSource() {
   if (!db) throw new Error('Словник ще не завантажено.');
   const state = await dbOperation('dictionary', 'readonly', store => store.get('current'));
   if (!Array.isArray(state?.words)) throw new Error('Не вдалося прочитати словник.');
-  return { language: LANGUAGE, words: state.words, parts: partOfSpeechOptions() };
+  return { language: LANGUAGE, words: state.words, parts: partOfSpeechOptions(), mechanics: { ...trainingMechanics } };
 } });
 // Запуск програми після завантаження script.js, audio.js.
 

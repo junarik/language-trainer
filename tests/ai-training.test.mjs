@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { textualWord, eligibleAIWords, randomAIWords, makeAIRequest, buildAIPrompt, parseAIExercises, isAIAnswerCorrect } from '../src/services/aiTraining.js';
+import { textualWord, eligibleAIWords, randomAIWords, makeAIRequest, buildAIPrompt, parseAIExercises, isAIAnswerCorrect, makeAIQueue } from '../src/services/aiTraining.js';
 const now = new Date(2026, 11, 9, 20);
 const words = [
   { id: 'a', term: 'abbauen', partOfSpeech: 'verb', createdAt: new Date(2026,11,9,10).toISOString(), tags: ['Sport'], extraInfo: 'abbauen – baute ab – abgebaut', questions: [{type:'gap',prompt:'Wir müssen Stress ___.',answers:['abbauen','abzubauen'],correctAlternatives:['abzubauen'],distractors:['aufbauen'],note:'Infinitiv',answerFormPreset:'infinitive',answerHint:'Custom hint',enabled:false,photo:'data:image/png;base64,SECRET', video:'SECRET_VIDEO',components:[{type:'photo',prompt:'Sport treiben',photo:'SECRET_PHOTO'},{type:'definition',prompt:'verringern'}]}]},
@@ -9,8 +9,8 @@ const words = [
   { id: 'd', term: 'alt', createdAt: null, questions: [] },
   { id: 'e', term: 'neu', partOfSpeech: 'adjective', createdAt: new Date(2026,11,10).toISOString(), questions: [] }
 ];
-const request = (type='gap', list=words, language='de') => makeAIRequest(list,{language,type,parts:[],period:'all',count:list.length,requestId:'test-123'},now,()=>0);
-const response = r => ({format:'language-trainer-ai-exercises',version:1,requestId:r.requestId,language:r.language,type:r.type,questions:r.words.map(w=>({wordId:w.id,prompt:r.type==='gap'?'Das ist ___.':'Eine kurze Erklärung.',expectedAnswer:r.type==='definition'?w.definitionAnswer:w.term,acceptedAlternatives:[],explanation:'Eine Erklärung.'}))});
+const request = (type='gap', list=words, language='de', answerMode='standard') => makeAIRequest(list,{language,type,parts:[],period:'all',count:list.length,requestId:'test-123',answerMode},now,()=>0);
+const response = r => ({format:'language-trainer-ai-exercises',version:2,requestId:r.requestId,language:r.language,type:r.type,answerMode:r.answerMode,questions:r.words.map(w=>({wordId:w.id,mechanic:w.mechanic,distractors:Array.from({length:Math.max(0,w.choiceCount-1)},(_,i)=>'Distractor '+i),prompt:r.type==='gap'?'Das ist ___.':'Eine kurze Erklärung.',expectedAnswer:r.type==='definition'?w.definitionAnswer:w.term,acceptedAlternatives:[],explanation:'Eine Erklärung.'}))});
 const parse = (r, value=response(r)) => parseAIExercises(JSON.stringify(value),r);
 test('today, Monday week, month and unknown date filters',()=>{
   assert.deepEqual(eligibleAIWords(words,{period:'today'},now).map(w=>w.id),['a']);
@@ -35,9 +35,28 @@ test('embedded media data URL in textual field excluded',()=>assert.ok(!textualW
 test('prompts contain only selected words and type-specific instructions',()=>{const r=makeAIRequest(words,{language:'de',type:'gap',parts:['verb'],period:'all',count:10,requestId:'r'},now,()=>0);const p=buildAIPrompt(r);assert.match(p,/one blank/);assert.match(p,/abbauen/);assert.doesNotMatch(p,/die Entscheidung|SECRET/);assert.match(buildAIPrompt(request('definition')),/definitionAnswer/);});
 test('valid gap and definition import in original selection order',()=>{for(const type of ['gap','definition']){const r=request(type), res=response(r);res.questions.reverse();assert.deepEqual(parse(r,res).map(q=>q.wordId),r.words.map(w=>w.id));}});
 test('raw and fenced JSON accepted',()=>{const r=request();assert.equal(parseAIExercises('```json\n'+JSON.stringify(response(r))+'\n```',r).length,5);assert.throws(()=>parseAIExercises('not JSON',r));});
-test('wrong request, language, type or version rejected',()=>{const r=request();for(const [k,v] of [['requestId','stale'],['language','en'],['type','definition'],['version',2]])assert.throws(()=>parse(r,{...response(r),[k]:v}));});
+test('wrong request, language, type or version rejected',()=>{const r=request();for(const [k,v] of [['requestId','stale'],['language','en'],['type','definition'],['version',1]])assert.throws(()=>parse(r,{...response(r),[k]:v}));});
 test('wrong count, duplicate IDs and unknown IDs rejected',()=>{const r=request();const a=response(r);a.questions.pop();assert.throws(()=>parse(r,a));const b=response(r);b.questions[1].wordId=b.questions[0].wordId;assert.throws(()=>parse(r,b));const c=response(r);c.questions[0].wordId='unknown';assert.throws(()=>parse(r,c));});
 test('invalid gap shape, missing text, extra payload rejected',()=>{const r=request();for(const prompt of ['none','___ und ___','____','__']){const x=response(r);x.questions[0].prompt=prompt;assert.throws(()=>parse(r,x));}const y=response(r);y.questions[0].photo='data:image/png;base64,A';assert.throws(()=>parse(r,y));const z=response(r);z.questions[0].expectedAnswer='';assert.throws(()=>parse(r,z));});
 test('definition canonical answer and no article for English nouns',()=>{const r=request('definition',[{id:'a',term:'the house',partOfSpeech:'noun'}],'en');assert.equal(r.words[0].definitionAnswer,'house');assert.equal(parse(r)[0].expectedAnswer,'house');const x=response(r);x.questions[0].expectedAnswer='the house';assert.throws(()=>parse(r,x));const y=response(r);y.questions[0].acceptedAlternatives=['a house'];assert.throws(()=>parse(r,y));});
 test('strict case, Unicode normalization and genuine supplied alternatives',()=>{const q={expectedAnswer:'Äpfel',acceptedAlternatives:['die Äpfel']};assert.ok(isAIAnswerCorrect(q,' A\u0308pfel '));assert.ok(isAIAnswerCorrect(q,'die   Äpfel'));assert.ok(!isAIAnswerCorrect(q,'äpfel'));assert.ok(!isAIAnswerCorrect(q,'Apfel'));});
 test('oversize JSON and unsupported extra fields rejected',()=>{const r=request();assert.throws(()=>parseAIExercises('x'.repeat(2*1024*1024+1),r));assert.throws(()=>parse(r,{...response(r),extra:true}));});
+
+test('choice mode defaults to actual configured choice range; prompt carries per-word count',()=>{
+  const r=makeAIRequest(words,{language:'de',type:'gap',parts:[],period:'all',count:3,requestId:'r',choiceMin:4,choiceMax:10},now,()=>0.99);
+  assert.equal(r.answerMode,'standard');assert.ok(r.words.every(w=>w.mechanic==='standard' && w.choiceCount===10));
+  assert.match(buildAIPrompt(r),/choiceCount minus one plausible distractors/);assert.equal(parse(r)[0].distractors.length,9);
+});
+test('tiles, typed and mixed modes are planned before prompting',()=>{
+  for(const mode of ['tiles','typed','mixed']){const r=request('gap',words,'de',mode);const qs=parse(r);assert.equal(r.answerMode,mode);assert.ok(qs.every(q=>q.mechanic==='standard'?q.distractors.length===4:q.distractors.length===0));
+  assert.deepEqual(new Set(qs.map(q=>q.mechanic)),new Set(mode==='mixed'?['standard','tiles']:[mode]));}
+});
+test('reject mismatched mode, per-question mechanic, duplicate and accepted options, wrong counts',()=>{
+  const r=request();for(const change of [x=>x.answerMode='typed',x=>x.questions[0].mechanic='tiles',x=>x.questions[0].distractors.pop(),x=>x.questions[0].distractors[0]=x.questions[0].expectedAnswer.toUpperCase(),x=>x.questions[0].distractors[0]=x.questions[0].distractors[1].toUpperCase(),x=>x.questions[0].acceptedAlternatives=[x.questions[0].distractors[0]]]){const x=response(r);change(x);assert.throws(()=>parse(r,x));}
+  for(const mode of ['typed','tiles']){const r=request('gap',words,'de',mode),x=response(r);x.questions[0].distractors=['extra'];assert.throws(()=>parse(r,x));}
+});
+test('legacy queue adapter carries exact generated answers, alternatives and distractors without mutating dictionary',()=>{
+  const r=request('gap',words,'de','mixed'), x=response(r);x.questions[0].acceptedAlternatives=['alternative'];const q=makeAIQueue(r,JSON.stringify(x));
+  assert.deepEqual(q[0].q.answers,[x.questions[0].expectedAnswer,'alternative']);assert.deepEqual(q[0].q.correctAlternatives,['alternative']);assert.deepEqual(q[0].q.distractors,x.questions[0].distractors);assert.equal(q[0].q.note,x.questions[0].explanation);assert.ok(q.every((w,i)=>w.q.aiQuestion&&w.q.autoMechanic===r.words[i].mechanic));assert.equal(words[0].questions[0].answers[0],'abbauen');
+  const noun=request('definition',[{id:'a',term:'the house',partOfSpeech:'noun'}],'en','typed');assert.equal(makeAIQueue(noun,JSON.stringify(response(noun)))[0].q.answerFormPreset,'bare-noun');
+});
