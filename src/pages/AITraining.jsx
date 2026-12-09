@@ -83,7 +83,7 @@ export default function AITraining() {
   return <section id="aiTraining" role="tabpanel" aria-labelledby="aiTrainingTab" hidden={!active}>
     <>
       <div className="card ai-training"><div className="ai-row"><h2>AI Training</h2>{source && <span className="badge">{source.language.toUpperCase()}</span>}</div>
-        <p>Створюй нові завдання зі слів свого словника за допомогою ChatGPT.</p>
+        <p>Створюй завдання зі слів свого словника за допомогою ChatGPT.</p>
         <div className="ai-settings">
           <div className="setting-block"><h3>Тип завдання</h3><Chips options={Object.entries(AI_TYPES)} selected={[type]} onChoose={setType} label="Тип завдання" /></div>
           <div className="setting-block ai-mechanics"><h3>Механіка відповіді</h3>
