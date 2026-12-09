@@ -481,3 +481,22 @@
 @media (prefers-reduced-motion: reduce) {
   #wordForm .q-optional-chevron { transition: none; }
 }
+
+/* Optional second question type, using the existing compact editor layout. */
+#wordForm .q-type-line .type-picker { flex: 3 1 0; min-width: 0; }
+#wordForm .q-type-line .q-secondary-type {
+  flex: 2 1 0;
+  width: 0;
+  min-width: 0;
+  height: 36px;
+  padding: 5px 8px;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+#wordForm .q-combined-row .q-labels { min-width: 0; }
+#wordForm .q-secondary-label { display: block; color: var(--accent); font-size: 11px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 480px) {
+  #wordForm .q-type-line { flex-wrap: wrap; }
+  #wordForm .q-type-line .type-picker { flex: 1 1 75%; }
+  #wordForm .q-type-line .q-secondary-type { flex: 1 1 100%; width: 100%; }
+}

@@ -1,4 +1,4 @@
-import { isQuestionType, migrateStoredWords } from './questionTypes.js';
+import { isQuestionType, migrateStoredWords, combinationError } from './questionTypes.js';
 // Separate learning data and application settings backups, both v1.
 export const BACKUP_VERSION = 1;
 const FORMAT = 'language-trainer-data';
@@ -42,6 +42,7 @@ function validateLanguage(d, lang) {
       assert(obj(q) && text(q.type) && str(q.prompt) && strings(q.answers) && str(q.note) && (q.enabled === undefined || typeof q.enabled === 'boolean') && (q.distractors === undefined || strings(q.distractors)) && optionalDate(q.createdAt), `${lang}: некоректне запитання «${w.term}».`);
       assert(q.correctAlternatives === undefined || strings(q.correctAlternatives), `${lang}: некоректні правильні альтернативи «${w.term}».`);
       assert(q.type === 'photo' ? photo(q.photo) : !!q.prompt.trim(), `${lang}: відсутній текст або фото «${w.term}».`);
+      assert(!combinationError(q), `${lang}: некоректна комбінація «${w.term}»: ${combinationError(q)}`);
       assert(!q.photo || photo(q.photo), `${lang}: некоректне фото «${w.term}».`);
     }
   }

@@ -1,0 +1,801 @@
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index 2b5ff72..5546c12 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -77,6 +77,10 @@ const starterWords = [
+   }
+ ]
+ const TYPES = window.languageTrainerQuestionTypes.getQuestionTypes(IS_EN)
++const { questionComponents, promptForType, combinedPrompt, combinationError, changeQuestionTypes } = window.languageTrainerQuestionTypes
++const hasType = (q, type) => questionComponents(q).includes(type)
++const questionLabel = q => questionComponents(q).map(type => TYPES[type].label).join(' + ')
++const isHiddenQuestion = q => questionComponents(q).some(type => hiddenQuestionTypes.has(type))
+ const difficultyOf = type => TYPES[type]?.difficulty || 'easy'
+ const questionMechanic = q => q.autoMechanic || 'standard'
+ const questionDifficulty = q => (q.generated ? 'hard' : difficultyOf(q.type))
+@@ -257,7 +261,7 @@ function cleanAnswerForm (preset, hint) {
+ }
+ function allowsOptionalTo (q) {
+   return IS_EN && q?.answerFormPreset === 'infinitive' &&
+-    ['definition', 'photo'].includes(q.baseType || q.type)
++    !hasType(q, 'gap') && ['definition', 'photo'].includes(q.type)
+ }
+ function answerFormText (q) {
+   const { answerFormPreset: preset, answerHint } = cleanAnswerForm(q?.answerFormPreset, q?.answerHint)
+@@ -287,7 +291,7 @@ function bareNounResult (accepted, marked, answer) {
+   if (matching.some(value => isCorrectAlternative(accepted, marked, value))) return 'marked'
+   return matching.length ? 'alternative' : 'wrong'
+ }
+-function createAnswerFormEditor (q, typeControl) {
++function createAnswerFormEditor (q, typeControl, secondaryControl) {
+   const panel = element('div', '', 'q-answer-form-settings')
+   panel.lang = 'en'
+   const saved = cleanAnswerForm(q.answerFormPreset, q.answerHint)
+@@ -296,7 +300,7 @@ function createAnswerFormEditor (q, typeControl) {
+     : [['infinitive', 'Infinitive'], ['preterite', 'Preterite'], ['participle', 'Past Participle']]
+   function available () {
+     const pos = $('wordPartOfSpeech')?.value
+-    const type = typeControl.value
++    const type = [typeControl.value, secondaryControl.value].includes('gap') ? 'gap' : [typeControl.value, secondaryControl.value].includes('photo') ? 'photo' : typeControl.value
+     if (pos === 'verb') {
+       if (type === 'definition') return ['infinitive']
+       if (type === 'gap' || type === 'photo') return forms.map(([key]) => key)
+@@ -326,7 +330,7 @@ function createAnswerFormEditor (q, typeControl) {
+     chip.type = 'button'
+     chip.setAttribute('aria-label', label)
+     chip.addEventListener('click', () => {
+-      if (!available().includes(key)) return
++      if (!available().includes(key) && selected !== key) return
+       if (key === 'bare-noun' || key === 'plural') {
+         const keys = new Set(selectedKeys().filter(value => value === 'bare-noun' || value === 'plural'))
+         if (keys.has(key)) keys.delete(key)
+@@ -341,15 +345,18 @@ function createAnswerFormEditor (q, typeControl) {
+     return [key, chip]
+   })
+   function read () {
+-    if (selected && selectedKeys().every(key => available().includes(key))) return cleanAnswerForm(selected)
++    if (selected && (selectedKeys().every(key => available().includes(key)) ||
++      ($('wordPartOfSpeech')?.value === 'verb' && forms.some(([key]) => key === selected)))) return cleanAnswerForm(selected)
+     const text = custom.value.trim()
+     if (!text) return {}
+-    if (legacyPreset && text === answerFormText({ answerFormPreset: legacyPreset, type: typeControl.value }))
+-      return cleanAnswerForm(legacyPreset)
++    if (legacyPreset) return cleanAnswerForm(legacyPreset)
+     return cleanAnswerForm('custom', text)
+   }
+   function sync () {
+     const presets = available()
++    if (legacyPreset) custom.value = answerFormText({ answerFormPreset: legacyPreset, type: typeControl.value, secondaryType: secondaryControl.value })
++    // Keep an already-selected verb form visible and removable if its component was removed.
++    if ($('wordPartOfSpeech')?.value === 'verb' && forms.some(([key]) => key === selected) && !presets.includes(selected)) presets.push(selected)
+     const visible = presets.length > 0
+     panel.toggleAttribute('data-infinitive-available', visible)
+     panel.toggleAttribute('data-bare-noun-available', presets.includes('bare-noun'))
+@@ -362,7 +369,7 @@ function createAnswerFormEditor (q, typeControl) {
+       chip.hidden = !enabled
+       chip.disabled = !enabled
+       chip.setAttribute('aria-pressed', String(enabled && selectedKeys().includes(key)))
+-      chip.title = answerFormText({ answerFormPreset: key, type: typeControl.value })
++      chip.title = answerFormText({ answerFormPreset: key, type: typeControl.value, secondaryType: secondaryControl.value })
+     }
+   }
+   custom.addEventListener('input', () => {
+@@ -412,7 +419,8 @@ function question (
+     note,
+     ...(typeof extraInfo === 'string' && extraInfo.trim() ? { extraInfo: extraInfo.trim() } : {}),
+     enabled: enabled !== false,
+-    ...(type === 'photo' && validPhoto(photo) ? { photo } : {}),
++    ...(formSpec.secondaryType ? { secondaryType: formSpec.secondaryType, secondaryPrompt: formSpec.secondaryPrompt || '' } : {}),
++    ...((type === 'photo' || formSpec.secondaryType === 'photo') && validPhoto(photo) ? { photo } : {}),
+     distractors: uniqueOptions(distractors),
+     createdAt: creationDate(createdAt)
+   }
+@@ -1101,7 +1109,7 @@ function updateDuplicate () {
+ // The answer-choice mechanism is shared by the supported question types.
+ function dictionaryCandidates (word, type) {
+   if (explicitType(type)) {
+-    const same = uniqueOptions((word.questions || []).filter(q => q.type === type).flatMap(q => q.answers || []))
++    const same = uniqueOptions((word.questions || []).filter(q => hasType(q, type)).flatMap(q => q.answers || []))
+     if (same.length) return same
+   }
+   return uniqueOptions([word.term])
+@@ -1187,6 +1195,7 @@ function initTrainingMechanics() {
+     for (const box of editors()) {
+       const select = box.querySelector('.q-type')
+       fillTypes(select, select.value)
++      box.refreshCombinationTypes?.()
+     }
+     $('questionTypeVisibilityStatus').textContent = ''
+     for (const i of $('typeFilters').querySelectorAll('input[type=checkbox]')) i.checked = true
+@@ -1859,12 +1868,33 @@ function addEditor (q = null, activate = true) {
+   fillTypes(select, q.type)
+   const typeLine = element('div', '', 'q-type-line')
+   const typeBadge = element('span', '', 'type-static-badge')
+-  typeLine.append(typeBadge, makeTypePicker(select))
++  const secondary = document.createElement('select')
++  secondary.className = 'q-secondary-type'
++  secondary.setAttribute('aria-label', 'Комбінація (необов’язково)')
++  function fillSecondary (value = '') {
++    secondary.replaceChildren()
++    const none = element('option', '+ Комбінація')
++    none.value = ''
++    secondary.append(none)
++    for (const [id, info] of availableTypes(value)) {
++      if (id === select.value) continue
++      const option = element('option', '+ ' + (id === 'photo' ? 'Фото' : info.label))
++      option.value = id
++      secondary.append(option)
++    }
++    secondary.value = value !== select.value && [...secondary.options].some(o => o.value === value) ? value : ''
++  }
++  fillSecondary(q.secondaryType)
++  typeLine.append(typeBadge, makeTypePicker(select), secondary)
+   box.append(typeLine)
+   const prompt = document.createElement('textarea')
+   prompt.className = 'q-prompt'
+   prompt.value = q.prompt
+-  prompt.required = true
++  const secondaryPrompt = document.createElement('textarea')
++  secondaryPrompt.className = 'q-secondary-prompt'
++  secondaryPrompt.value = q.secondaryPrompt || ''
++  const promptDrafts = new Map([[q.type, q.prompt]])
++  if (q.secondaryType) promptDrafts.set(q.secondaryType, secondaryPrompt.value)
+   const answer = document.createElement('textarea')
+   answer.className = 'q-answers'
+   answer.value = q.answers[0] || ''
+@@ -1952,6 +1982,8 @@ function addEditor (q = null, activate = true) {
+   }
+   const questionField = field('Текст запитання', prompt, true)
+   const promptLabel = questionField.querySelector('.q-numbered-title')
++  const secondaryField = field('Додатковий текст', secondaryPrompt, true)
++  const secondaryLabel = secondaryField.querySelector('.q-numbered-title')
+   const photoField = element('div', '', 'photo-field')
+   photoField.append(element('label', 'Фото для запитання'))
+   const upload = element('div', '', 'photo-upload'),
+@@ -1968,7 +2000,7 @@ function addEditor (q = null, activate = true) {
+   const photoStatus = element('p', '', 'hint')
+   box.photoData = validPhoto(q.photo) ? q.photo : ''
+   box.photoBusy = false
+-  const pickPhoto = makeButton('', () => file.click())
++  const pickPhoto = makeButton('', () => file.click(), 'q-pick-photo')
+   pickPhoto.append(icon('photo'), document.createTextNode(''))
+   const removePhoto = iconButton(
+     'trash',
+@@ -2002,15 +2034,18 @@ function addEditor (q = null, activate = true) {
+   }
+   file.addEventListener('change', async () => {
+     const selected = file.files[0]
+-    if (!selected) return
++    if (!selected || box.photoBusy) return
+     box.photoBusy = true
+     showPhoto('Обробка фото…')
+     try {
+-      box.photoData = await compressPhoto(selected)
++      const data = await compressPhoto(selected)
++      if (!box.isConnected) return
++      box.photoData = data
+       box.photoBusy = false
+       showPhoto()
+       renumber()
+     } catch (err) {
++      if (!box.isConnected) return
+       box.photoBusy = false
+       showPhoto(err.message || 'Не вдалося завантажити фото.')
+     } finally {
+@@ -2020,7 +2055,7 @@ function addEditor (q = null, activate = true) {
+   showPhoto()
+   const hint = element('p', '', 'hint')
+   questionField.append(hint)
+-  const formEditor = createAnswerFormEditor(q, select)
++  const formEditor = createAnswerFormEditor(q, select, secondary)
+   const promptFooter = questionField.querySelector('.q-numbered-footer')
+   if (promptFooter) promptFooter.append(formEditor.panel)
+   else questionField.append(formEditor.panel)
+@@ -2044,9 +2079,27 @@ function addEditor (q = null, activate = true) {
+   const noteField = field('Пояснення після відповіді', note, true)
+   fields.append(compactOptionalField(note, noteField))
+   box.append(fields)
+-  let previousType = q.type
++  let previousType = q.type, previousSecondary = secondary.value
++  let usedCombination = !!previousSecondary
+   function update () {
+     const type = select.value
++    const next = changeQuestionTypes(previousType, previousSecondary, type, secondary.value)
++    promptDrafts.set(previousType, prompt.value)
++    if (previousSecondary) promptDrafts.set(previousSecondary, secondaryPrompt.value)
++    fillSecondary(next.secondaryType)
++    if (type !== previousType || secondary.value !== previousSecondary) {
++      if (!usedCombination && !secondary.value) {
++        // A plain type change has always kept the existing text. Do not copy it
++        // to an inactive draft or introduce a new confirmation for old workflows.
++        promptDrafts.delete(previousType)
++        promptDrafts.set(type, prompt.value)
++      } else {
++        prompt.value = promptDrafts.get(type) || ''
++      }
++      secondaryPrompt.value = promptDrafts.get(secondary.value) || ''
++    }
++    usedCombination ||= !!secondary.value
++    previousSecondary = secondary.value
+     if (explicitType(type) && !explicitType(previousType) && autoAnswer) {
+       const lines = answerLines(answer.value)
+       if (lines.length && normalize(lines[0]) === normalize(lastAutoTerm))
+@@ -2064,11 +2117,30 @@ function addEditor (q = null, activate = true) {
+     distractorHint.textContent =
+       'Решту добере словник, спочатку за спільними тегами.'
+     box.syncAnswer()
+-    photoField.hidden = type !== 'photo'
+-    promptLabel.textContent =
+-      type === 'photo' ? 'Підказка до фото (необов’язково)' : 'Текст запитання'
+-    prompt.required = type !== 'photo'
++    const combined = !!secondary.value
++    const photoActive = type === 'photo' || secondary.value === 'photo'
++    photoField.hidden = !photoActive
++    if (photoActive) {
++      const photoHost = type === 'photo' ? questionField : secondaryField
++      if (photoField.nextElementSibling !== photoHost) fields.insertBefore(photoField, photoHost)
++    }
++    secondaryField.hidden = !combined
++    const labelFor = (id, additional = false) => id === 'photo'
++      ? 'Підказка до фото (необов’язково)'
++      : id === 'gap' && (combined || additional) ? 'Текст із пропуском'
++      : id === 'definition' && (combined || additional) ? 'Пояснення слова'
++      : 'Текст запитання'
++    promptLabel.textContent = labelFor(type)
+     prompt.placeholder = TYPES[type].placeholder
++    secondaryLabel.textContent = combined ? labelFor(secondary.value, true) : 'Додатковий текст'
++    secondaryPrompt.placeholder = combined ? TYPES[secondary.value].placeholder : ''
++    secondaryPrompt.numberedRefresh()
++    // One grammar/hint editor, below the last visible text field.
++    const formHost = combined ? secondaryField : (promptFooter || questionField)
++    if (formEditor.panel.parentNode !== formHost) formHost.append(formEditor.panel)
++    const hintHost = combined ? secondaryField : questionField
++    if (hint.parentNode !== hintHost) hintHost.insertBefore(hint, formEditor.panel.parentNode === hintHost ? formEditor.panel : null)
++    formEditor.panel.syncInfinitive()
+     const explicit = explicitType(type)
+     answer.required = explicit
+     answer.placeholder = explicit
+@@ -2077,17 +2149,26 @@ function addEditor (q = null, activate = true) {
+     prompt.numberedRefresh()
+     answer.numberedRefresh()
+     hint.textContent =
+-      type === 'gap'
++      (type === 'gap' || secondary.value === 'gap')
+         ? 'Познач пропуск як ___. За потреби заміни основну відповідь на потрібну граматичну форму.'
+         : explicit
+         ? 'Вкажи очікувану відповідь.'
+         : 'За замовчуванням відповідь — слово зі словника.'
+     typeBadge.replaceChildren(typeIcon(type))
+-    typeBadge.title = TYPES[type].label
++    typeBadge.title = questionLabel({ type, secondaryType: secondary.value })
+     renumber()
+   }
+   select.addEventListener('change', update)
++  secondary.addEventListener('change', update)
+   prompt.addEventListener('input', renumber)
++  secondaryPrompt.addEventListener('input', renumber)
++  box.refreshCombinationTypes = () => fillSecondary(secondary.value)
++  box.readCombination = () => ({ secondaryType: secondary.value, secondaryPrompt: secondaryPrompt.value.trim() })
++  box.hasInactiveContent = () => {
++    const active = [select.value, secondary.value]
++    return [...promptDrafts].some(([id, value]) => !active.includes(id) && value.trim()) ||
++      (!active.includes('photo') && !!box.photoData)
++  }
+   $('questionEditors').append(box)
+   update()
+   if (activate) selectEditor(box)
+@@ -2104,6 +2185,7 @@ function renumber () {
+       all.length
+     }`
+     const type = box.querySelector('.q-type').value
++    const secondaryType = box.readCombination().secondaryType
+     const row = element(
+       'div',
+       '',
+@@ -2112,6 +2194,9 @@ function renumber () {
+     const pick = makeButton('', () => selectEditor(box), 'question-pick')
+     pick.setAttribute('aria-pressed', String(box === activeEditor))
+     const labels = element('span', '', 'q-labels')
++    pick.title = questionLabel({ type, secondaryType })
++    pick.setAttribute('aria-label', pick.title + (box.questionEnabled ? '' : ' · вимкнено'))
++    if (secondaryType) row.classList.add('q-combined-row')
+     labels.append(
+       element(
+         'span',
+@@ -2120,17 +2205,21 @@ function renumber () {
+       ),
+       element(
+         'span',
+-        box.querySelector('.q-prompt').value ||
+-          (type === 'photo' && box.photoData
++        box.querySelector('.q-prompt').value || box.querySelector('.q-secondary-prompt').value ||
++          (box.photoData
+             ? 'Фото додано'
+             : 'Нове запитання'),
+         'q-snippet'
+       )
+     )
++    if (secondaryType) {
++      const additional = element('span', '+ ' + (secondaryType === 'photo' ? 'Фото' : TYPES[secondaryType].label), 'q-secondary-label')
++      labels.insertBefore(additional, labels.lastChild)
++    }
+     pick.append(typeIcon(type), labels)
+     const del = iconButton('trash', `Видалити запитання ${i + 1}`, () => {
+       if (
+-        (box.querySelector('.q-prompt').value.trim() || box.photoData) &&
++        (box.querySelector('.q-prompt').value.trim() || box.querySelector('.q-secondary-prompt').value.trim() || box.photoData || box.hasInactiveContent()) &&
+         !confirm('Видалити це запитання?')
+       )
+         return
+@@ -2390,7 +2479,7 @@ function photoPreview (q) {
+   return img
+ }
+ function updateQuestionSummary (summary, w) {
+-  const active = w.questions.filter(q => q.enabled !== false && !hiddenQuestionTypes.has(q.type)).length
++  const active = w.questions.filter(q => q.enabled !== false && !isHiddenQuestion(q)).length
+   summary.replaceChildren(
+     element('span', `Запитань: ${w.questions.length}`, 'dictionary-question-count'),
+     element('span', `У тесті: ${active} / ${w.questions.length}`, 'question-summary' + (active ? '' : ' is-empty'))
+@@ -2483,14 +2572,14 @@ function render () {
+       const heading = element('div', '', 'preview-heading')
+       heading.append(
+         element('span', String(questionIndex + 1).padStart(2, '0'), 'preview-number'),
+-        element('span', TYPES[q.type].label + (hiddenQuestionTypes.has(q.type) ? ' · Приховано' : ''), 'badge')
++        element('span', questionLabel(q) + (isHiddenQuestion(q) ? ' · Приховано' : ''), 'badge')
+       )
+       content.append(
+         heading,
+-        element('div', q.prompt, 'preview-prompt'),
++        element('div', combinedPrompt(q), 'preview-prompt'),
+         element('div', 'Очікувана відповідь: ' + answersFor(w, q)[0], 'preview-answer')
+       )
+-      if (q.type === 'photo' && q.photo)
++      if (hasType(q, 'photo') && q.photo)
+         content.insertBefore(photoPreview(q), content.lastChild)
+       const formText = answerFormText(q)
+       if (formText) content.append(element('div', `Answer: ${formText}`, 'hint'))
+@@ -2604,6 +2693,7 @@ $('term').addEventListener('input', () => {
+ })
+ $('wordForm').addEventListener('submit', async e => {
+   e.preventDefault()
++  if (writeBusy) return
+   addDraftTag()
+   const term = $('term').value.trim(),
+     all = editors(),
+@@ -2620,7 +2710,7 @@ $('wordForm').addEventListener('submit', async e => {
+       savedQuestionCreationDate(box.isNewQuestion, box.sourceQuestion, savedAt),
+       '',
+       box.readCorrectAlternatives(),
+-      box.readAnswerSpec()
++      { ...box.readAnswerSpec(), ...box.readCombination() }
+     )
+   )
+   function fail (msg, box, selector) {
+@@ -2662,8 +2752,8 @@ $('wordForm').addEventListener('submit', async e => {
+       fail(`Запитання ${i + 1}: фото ще обробляється.`, all[i], '.q-type')
+       return
+     }
+-    if (q.type === 'photo' && !q.photo) {
+-      fail(`Запитання ${i + 1}: завантаж фото.`, all[i], '.q-type')
++    if (hasType(q, 'photo') && !q.photo) {
++      fail(`Запитання ${i + 1}: завантаж фото.`, all[i], '.q-pick-photo')
+       return
+     }
+     if (q.type !== 'photo' && !q.prompt) {
+@@ -2678,8 +2768,16 @@ $('wordForm').addEventListener('submit', async e => {
+       )
+       return
+     }
+-    if (q.type === 'gap' && !q.prompt.includes('___')) {
+-      fail(`Запитання ${i + 1}: познач пропуск як ___.`, all[i], '.q-prompt')
++    if (q.secondaryType && q.secondaryType !== 'photo' && !q.secondaryPrompt.trim()) {
++      fail(`Запитання ${i + 1}: введи додатковий текст.`, all[i], '.q-secondary-prompt')
++      return
++    }
++    if (hasType(q, 'gap') && !promptForType(q, 'gap').includes('___')) {
++      fail(`Запитання ${i + 1}: познач пропуск як ___.`, all[i], q.type === 'gap' ? '.q-prompt' : '.q-secondary-prompt')
++      return
++    }
++    if (combinationError(q)) {
++      fail(`Запитання ${i + 1}: ${combinationError(q)}`, all[i], '.q-secondary-type')
+       return
+     }
+     {
+@@ -2701,6 +2799,7 @@ $('wordForm').addEventListener('submit', async e => {
+       }
+     }
+   }
++  if (all.some(box => box.hasInactiveContent()) && !confirm('Неактивні компоненти містять текст або фото. Зберегти слово без цих компонентів?')) return
+   const data = { term, questions: qs, tags: [...draftTags], extraInfo: $('wordExtraInfo').value.trim(),
+     partOfSpeech: cleanPartOfSpeech($('wordPartOfSpeech')?.value) }
+   const next = editing
+@@ -2841,7 +2940,7 @@ function eligibleWords (source = words) {
+     .map(w => ({
+       ...w,
+       questions: w.questions.filter(
+-        q => q.enabled !== false && types.has(q.type) &&
++        q => q.enabled !== false && questionComponents(q).every(type => types.has(type)) &&
+           questionInCreationPeriod(w, q, start, now.getTime(), includeNewQuestions, includeOldQuestions)
+       )
+     }))
+@@ -3413,22 +3512,46 @@ function showQuestion () {
+   $('testProgress').max = queue.length
+   $('testProgress').value = index
+   $('questionType').textContent =
+-    TYPES[q.type].label +
++    questionLabel(q) +
+     ' · ' +
+     questionDifficultyLabel(q) +
+     (q.generated ? ' · Авто' : '')
+-  $('prompt').textContent = q.prompt
++  $('prompt').textContent = combinedPrompt(q)
+   showAnswerFormHint(q)
+   const photo = $('questionPhoto')
+-  photo.hidden = !q.photo
++  const photoErrorId = 'ltQuestionPhotoError'
++  let photoError = $(photoErrorId)
++  if (!photoError) {
++    photoError = element('p', 'Фото недоступне. Використай текст запитання.', 'hint')
++    photoError.id = photoErrorId
++    photoError.setAttribute('role', 'status')
++    photo.after(photoError)
++  }
++  photoError.hidden = true
++  photo.onerror = photo.onload = null
++  photo.hidden = !hasType(q, 'photo') || !q.photo
+   if (photo.hidden) photo.removeAttribute('src')
+-  else photo.src = q.photo
++  else {
++    if (q.secondaryType) {
++      photo.onerror = () => {
++        if (queue[index]?.q !== q || (photo.complete && photo.naturalWidth)) return
++        photo.hidden = true
++        photoError.hidden = false
++      }
++      photo.onload = () => {
++        if (queue[index]?.q !== q) return
++        photo.hidden = false
++        photoError.hidden = true
++      }
++    }
++    photo.src = q.photo
++  }
+   renderRoundMechanic()
+ }
+ function renderRoundMechanic (manual = false) {
+   cancelDelay()
+   const w = queue[index], q = w.q
+-  $('instruction').textContent = roundMode === 'typed' ? 'Впиши слово або вираз без підказок.' : roundMode === 'tiles' ? 'Склади правильну відповідь із частин.' : roundMode === 'spelling' ? 'Обери правильну відповідь серед схожих за написанням.' : choiceInstruction(q.type)
++  $('instruction').textContent = roundMode === 'typed' ? 'Впиши слово або вираз без підказок.' : roundMode === 'tiles' ? 'Склади правильну відповідь із частин.' : roundMode === 'spelling' ? 'Обери правильну відповідь серед схожих за написанням.' : choiceInstruction(hasType(q, 'gap') ? 'gap' : q.type)
+   updateAnswerModeButton()
+   const input = $('answer'),
+     choices = $('gapChoices')
+@@ -3561,8 +3684,8 @@ function check (skip = false, acceptAlternative = false) {
+   else errors.push({ ...w, answer: skip ? '' : answer })
+   roundAnswers.push({
+     term: w.term,
+-    type: TYPES[q.type].label,
+-    prompt: q.prompt,
++    type: questionLabel(q),
++    prompt: combinedPrompt(q),
+     answer: skip ? '' : answer,
+     ...(answerFormText(q) ? { answerFormText: answerFormText(q) } : {}),
+     ...(verdict === 'exact' && roundMode === 'typed' && optionalToMatch(q, accepted[0], answer) ? { normalizedInfinitive: true } : {}),
+@@ -3579,18 +3702,18 @@ function check (skip = false, acceptAlternative = false) {
+     ...(typeof w.extraInfo === 'string' && w.extraInfo.trim() ? { extraInfo: w.extraInfo } : {}),
+     difficulty: questionDifficulty(q),
+     mechanic: verdict === 'alternative' ? 'typed' : roundMode,
+-    ...(q.photo ? { photo: q.photo } : {})
++    ...(hasType(q, 'photo') && q.photo ? { photo: q.photo } : {})
+   })
+   $('feedback').textContent =
+     (isMarkedCorrect() ? 'Правильно! Альтернативну відповідь зараховано.' : verdict === 'alternative' ? 'Допустиму відповідь зараховано.' : ok ? 'Правильно!' : skip ? 'Без відповіді.' : 'Неправильно за записаними варіантами.') +
+     '\nОчікувана відповідь: ' + accepted[0]
+   $('feedback').className = verdict === 'alternative' ? 'lt-alternative-feedback' : ok ? 'good' : 'bad'
+   $('review').append(element('strong', 'Слово: ' + w.term))
+-  if (q.prompt.includes('___') && (q.type === 'gap' || q.baseType === 'gap'))
++  if (hasType(q, 'gap') && promptForType(q, 'gap').includes('___'))
+     $('review').append(
+       element(
+         'p',
+-        q.prompt.replaceAll('___', () => accepted[0])
++        promptForType(q, 'gap').replaceAll('___', () => accepted[0])
+       )
+     )
+   if (q.note) {
+@@ -3669,8 +3792,8 @@ async function finish () {
+     for (const w of errors) {
+       const li = element('li', '', 'error-item')
+       li.append(
+-        element('strong', w.term + ' · ' + TYPES[w.q.type].label),
+-        element('p', w.q.prompt),
++        element('strong', w.term + ' · ' + questionLabel(w.q)),
++        element('p', combinedPrompt(w.q)),
+         element('p', 'Твоя відповідь: ' + (w.answer || '—'), 'bad'),
+         element(
+           'p',
+@@ -3678,7 +3801,7 @@ async function finish () {
+           'good'
+         )
+       )
+-      if (w.q.type === 'photo' && w.q.photo)
++      if (hasType(w.q, 'photo') && w.q.photo)
+         li.insertBefore(photoPreview(w.q), li.children[2])
+       ul.append(li)
+     }
+@@ -3917,8 +4040,10 @@ function hasDraft () {
+         b =>
+           b.photoData ||
+           b.photoBusy ||
++          b.readCombination().secondaryType ||
++          b.hasInactiveContent() ||
+           b.readAnswerSpec?.().answerFormPreset ||
+-          ['.q-prompt', '.q-answers', '.q-note', '.q-distractors', '.q-alternatives'].some(sel =>
++          ['.q-prompt', '.q-secondary-prompt', '.q-answers', '.q-note', '.q-distractors', '.q-alternatives'].some(sel =>
+             b.querySelector(sel).value.trim()
+           )
+       )
+@@ -4032,7 +4157,8 @@ function prepareDictionaryImport (data, currentWords, language) {
+         fail(`Некоректне запитання слова «${term}».`)
+       if (q.type === 'photo' ? !validPhoto(q.photo) : !q.prompt.trim())
+         fail(`Відсутній текст або фото запитання слова «${term}».`)
+-      if (q.type === 'gap' && !q.prompt.includes('___'))
++      if (combinationError(q)) fail(`Некоректна комбінація у слові «${term}»: ${combinationError(q)}`)
++      if (hasType(q, 'gap') && !promptForType(q, 'gap').includes('___'))
+         fail(`У запитанні слова «${term}» відсутній пропуск ___.`)
+ 
+       if (!Object.hasOwn(TYPES, q.type)) fail(`Непідтримуваний тип «${q.type}» у слові «${term}».`)
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+index 42f4bca..d4d8984 100644
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -1,10 +1,10 @@
+-import { getQuestionTypes, migrateStoredWords } from './services/questionTypes.js';
++import { getQuestionTypes, migrateStoredWords, questionComponents, promptForType, combinedPrompt, combinationError, changeQuestionTypes } from './services/questionTypes.js';
+ // Temporary compatibility layer. Execute classic scripts in their original order.
+ // This keeps shared state and initialization timing intact during migration.
+ let loading;
+ 
+ export function loadLegacy() {
+-  window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords });
++  window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords, questionComponents, promptForType, combinedPrompt, combinationError, changeQuestionTypes });
+   if (!loading) {
+     loading = (async () => {
+       for (const file of ["script.js", "audio.js", "main.js"]) {
+@@ -12,7 +12,7 @@ export function loadLegacy() {
+           const script = document.createElement("script");
+           const legacyUrl = new URL(`legacy/${file}`, document.baseURI);
+           if (file === 'script.js') legacyUrl.searchParams.set('ui', 'word-info-correct-alternatives-1');
+-          if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'verb-ing-form-9');
++          if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'combined-question-types-1');
+           script.src = legacyUrl.href;
+           script.async = false;
+           script.onload = resolve;
+diff --git a/src/numbered-question-fields.css b/src/numbered-question-fields.css
+index 195ab4a..8ac654f 100644
+--- a/src/numbered-question-fields.css
++++ b/src/numbered-question-fields.css
+@@ -481,3 +481,22 @@
+ @media (prefers-reduced-motion: reduce) {
+   #wordForm .q-optional-chevron { transition: none; }
+ }
++
++/* Optional second question type, using the existing compact editor layout. */
++#wordForm .q-type-line .type-picker { flex: 3 1 0; min-width: 0; }
++#wordForm .q-type-line .q-secondary-type {
++  flex: 2 1 0;
++  width: 0;
++  min-width: 0;
++  height: 36px;
++  padding: 5px 8px;
++  text-overflow: ellipsis;
++  font-size: 13px;
++}
++#wordForm .q-combined-row .q-labels { min-width: 0; }
++#wordForm .q-secondary-label { display: block; color: var(--accent); font-size: 11px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
++@media (max-width: 480px) {
++  #wordForm .q-type-line { flex-wrap: wrap; }
++  #wordForm .q-type-line .type-picker { flex: 1 1 75%; }
++  #wordForm .q-type-line .q-secondary-type { flex: 1 1 100%; width: 100%; }
++}
+diff --git a/src/services/backup.js b/src/services/backup.js
+index 1250dff..39a227e 100644
+--- a/src/services/backup.js
++++ b/src/services/backup.js
+@@ -1,4 +1,4 @@
+-import { isQuestionType, migrateStoredWords } from './questionTypes.js';
++import { isQuestionType, migrateStoredWords, combinationError } from './questionTypes.js';
+ // Separate learning data and application settings backups, both v1.
+ export const BACKUP_VERSION = 1;
+ const FORMAT = 'language-trainer-data';
+@@ -42,6 +42,7 @@ function validateLanguage(d, lang) {
+       assert(obj(q) && text(q.type) && str(q.prompt) && strings(q.answers) && str(q.note) && (q.enabled === undefined || typeof q.enabled === 'boolean') && (q.distractors === undefined || strings(q.distractors)) && optionalDate(q.createdAt), `${lang}: некоректне запитання «${w.term}».`);
+       assert(q.correctAlternatives === undefined || strings(q.correctAlternatives), `${lang}: некоректні правильні альтернативи «${w.term}».`);
+       assert(q.type === 'photo' ? photo(q.photo) : !!q.prompt.trim(), `${lang}: відсутній текст або фото «${w.term}».`);
++      assert(!combinationError(q), `${lang}: некоректна комбінація «${w.term}»: ${combinationError(q)}`);
+       assert(!q.photo || photo(q.photo), `${lang}: некоректне фото «${w.term}».`);
+     }
+   }
+diff --git a/src/services/questionTypes.js b/src/services/questionTypes.js
+index c2b7b0e..eb13b93 100644
+--- a/src/services/questionTypes.js
++++ b/src/services/questionTypes.js
+@@ -24,7 +24,7 @@ export function getQuestionTypes(isEn = false) {
+   return Object.freeze(types);
+ }
+ const supported = getQuestionTypes();
+-export const isQuestionType = id => Object.hasOwn(supported, id);
++export const isQuestionType = id => typeof id === 'string' && Object.hasOwn(supported, id);
+ 
+ // Compatibility only: preserve old questions without recreating their types.
+ // Unknown old questions are disabled for review, not deleted.
+@@ -36,7 +36,11 @@ export function migrateStoredWords(words) {
+     let wordChanged = false;
+     const questions = w.questions.map(q => {
+       if (!q || typeof q !== 'object') throw new Error('Некоректне запитання.');
+-      if (isQuestionType(q.type)) return q;
++      if (isQuestionType(q.type)) {
++        const error = combinationError(q);
++        if (error) throw new Error('Некоректна комбінація: ' + w.term + '. ' + error);
++        return q;
++      }
+       if (typeof q.prompt !== 'string' || !Array.isArray(q.answers)) throw new Error('Старе запитання потребує ручного відновлення: ' + w.term);
+       const photo = typeof q.photo === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(q.photo);
+       if (!photo && !q.prompt.trim()) throw new Error('Старе запитання не має тексту або фото: ' + w.term);
+@@ -48,3 +52,42 @@ export function migrateStoredWords(words) {
+   });
+   return { words: changed ? next : words, changed };
+ }
++
++// A combination is one question with one answer. The primary type retains its
++// existing prompt; secondaryPrompt belongs only to secondaryType.
++export function questionComponents(q) {
++  const primary = q.type;
++  return isQuestionType(q.secondaryType) && q.secondaryType !== primary
++    ? [primary, q.secondaryType] : [primary];
++}
++export function promptForType(q, type) {
++  if (q.type === type) return q.prompt || '';
++  if (q.secondaryType === type) return q.secondaryPrompt || '';
++  return '';
++}
++export function combinedPrompt(q) {
++  if (questionComponents(q).length === 1) return q.prompt;
++  return questionComponents(q).map(type => promptForType(q, type)).filter(value => value.trim()).join('\n\n');
++}
++export function combinationError(q) {
++  if (q.secondaryType == null || q.secondaryType === '') {
++    return q.secondaryPrompt != null && q.secondaryPrompt !== '' ? 'Додатковий текст без типу.' : '';
++  }
++  if (!isQuestionType(q.type) || !isQuestionType(q.secondaryType) || q.type === q.secondaryType)
++    return 'Обери два різні підтримувані типи.';
++  if (typeof q.secondaryPrompt !== 'string' || typeof q.prompt !== 'string')
++    return 'Некоректний текст компонента.';
++  for (const type of questionComponents(q)) {
++    const prompt = promptForType(q, type);
++    if (type !== 'photo' && !prompt.trim()) return 'Заповни текст обох компонентів.';
++    if (type === 'gap' && !prompt.includes('___')) return 'Познач пропуск як ___.';
++    if (type === 'photo' && !(typeof q.photo === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(q.photo)))
++      return 'Додай фото.';
++  }
++  return '';
++}
++export function changeQuestionTypes(previousPrimary, previousSecondary, primary, secondary) {
++  // Choosing the current secondary as primary swaps roles rather than dropping content.
++  if (primary !== previousPrimary && primary === previousSecondary) secondary = previousPrimary;
++  return { type: primary, secondaryType: isQuestionType(secondary) && secondary !== primary ? secondary : '' };
++}
+diff --git a/tests/combined-questions.test.mjs b/tests/combined-questions.test.mjs
+new file mode 100644
+index 0000000..1f17bc9
+--- /dev/null
++++ b/tests/combined-questions.test.mjs
+@@ -0,0 +1,108 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import vm from 'node:vm';
++import * as types from '../src/services/questionTypes.js';
++import { validateBackup } from '../src/services/backup.js';
++
++const photo = 'data:image/png;base64,iVBORw0KGgo=';
++const prompts = { gap: 'Sport hilft, Stress ___.', definition: 'Stress reduzieren.', photo: '' };
++const record = (primary, secondary) => ({
++  type: primary, prompt: prompts[primary], answers: ['abzubauen', 'reduzieren'], note: 'Hinweis',
++  enabled: true, distractors: ['aufbauen'], createdAt: '2026-12-08T12:00:00.000Z',
++  answerFormPreset: 'infinitive', correctAlternatives: ['reduzieren'],
++  ...(secondary ? { secondaryType: secondary, secondaryPrompt: prompts[secondary] } : {}),
++  ...([primary, secondary].includes('photo') ? { photo } : {})
++});
++const word = q => ({ id: 'word-id', term: 'abbauen', tags: [], questions: [q] });
++const backup = q => ({ format: 'language-trainer-data', version: 1, exportedAt: '2026-12-08T12:00:00.000Z', languages: { de: { words: [word(q)], testHistory: [] }, en: { words: [], testHistory: [] } } });
++
++// Exercise the real legacy constructor, normalizer, grading and import validator
++// without requiring a DOM or a running Vite server.
++const source = readFileSync(new URL('../public/legacy/script.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
++function section(start, end) {
++  const a = source.indexOf(start), b = source.indexOf(end, a + start.length);
++  assert.ok(a >= 0 && b > a, `Missing legacy section: ${start}`);
++  return source.slice(a, b);
++}
++function legacy(isEn = false) {
++  const ctx = vm.createContext({ IS_EN: isEn, TYPES: types.getQuestionTypes(isEn), ...types });
++  vm.runInContext([
++    "const hasType = (q, type) => questionComponents(q).includes(type)",
++    section('function validPhoto (', 'function creationPeriodStart ('),
++    section('function importedCreationDate (', 'function createAnswerFormEditor ('),
++    section('function question (', 'async function compressPhoto ('),
++    section('function cleanQuestion (', 'function upgrade ('),
++    section('function answersFor (', 'function duplicateTerm ('),
++    section('function explicitType (', 'function fillTypes ('),
++    section('function normalize (', 'function check ('),
++    section('function prepareDictionaryImport (', 'const dictionaryImportButton')
++  ].join('\n'), ctx);
++  return ctx;
++}
++const plain = x => JSON.parse(JSON.stringify(x));
++const ctx = legacy();
++const importDictionary = q => ctx.prepareDictionaryImport({ format: 'language-trainer-dictionary', version: 1, language: 'de', words: [word(q)] }, [], 'de');
++for (const primary of Object.keys(prompts)) {
++  test(`legacy single: ${primary}`, () => {
++    const q = record(primary);
++    assert.deepEqual(types.questionComponents(q), [primary]);
++    assert.equal(types.combinedPrompt(q), q.prompt);
++    assert.equal(types.combinationError(q), '');
++    assert.deepEqual(plain(ctx.cleanQuestion(q)), q);
++    assert.deepEqual(validateBackup(backup(q)).languages.de.words[0].questions[0], q);
++  });
++  for (const secondary of Object.keys(prompts).filter(t => t !== primary)) {
++    test(`round-trip ${primary} + ${secondary}`, () => {
++      const q = record(primary, secondary);
++      assert.deepEqual(types.questionComponents(q), [primary, secondary]);
++      assert.equal(types.combinationError(q), '');
++      assert.equal(types.combinedPrompt(q), [prompts[primary], prompts[secondary]].filter(Boolean).join('\n\n'));
++      if ([primary, secondary].includes('gap')) assert.equal(types.promptForType(q, 'gap'), prompts.gap);
++      assert.deepEqual(plain(ctx.cleanQuestion(q)), q);
++      assert.deepEqual(plain(importDictionary(q).next[0].questions[0]), q);
++      assert.deepEqual(validateBackup(backup(q)).languages.de.words[0].questions[0], q);
++      const original = [word(q)];
++      const migrated = types.migrateStoredWords(original);
++      assert.strictEqual(migrated.words, original);
++      assert.equal(migrated.changed, false);
++      assert.equal(ctx.answerVerdict(q.answers, 'abzubauen', true, false, q.correctAlternatives, q), 'exact');
++      assert.equal(ctx.answerVerdict(q.answers, 'reduzieren', true, false, q.correctAlternatives, q), 'exact');
++      assert.equal(ctx.answerVerdict(q.answers, 'aufbauen', true, false, q.correctAlternatives, q), 'wrong');
++      assert.deepEqual(types.changeQuestionTypes(primary, secondary, secondary, secondary), { type: secondary, secondaryType: primary });
++    });
++  }
++}
++for (const [name, q] of [
++  ['duplicate type', { ...record('gap','definition'), secondaryType: 'gap' }],
++  ['unknown type', { ...record('gap','definition'), secondaryType: 'toString' }],
++  ['non-string secondary type', { ...record('gap','definition'), secondaryType: ['definition'] }],
++  ['missing additional text', { ...record('gap','definition'), secondaryPrompt: ' ' }],
++  ['missing secondary gap marker', { ...record('definition','gap'), secondaryPrompt: 'No blank' }],
++  ['missing secondary photo', { ...record('gap','photo'), photo: undefined }],
++  ['orphan text', { ...record('gap'), secondaryPrompt: 'orphan' }],
++  ['non-string secondary text', { ...record('gap','definition'), secondaryPrompt: 1 }],
++]) {
++  test(`reject ${name} without discarding data`, () => {
++    assert.ok(types.combinationError(q));
++    assert.throws(() => types.migrateStoredWords([word(q)]));
++    assert.throws(() => validateBackup(backup(q)));
++    assert.throws(() => importDictionary(q));
++  });
++}
++test('English infinitive: optional to only if no gap context', () => {
++  const en = legacy(true);
++  const q = { ...record('definition','photo'), answers: ['to overcome'], answerFormPreset: 'infinitive' };
++  assert.equal(en.answerVerdict(q.answers, 'overcome', true, false, [], q), 'exact');
++  for (const gap of [{...q, type: 'gap'}, {...q, secondaryType: 'gap'}])
++    assert.equal(en.answerVerdict(gap.answers, 'overcome', true, false, [], gap), 'wrong');
++});
++test('English plural without article remains one shared grading rule', () => {
++  const en = legacy(true), q = { ...record('photo','gap'), answers: ['the windows'], answerFormPreset: 'bare-plural' };
++  assert.equal(en.answerVerdict(q.answers, 'windows', true, false, [], q), 'exact');
++  assert.equal(en.answerVerdict(q.answers, 'the windows', true, false, [], q), 'wrong');
++});
++test('disable combination and exclude duplicate selector value', () => {
++  assert.deepEqual(types.changeQuestionTypes('gap','photo','gap',''), { type: 'gap', secondaryType: '' });
++  assert.deepEqual(types.changeQuestionTypes('gap','','gap','gap'), { type: 'gap', secondaryType: '' });
++});
