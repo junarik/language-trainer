@@ -77,7 +77,7 @@ const starterWords = [
   }
 ]
 const TYPES = window.languageTrainerQuestionTypes.getQuestionTypes(IS_EN)
-const { questionComponents, promptForType, combinedPrompt, combinationError, changeQuestionTypes } = window.languageTrainerQuestionTypes
+const { questionComponents, promptForType, combinedPrompt, combinationError, changeQuestionTypes, additionalComponents, questionParts, questionPhotos, MAX_ADDITIONAL_COMPONENTS } = window.languageTrainerQuestionTypes
 const hasType = (q, type) => questionComponents(q).includes(type)
 const questionLabel = q => questionComponents(q).map(type => TYPES[type].label).join(' + ')
 const isHiddenQuestion = q => questionComponents(q).some(type => hiddenQuestionTypes.has(type))
@@ -291,7 +291,7 @@ function bareNounResult (accepted, marked, answer) {
   if (matching.some(value => isCorrectAlternative(accepted, marked, value))) return 'marked'
   return matching.length ? 'alternative' : 'wrong'
 }
-function createAnswerFormEditor (q, typeControl, secondaryControl) {
+function createAnswerFormEditor (q, typeControl, readCombination) {
   const panel = element('div', '', 'q-answer-form-settings')
   panel.lang = 'en'
   const saved = cleanAnswerForm(q.answerFormPreset, q.answerHint)
@@ -300,7 +300,8 @@ function createAnswerFormEditor (q, typeControl, secondaryControl) {
     : [['infinitive', 'Infinitive'], ['preterite', 'Preterite'], ['participle', 'Past Participle']]
   function available () {
     const pos = $('wordPartOfSpeech')?.value
-    const type = [typeControl.value, secondaryControl.value].includes('gap') ? 'gap' : [typeControl.value, secondaryControl.value].includes('photo') ? 'photo' : typeControl.value
+    const types = questionComponents({ type: typeControl.value, ...readCombination() })
+    const type = types.includes('gap') ? 'gap' : types.includes('photo') ? 'photo' : typeControl.value
     if (pos === 'verb') {
       if (type === 'definition') return ['infinitive']
       if (type === 'gap' || type === 'photo') return forms.map(([key]) => key)
@@ -354,7 +355,7 @@ function createAnswerFormEditor (q, typeControl, secondaryControl) {
   }
   function sync () {
     const presets = available()
-    if (legacyPreset) custom.value = answerFormText({ answerFormPreset: legacyPreset, type: typeControl.value, secondaryType: secondaryControl.value })
+    if (legacyPreset) custom.value = answerFormText({ answerFormPreset: legacyPreset, type: typeControl.value, ...readCombination() })
     // Keep an already-selected verb form visible and removable if its component was removed.
     if ($('wordPartOfSpeech')?.value === 'verb' && forms.some(([key]) => key === selected) && !presets.includes(selected)) presets.push(selected)
     const visible = presets.length > 0
@@ -369,7 +370,7 @@ function createAnswerFormEditor (q, typeControl, secondaryControl) {
       chip.hidden = !enabled
       chip.disabled = !enabled
       chip.setAttribute('aria-pressed', String(enabled && selectedKeys().includes(key)))
-      chip.title = answerFormText({ answerFormPreset: key, type: typeControl.value, secondaryType: secondaryControl.value })
+      chip.title = answerFormText({ answerFormPreset: key, type: typeControl.value, ...readCombination() })
     }
   }
   custom.addEventListener('input', () => {
@@ -419,6 +420,7 @@ function question (
     note,
     ...(typeof extraInfo === 'string' && extraInfo.trim() ? { extraInfo: extraInfo.trim() } : {}),
     enabled: enabled !== false,
+    ...(Array.isArray(formSpec.components) && formSpec.components.length ? { components: formSpec.components.map(part => ({ ...part })) } : {}),
     ...(formSpec.secondaryType ? { secondaryType: formSpec.secondaryType, secondaryPrompt: formSpec.secondaryPrompt || '' } : {}),
     ...((type === 'photo' || formSpec.secondaryType === 'photo') && validPhoto(photo) ? { photo } : {}),
     distractors: uniqueOptions(distractors),
@@ -960,7 +962,7 @@ function renderHistory () {
         element('strong', a.term + ' · ' + a.type),
         element('p', a.prompt)
       )
-      if (a.photo) item.append(photoPreview({ photo: a.photo }))
+      for (const photo of historyPhotos(a)) item.append(photoPreview({ photo }))
       item.append(
         element(
           'p',
@@ -1868,33 +1870,27 @@ function addEditor (q = null, activate = true) {
   fillTypes(select, q.type)
   const typeLine = element('div', '', 'q-type-line')
   const typeBadge = element('span', '', 'type-static-badge')
-  const secondary = document.createElement('select')
-  secondary.className = 'q-secondary-type'
-  secondary.setAttribute('aria-label', 'Комбінація (необов’язково)')
-  function fillSecondary (value = '') {
-    secondary.replaceChildren()
-    const none = element('option', '+ Комбінація')
-    none.value = ''
-    secondary.append(none)
-    for (const [id, info] of availableTypes(value)) {
-      if (id === select.value) continue
-      const option = element('option', '+ ' + (id === 'photo' ? 'Фото' : info.label))
-      option.value = id
-      secondary.append(option)
-    }
-    secondary.value = value !== select.value && [...secondary.options].some(o => o.value === value) ? value : ''
-  }
-  fillSecondary(q.secondaryType)
-  typeLine.append(typeBadge, makeTypePicker(select), secondary)
+  const additions = []
+  const addControl = document.createElement('select')
+  addControl.className = 'q-add-component'
+  addControl.setAttribute('aria-label', 'Додати компонент комбінації')
+  const comboCount = element('span', '', 'q-combination-count')
+  const addWrap = element('div', '', 'q-combination-add-wrap')
+  addWrap.append(addControl, comboCount)
+  typeLine.append(typeBadge, makeTypePicker(select), addWrap)
   box.append(typeLine)
   const prompt = document.createElement('textarea')
   prompt.className = 'q-prompt'
   prompt.value = q.prompt
-  const secondaryPrompt = document.createElement('textarea')
-  secondaryPrompt.className = 'q-secondary-prompt'
-  secondaryPrompt.value = q.secondaryPrompt || ''
-  const promptDrafts = new Map([[q.type, q.prompt]])
-  if (q.secondaryType) promptDrafts.set(q.secondaryType, secondaryPrompt.value)
+  const primaryPhoto = { data: q.type === 'photo' && validPhoto(q.photo) ? q.photo : '', busy: false }
+  Object.defineProperties(box, {
+    photoData: { get: () => select.value === 'photo' ? primaryPhoto.data : '' },
+    photoBusy: { get: () => primaryPhoto.busy || additions.some(part => part.state.busy) }
+  })
+  box.readCombination = () => ({ components: additions.map(part => ({
+    type: part.select.value, prompt: part.prompt.value.trim(),
+    ...(part.select.value === 'photo' && part.state.data ? { photo: part.state.data } : {})
+  })) })
   const answer = document.createElement('textarea')
   answer.className = 'q-answers'
   answer.value = q.answers[0] || ''
@@ -1982,8 +1978,7 @@ function addEditor (q = null, activate = true) {
   }
   const questionField = field('Текст запитання', prompt, true)
   const promptLabel = questionField.querySelector('.q-numbered-title')
-  const secondaryField = field('Додатковий текст', secondaryPrompt, true)
-  const secondaryLabel = secondaryField.querySelector('.q-numbered-title')
+  function makePhotoField (state) {
   const photoField = element('div', '', 'photo-field')
   photoField.append(element('label', 'Фото для запитання'))
   const upload = element('div', '', 'photo-upload'),
@@ -1998,15 +1993,13 @@ function addEditor (q = null, activate = true) {
   file.hidden = true
   file.className = 'q-photo-file'
   const photoStatus = element('p', '', 'hint')
-  box.photoData = validPhoto(q.photo) ? q.photo : ''
-  box.photoBusy = false
   const pickPhoto = makeButton('', () => file.click(), 'q-pick-photo')
   pickPhoto.append(icon('photo'), document.createTextNode(''))
   const removePhoto = iconButton(
     'trash',
     'Видалити фото',
     () => {
-      box.photoData = ''
+      state.data = ''
       file.value = ''
       showPhoto()
       renumber()
@@ -2017,15 +2010,14 @@ function addEditor (q = null, activate = true) {
   meta.append(photoActions, photoStatus)
   upload.append(thumb, meta, file)
   photoField.append(upload)
-  fields.prepend(photoField)
   function showPhoto (message = '') {
-    const has = !!box.photoData
+    const has = !!state.data
     thumb.hidden = !has
-    if (has) thumb.src = box.photoData
+    if (has) thumb.src = state.data
     else thumb.removeAttribute('src')
     pickPhoto.lastChild.textContent = has ? 'Замінити фото' : 'Завантажити фото'
     removePhoto.hidden = !has
-    pickPhoto.disabled = removePhoto.disabled = box.photoBusy
+    pickPhoto.disabled = removePhoto.disabled = state.busy
     photoStatus.textContent =
       message ||
       (has
@@ -2034,31 +2026,113 @@ function addEditor (q = null, activate = true) {
   }
   file.addEventListener('change', async () => {
     const selected = file.files[0]
-    if (!selected || box.photoBusy) return
-    box.photoBusy = true
+    if (!selected || state.busy) return
+    state.busy = true
     showPhoto('Обробка фото…')
     try {
       const data = await compressPhoto(selected)
-      if (!box.isConnected) return
-      box.photoData = data
-      box.photoBusy = false
+      if (!photoField.isConnected) return
+      state.data = data
+      state.busy = false
       showPhoto()
       renumber()
     } catch (err) {
-      if (!box.isConnected) return
-      box.photoBusy = false
+      if (!photoField.isConnected) return
+      state.busy = false
       showPhoto(err.message || 'Не вдалося завантажити фото.')
     } finally {
       file.value = ''
     }
   })
   showPhoto()
+    photoField.refreshPhoto = showPhoto
+    return photoField
+  }
+  const photoField = makePhotoField(primaryPhoto)
+  fields.prepend(photoField)
+  const componentList = element('div', '', 'q-combination-list full')
+  fields.append(componentList)
+  const shared = element('div', '', 'q-combination-shared full')
   const hint = element('p', '', 'hint')
-  questionField.append(hint)
-  const formEditor = createAnswerFormEditor(q, select, secondary)
-  const promptFooter = questionField.querySelector('.q-numbered-footer')
-  if (promptFooter) promptFooter.append(formEditor.panel)
-  else questionField.append(formEditor.panel)
+  shared.append(hint)
+  fields.append(shared)
+  function syncAddControl () {
+    addControl.replaceChildren()
+    const placeholder = element('option', '+ Комбінація')
+    placeholder.value = ''
+    addControl.append(placeholder)
+    for (const [id, info] of availableTypes()) {
+      const option = element('option', id === 'photo' ? 'Фото' : info.label)
+      option.value = id
+      addControl.append(option)
+    }
+    addControl.value = ''
+    addControl.disabled = additions.length >= MAX_ADDITIONAL_COMPONENTS
+    comboCount.textContent = `${additions.length}/${MAX_ADDITIONAL_COMPONENTS}`
+    additions.forEach((part, i) => { part.number.textContent = String(i + 1); part.select.setAttribute('aria-label', `Додатковий тип ${i + 1}`) })
+    componentList.hidden = !additions.length
+  }
+  function addComponent (data) {
+    if (additions.length >= MAX_ADDITIONAL_COMPONENTS) return
+    const card = element('div', '', 'q-combination-card')
+    const header = element('div', '', 'q-combination-head')
+    const number = element('span', '', 'q-combination-number')
+    const picker = document.createElement('select')
+    picker.className = 'q-component-type'
+    fillTypes(picker, data.type)
+    for (const option of picker.options) if (option.value === 'photo') option.textContent = 'Фото'
+    const badge = element('span', '', 'type-static-badge')
+    const input = document.createElement('textarea')
+    input.className = 'q-component-prompt'
+    input.value = data.prompt || ''
+    const title = element('span', '', 'q-numbered-title')
+    const state = { data: validPhoto(data.photo) ? data.photo : '', busy: false }
+    const image = makePhotoField(state)
+    const part = { select: picker, prompt: input, state, number, card, previous: picker.value }
+    const remove = iconButton('trash', 'Видалити компонент', () => {
+      if (state.busy) { alert('Фото ще обробляється.'); return }
+      if ((input.value.trim() || state.data) && !confirm('Видалити цей компонент разом із його вмістом?')) return
+      additions.splice(additions.indexOf(part), 1)
+      card.remove()
+      syncAddControl()
+      syncContext()
+    }, 'danger')
+    header.append(number, badge, picker, remove)
+    const body = element('div', '', 'q-numbered-field')
+    body.append(title, input, numberedQuestionField(input, title))
+    card.append(header, image, body)
+    componentList.append(card)
+    additions.push(part)
+    function refresh () {
+      const type = picker.value
+      title.textContent = type === 'photo' ? 'Підказка до фото (необов’язково)' : type === 'gap' ? 'Текст із пропуском' : 'Пояснення слова'
+      input.placeholder = TYPES[type].placeholder
+      input.numberedRefresh()
+      image.hidden = type !== 'photo'
+      badge.replaceChildren(typeIcon(type))
+    }
+    picker.addEventListener('change', () => {
+      if (state.busy || ((input.value.trim() || state.data) && !confirm('Змінити тип компонента? Поточний вміст буде очищено.'))) {
+        picker.value = part.previous
+        return
+      }
+      input.value = ''
+      state.data = ''
+      // Refresh only this component's image control, not the shared answer editor.
+      image.refreshPhoto()
+      part.previous = picker.value
+      refresh()
+      syncContext()
+    })
+    input.addEventListener('input', renumber)
+    refresh()
+    syncAddControl()
+    return part
+  }
+  for (const data of additionalComponents(q)) addComponent(data)
+  syncAddControl()
+  const formEditor = createAnswerFormEditor(q, select, box.readCombination)
+  shared.append(formEditor.panel)
   box.readAnswerSpec = formEditor.read
   const answerField = field('Очікувана відповідь', answer)
   answerField.append(
@@ -2079,96 +2153,65 @@ function addEditor (q = null, activate = true) {
   const noteField = field('Пояснення після відповіді', note, true)
   fields.append(compactOptionalField(note, noteField))
   box.append(fields)
-  let previousType = q.type, previousSecondary = secondary.value
-  let usedCombination = !!previousSecondary
+  let previousType = q.type
+  function syncContext () {
+    const type = select.value
+    const allTypes = [type, ...additions.map(part => part.select.value)]
+    photoField.hidden = type !== 'photo'
+    promptLabel.textContent = type === 'photo' ? 'Підказка до фото (необов’язково)' : 'Текст запитання'
+    prompt.placeholder = TYPES[type].placeholder
+    prompt.numberedRefresh()
+    hint.textContent = allTypes.includes('gap')
+      ? 'Познач пропуск як ___. За потреби заміни основну відповідь на потрібну граматичну форму.'
+      : 'За замовчуванням відповідь — слово зі словника.'
+    formEditor.panel.syncInfinitive()
+    typeBadge.replaceChildren(typeIcon(type))
+    typeBadge.title = questionLabel({ type, ...box.readCombination() })
+    renumber()
+  }
   function update () {
     const type = select.value
-    const next = changeQuestionTypes(previousType, previousSecondary, type, secondary.value)
-    promptDrafts.set(previousType, prompt.value)
-    if (previousSecondary) promptDrafts.set(previousSecondary, secondaryPrompt.value)
-    fillSecondary(next.secondaryType)
-    if (type !== previousType || secondary.value !== previousSecondary) {
-      if (!usedCombination && !secondary.value) {
-        // A plain type change has always kept the existing text. Do not copy it
-        // to an inactive draft or introduce a new confirmation for old workflows.
-        promptDrafts.delete(previousType)
-        promptDrafts.set(type, prompt.value)
-      } else {
-        prompt.value = promptDrafts.get(type) || ''
-      }
-      secondaryPrompt.value = promptDrafts.get(secondary.value) || ''
+    if (primaryPhoto.busy && type !== previousType) {
+      select.value = previousType
+      select.dispatchEvent(new Event('change'))
+      return
     }
-    usedCombination ||= !!secondary.value
-    previousSecondary = secondary.value
     if (explicitType(type) && !explicitType(previousType) && autoAnswer) {
       const lines = answerLines(answer.value)
-      if (lines.length && normalize(lines[0]) === normalize(lastAutoTerm))
-        lines.shift()
+      if (lines.length && normalize(lines[0]) === normalize(lastAutoTerm)) lines.shift()
       answer.value = lines.join('\n')
       autoAnswer = false
     } else if (!explicitType(type) && explicitType(previousType)) {
-      autoAnswer =
-        !answerLines(answer.value).length ||
-        normalize(answerLines(answer.value)[0]) === normalize($('term').value)
+      autoAnswer = !answerLines(answer.value).length || normalize(answerLines(answer.value)[0]) === normalize($('term').value)
       lastAutoTerm = $('term').value.trim()
     }
     previousType = type
     distractorField.hidden = false
-    distractorHint.textContent =
-      'Решту добере словник, спочатку за спільними тегами.'
+    distractorHint.textContent = 'Решту добере словник, спочатку за спільними тегами.'
+    answer.required = explicitType(type)
+    answer.placeholder = explicitType(type) ? 'Введи відповідь' : 'Порожньо = слово зі словника'
     box.syncAnswer()
-    const combined = !!secondary.value
-    const photoActive = type === 'photo' || secondary.value === 'photo'
-    photoField.hidden = !photoActive
-    if (photoActive) {
-      const photoHost = type === 'photo' ? questionField : secondaryField
-      if (photoField.nextElementSibling !== photoHost) fields.insertBefore(photoField, photoHost)
-    }
-    secondaryField.hidden = !combined
-    const labelFor = (id, additional = false) => id === 'photo'
-      ? 'Підказка до фото (необов’язково)'
-      : id === 'gap' && (combined || additional) ? 'Текст із пропуском'
-      : id === 'definition' && (combined || additional) ? 'Пояснення слова'
-      : 'Текст запитання'
-    promptLabel.textContent = labelFor(type)
-    prompt.placeholder = TYPES[type].placeholder
-    secondaryLabel.textContent = combined ? labelFor(secondary.value, true) : 'Додатковий текст'
-    secondaryPrompt.placeholder = combined ? TYPES[secondary.value].placeholder : ''
-    secondaryPrompt.numberedRefresh()
-    // One grammar/hint editor, below the last visible text field.
-    const formHost = combined ? secondaryField : (promptFooter || questionField)
-    if (formEditor.panel.parentNode !== formHost) formHost.append(formEditor.panel)
-    const hintHost = combined ? secondaryField : questionField
-    if (hint.parentNode !== hintHost) hintHost.insertBefore(hint, formEditor.panel.parentNode === hintHost ? formEditor.panel : null)
-    formEditor.panel.syncInfinitive()
-    const explicit = explicitType(type)
-    answer.required = explicit
-    answer.placeholder = explicit
-      ? 'Введи відповідь'
-      : 'Порожньо = слово зі словника'
-    prompt.numberedRefresh()
-    answer.numberedRefresh()
-    hint.textContent =
-      (type === 'gap' || secondary.value === 'gap')
-        ? 'Познач пропуск як ___. За потреби заміни основну відповідь на потрібну граматичну форму.'
-        : explicit
-        ? 'Вкажи очікувану відповідь.'
-        : 'За замовчуванням відповідь — слово зі словника.'
-    typeBadge.replaceChildren(typeIcon(type))
-    typeBadge.title = questionLabel({ type, secondaryType: secondary.value })
-    renumber()
+    syncContext()
   }
   select.addEventListener('change', update)
-  secondary.addEventListener('change', update)
+  addControl.addEventListener('change', () => {
+    const type = addControl.value
+    if (!type) return
+    const part = addComponent({ type, prompt: '' })
+    syncContext()
+    part?.card.querySelector('.q-numbered-input')?.focus()
+  })
   prompt.addEventListener('input', renumber)
-  secondaryPrompt.addEventListener('input', renumber)
-  box.refreshCombinationTypes = () => fillSecondary(secondary.value)
-  box.readCombination = () => ({ secondaryType: secondary.value, secondaryPrompt: secondaryPrompt.value.trim() })
-  box.hasInactiveContent = () => {
-    const active = [select.value, secondary.value]
-    return [...promptDrafts].some(([id, value]) => !active.includes(id) && value.trim()) ||
-      (!active.includes('photo') && !!box.photoData)
+  box.refreshCombinationTypes = () => {
+    for (const part of additions) {
+      fillTypes(part.select, part.select.value)
+      for (const option of part.select.options) if (option.value === 'photo') option.textContent = 'Фото'
+    }
+    syncAddControl()
   }
+  box.hasInactiveContent = () => select.value !== 'photo' && !!primaryPhoto.data
+  box.hasComponentContent = () => additions.some(part => part.prompt.value.trim() || part.state.data || part.state.busy)
+  box.componentEditor = i => additions[i]?.card
   $('questionEditors').append(box)
   update()
   if (activate) selectEditor(box)
@@ -2185,7 +2228,8 @@ function renumber () {
       all.length
     }`
     const type = box.querySelector('.q-type').value
-    const secondaryType = box.readCombination().secondaryType
+    const combination = box.readCombination()
+    const additional = combination.components
     const row = element(
       'div',
       '',
@@ -2194,9 +2238,9 @@ function renumber () {
     const pick = makeButton('', () => selectEditor(box), 'question-pick')
     pick.setAttribute('aria-pressed', String(box === activeEditor))
     const labels = element('span', '', 'q-labels')
-    pick.title = questionLabel({ type, secondaryType })
+    pick.title = questionLabel({ type, ...combination })
     pick.setAttribute('aria-label', pick.title + (box.questionEnabled ? '' : ' · вимкнено'))
-    if (secondaryType) row.classList.add('q-combined-row')
+    if (additional.length) row.classList.add('q-combined-row')
     labels.append(
       element(
         'span',
@@ -2205,21 +2249,21 @@ function renumber () {
       ),
       element(
         'span',
-        box.querySelector('.q-prompt').value || box.querySelector('.q-secondary-prompt').value ||
-          (box.photoData
+        box.querySelector('.q-prompt').value || additional.find(part => part.prompt)?.prompt ||
+          (box.photoData || additional.some(part => part.photo)
             ? 'Фото додано'
             : 'Нове запитання'),
         'q-snippet'
       )
     )
-    if (secondaryType) {
-      const additional = element('span', '+ ' + (secondaryType === 'photo' ? 'Фото' : TYPES[secondaryType].label), 'q-secondary-label')
-      labels.insertBefore(additional, labels.lastChild)
+    if (additional.length) {
+      const label = element('span', `+ ${additional.length} · ` + additional.map(part => part.type === 'photo' ? 'Фото' : TYPES[part.type].label).join(' + '), 'q-secondary-label')
+      labels.insertBefore(label, labels.lastChild)
     }
     pick.append(typeIcon(type), labels)
     const del = iconButton('trash', `Видалити запитання ${i + 1}`, () => {
       if (
-        (box.querySelector('.q-prompt').value.trim() || box.querySelector('.q-secondary-prompt').value.trim() || box.photoData || box.hasInactiveContent()) &&
+        (box.querySelector('.q-prompt').value.trim() || box.readCombination().components.length || box.photoData || box.photoBusy || box.hasInactiveContent()) &&
         !confirm('Видалити це запитання?')
       )
         return
@@ -2470,6 +2514,7 @@ function renderTagFilters () {
       )
     )
 }
+function historyPhotos (a) { return Array.isArray(a.photos) ? a.photos : a.photo ? [a.photo] : [] }
 function photoPreview (q) {
   const img = document.createElement('img')
   img.className = 'photo-small'
@@ -2579,8 +2624,8 @@ function render () {
         element('div', combinedPrompt(q), 'preview-prompt'),
         element('div', 'Очікувана відповідь: ' + answersFor(w, q)[0], 'preview-answer')
       )
-      if (hasType(q, 'photo') && q.photo)
-        content.insertBefore(photoPreview(q), content.lastChild)
+      for (const photo of questionPhotos(q))
+        content.insertBefore(photoPreview({ photo }), content.lastChild)
       const formText = answerFormText(q)
       if (formText) content.append(element('div', `Answer: ${formText}`, 'hint'))
       const accepted = answersFor(w, q)
@@ -2717,7 +2762,8 @@ $('wordForm').addEventListener('submit', async e => {
     $('formStatus').textContent = msg
     if (box) {
       selectEditor(box)
-      const target = box.querySelector(selector === '.q-type' ? '.q-type-search' : selector)
+      const target = typeof selector === 'string' ? box.querySelector(selector === '.q-type' ? '.q-type-search' : selector) : selector
+      if (!target) return
       if (target.numberedFocus) target.numberedFocus()
       else target.focus()
     } else $('term').focus()
@@ -2752,7 +2798,7 @@ $('wordForm').addEventListener('submit', async e => {
       fail(`Запитання ${i + 1}: фото ще обробляється.`, all[i], '.q-type')
       return
     }
-    if (hasType(q, 'photo') && !q.photo) {
+    if (q.type === 'photo' && !q.photo) {
       fail(`Запитання ${i + 1}: завантаж фото.`, all[i], '.q-pick-photo')
       return
     }
@@ -2768,16 +2814,16 @@ $('wordForm').addEventListener('submit', async e => {
       )
       return
     }
-    if (q.secondaryType && q.secondaryType !== 'photo' && !q.secondaryPrompt.trim()) {
-      fail(`Запитання ${i + 1}: введи додатковий текст.`, all[i], '.q-secondary-prompt')
+    if (q.type === 'gap' && !q.prompt.includes('___')) {
+      fail(`Запитання ${i + 1}: познач пропуск як ___.`, all[i], '.q-prompt')
       return
     }
-    if (hasType(q, 'gap') && !promptForType(q, 'gap').includes('___')) {
-      fail(`Запитання ${i + 1}: познач пропуск як ___.`, all[i], q.type === 'gap' ? '.q-prompt' : '.q-secondary-prompt')
-      return
-    }
-    if (combinationError(q)) {
-      fail(`Запитання ${i + 1}: ${combinationError(q)}`, all[i], '.q-secondary-type')
+    const error = combinationError(q)
+    if (error) {
+      const match = /^Компонент (\d+):/.exec(error)
+      const component = match ? all[i].componentEditor(Number(match[1]) - 2) : null
+      const target = component?.querySelector(error.includes('додай фото') ? '.q-pick-photo' : '.q-component-prompt')
+      fail(`Запитання ${i + 1}: ${error}`, all[i], target || '.q-type')
       return
     }
     {
@@ -3516,36 +3562,46 @@ function showQuestion () {
     ' · ' +
     questionDifficultyLabel(q) +
     (q.generated ? ' · Авто' : '')
-  $('prompt').textContent = combinedPrompt(q)
+  const parts = questionParts(q)
+  const combined = parts.length > 1
+  $('prompt').textContent = combined ? '' : q.prompt
   showAnswerFormHint(q)
   const photo = $('questionPhoto')
-  const photoErrorId = 'ltQuestionPhotoError'
-  let photoError = $(photoErrorId)
-  if (!photoError) {
-    photoError = element('p', 'Фото недоступне. Використай текст запитання.', 'hint')
-    photoError.id = photoErrorId
-    photoError.setAttribute('role', 'status')
-    photo.after(photoError)
+  let gallery = $('ltQuestionGallery')
+  if (!gallery) {
+    gallery = element('div', '', 'lt-question-gallery')
+    gallery.id = 'ltQuestionGallery'
+    photo.after(gallery)
   }
-  photoError.hidden = true
-  photo.onerror = photo.onload = null
-  photo.hidden = !hasType(q, 'photo') || !q.photo
-  if (photo.hidden) photo.removeAttribute('src')
-  else {
-    if (q.secondaryType) {
-      photo.onerror = () => {
-        if (queue[index]?.q !== q || (photo.complete && photo.naturalWidth)) return
-        photo.hidden = true
-        photoError.hidden = false
-      }
-      photo.onload = () => {
-        if (queue[index]?.q !== q) return
-        photo.hidden = false
-        photoError.hidden = true
-      }
+  photo.onerror = null
+  photo.hidden = true
+  photo.removeAttribute('src')
+  gallery.replaceChildren()
+  const attachPhoto = (img, host, part) => {
+    const error = element('p', 'Фото недоступне.', 'hint')
+    error.hidden = true
+    img.onerror = () => { if (queue[index]?.q === q) { img.hidden = true; error.hidden = false; gallery.hidden = false } }
+    img.hidden = false
+    host.append(error)
+    img.src = part.photo
+  }
+  if (!combined && q.type === 'photo') attachPhoto(photo, gallery, parts[0])
+  if (combined) for (const [i, part] of parts.entries()) {
+    const frame = element('div', '', 'lt-question-clue')
+    const heading = element('div', '', 'lt-question-clue-heading')
+    heading.append(typeIcon(part.type), element('span', `${i + 1} · ${part.type === 'photo' ? 'Фото' : TYPES[part.type].label}`))
+    frame.append(heading)
+    if (part.type === 'photo') {
+      const img = document.createElement('img')
+      img.className = 'photo-question'
+      img.alt = 'Зображення для запитання'
+      frame.append(img)
+      attachPhoto(img, frame, part)
     }
-    photo.src = q.photo
+    if (part.prompt.trim()) frame.append(element('p', part.prompt, 'lt-question-clue-text'))
+    gallery.append(frame)
   }
+  gallery.hidden = !combined
   renderRoundMechanic()
 }
 function renderRoundMechanic (manual = false) {
@@ -3702,20 +3758,16 @@ function check (skip = false, acceptAlternative = false) {
     ...(typeof w.extraInfo === 'string' && w.extraInfo.trim() ? { extraInfo: w.extraInfo } : {}),
     difficulty: questionDifficulty(q),
     mechanic: verdict === 'alternative' ? 'typed' : roundMode,
-    ...(hasType(q, 'photo') && q.photo ? { photo: q.photo } : {})
+    ...(questionPhotos(q).length ? { photos: questionPhotos(q) } : {})
   })
   $('feedback').textContent =
     (isMarkedCorrect() ? 'Правильно! Альтернативну відповідь зараховано.' : verdict === 'alternative' ? 'Допустиму відповідь зараховано.' : ok ? 'Правильно!' : skip ? 'Без відповіді.' : 'Неправильно за записаними варіантами.') +
     '\nОчікувана відповідь: ' + accepted[0]
   $('feedback').className = verdict === 'alternative' ? 'lt-alternative-feedback' : ok ? 'good' : 'bad'
   $('review').append(element('strong', 'Слово: ' + w.term))
-  if (hasType(q, 'gap') && promptForType(q, 'gap').includes('___'))
-    $('review').append(
-      element(
-        'p',
-        promptForType(q, 'gap').replaceAll('___', () => accepted[0])
-      )
-    )
+  for (const part of questionParts(q)) {
+    if (part.type === 'gap') $('review').append(element('p', part.prompt.replaceAll('___', () => accepted[0])))
+  }
   if (q.note) {
     const n = element('p', q.note)
     n.style.whiteSpace = 'pre-wrap'
@@ -3801,8 +3853,8 @@ async function finish () {
           'good'
         )
       )
-      if (hasType(w.q, 'photo') && w.q.photo)
-        li.insertBefore(photoPreview(w.q), li.children[2])
+      for (const photo of questionPhotos(w.q))
+        li.insertBefore(photoPreview({ photo }), li.children[2])
       ul.append(li)
     }
     $('mistakes').append(title, ul)
@@ -3939,7 +3991,7 @@ function renderLearnedList (data = learningData()) {
           element('p', a.type || ''),
           element('p', a.prompt || '')
         )
-        if (a.photo) item.append(photoPreview({ photo: a.photo }))
+        for (const photo of historyPhotos(a)) item.append(photoPreview({ photo }))
         item.append(
           element('p', 'Твоя відповідь: ' + (a.answer || '—')),
           element('p', a.verdict ? 'Очікувана: ' + ((a.accepted || [])[0] || '—') : 'Допустимі: ' + (a.accepted || []).join(' / '))
@@ -4040,10 +4092,10 @@ function hasDraft () {
         b =>
           b.photoData ||
           b.photoBusy ||
-          b.readCombination().secondaryType ||
+          b.readCombination().components.length ||
           b.hasInactiveContent() ||
           b.readAnswerSpec?.().answerFormPreset ||
-          ['.q-prompt', '.q-secondary-prompt', '.q-answers', '.q-note', '.q-distractors', '.q-alternatives'].some(sel =>
+          ['.q-prompt', '.q-answers', '.q-note', '.q-distractors', '.q-alternatives'].some(sel =>
             b.querySelector(sel).value.trim()
           )
       )

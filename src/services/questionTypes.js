@@ -53,36 +53,51 @@ export function migrateStoredWords(words) {
   return { words: changed ? next : words, changed };
 }
 
-// A combination is one question with one answer. The primary type retains its
-// existing prompt; secondaryPrompt belongs only to secondaryType.
+// A question has one answer and up to five independent additional clues.
+export const MAX_ADDITIONAL_COMPONENTS = 5;
+export function additionalComponents(q) {
+  if (Array.isArray(q.components)) return q.components;
+  if (isQuestionType(q.secondaryType) && q.secondaryType !== q.type)
+    return [{ type: q.secondaryType, prompt: q.secondaryPrompt || '', ...(q.secondaryType === 'photo' ? { photo: q.photo } : {}) }];
+  return [];
+}
+export function questionParts(q) {
+  return [{ type: q.type, prompt: q.prompt || '', ...(q.type === 'photo' ? { photo: q.photo } : {}) }, ...additionalComponents(q)];
+}
 export function questionComponents(q) {
-  const primary = q.type;
-  return isQuestionType(q.secondaryType) && q.secondaryType !== primary
-    ? [primary, q.secondaryType] : [primary];
+  return questionParts(q).map(part => part.type);
 }
 export function promptForType(q, type) {
-  if (q.type === type) return q.prompt || '';
-  if (q.secondaryType === type) return q.secondaryPrompt || '';
-  return '';
+  return questionParts(q).filter(part => part.type === type).map(part => part.prompt || '').filter(Boolean).join('\n\n');
 }
 export function combinedPrompt(q) {
   if (questionComponents(q).length === 1) return q.prompt;
-  return questionComponents(q).map(type => promptForType(q, type)).filter(value => value.trim()).join('\n\n');
+  return questionParts(q).map(part => part.prompt).filter(value => typeof value === 'string' && value.trim()).join('\n\n');
+}
+const validPartPhoto = value => typeof value === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value);
+export function questionPhotos(q) {
+  return questionParts(q).filter(part => part.type === 'photo' && validPartPhoto(part.photo)).map(part => part.photo);
 }
 export function combinationError(q) {
-  if (q.secondaryType == null || q.secondaryType === '') {
+  if (q.components !== undefined) {
+    if (!Array.isArray(q.components) || q.components.length > MAX_ADDITIONAL_COMPONENTS)
+      return 'Дозволено максимум п’ять додаткових компонентів.';
+    if (q.secondaryType || q.secondaryPrompt) return 'Змішані формати комбінацій.';
+  } else if (q.secondaryType == null || q.secondaryType === '') {
     return q.secondaryPrompt != null && q.secondaryPrompt !== '' ? 'Додатковий текст без типу.' : '';
+  } else {
+    if (!isQuestionType(q.secondaryType) || q.type === q.secondaryType) return 'Некоректний додатковий тип.';
+    if (typeof q.secondaryPrompt !== 'string') return 'Некоректний текст компонента.';
   }
-  if (!isQuestionType(q.type) || !isQuestionType(q.secondaryType) || q.type === q.secondaryType)
-    return 'Обери два різні підтримувані типи.';
-  if (typeof q.secondaryPrompt !== 'string' || typeof q.prompt !== 'string')
-    return 'Некоректний текст компонента.';
-  for (const type of questionComponents(q)) {
-    const prompt = promptForType(q, type);
-    if (type !== 'photo' && !prompt.trim()) return 'Заповни текст обох компонентів.';
-    if (type === 'gap' && !prompt.includes('___')) return 'Познач пропуск як ___.';
-    if (type === 'photo' && !(typeof q.photo === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(q.photo)))
-      return 'Додай фото.';
+  if (!isQuestionType(q.type) || typeof q.prompt !== 'string') return 'Некоректне основне запитання.';
+  const parts = questionParts(q);
+  for (const [i, part] of parts.entries()) {
+    const prefix = `Компонент ${i + 1}: `;
+    if (!part || !isQuestionType(part.type) || typeof part.prompt !== 'string') return prefix + 'некоректний тип або текст.';
+    if (part.type !== 'photo' && !part.prompt.trim()) return prefix + 'введи текст.';
+    if (part.type === 'gap' && !part.prompt.includes('___')) return prefix + 'познач пропуск як ___.';
+    if (part.type === 'photo' && !validPartPhoto(part.photo)) return prefix + 'додай фото.';
+    if (part.type !== 'photo' && part.photo) return prefix + 'фото без типу Фото.';
   }
   return '';
 }

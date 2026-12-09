@@ -1,10 +1,10 @@
-import { getQuestionTypes, migrateStoredWords, questionComponents, promptForType, combinedPrompt, combinationError, changeQuestionTypes } from './services/questionTypes.js';
+import { getQuestionTypes, migrateStoredWords, questionComponents, promptForType, combinedPrompt, combinationError, changeQuestionTypes, additionalComponents, questionParts, questionPhotos, MAX_ADDITIONAL_COMPONENTS } from './services/questionTypes.js';
 // Temporary compatibility layer. Execute classic scripts in their original order.
 // This keeps shared state and initialization timing intact during migration.
 let loading;
 
 export function loadLegacy() {
-  window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords, questionComponents, promptForType, combinedPrompt, combinationError, changeQuestionTypes });
+  window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords, questionComponents, promptForType, combinedPrompt, combinationError, changeQuestionTypes, additionalComponents, questionParts, questionPhotos, MAX_ADDITIONAL_COMPONENTS });
   if (!loading) {
     loading = (async () => {
       for (const file of ["script.js", "audio.js", "main.js"]) {
@@ -12,7 +12,7 @@ export function loadLegacy() {
           const script = document.createElement("script");
           const legacyUrl = new URL(`legacy/${file}`, document.baseURI);
           if (file === 'script.js') legacyUrl.searchParams.set('ui', 'word-info-correct-alternatives-1');
-          if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'combined-question-types-1');
+          if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'multi-question-components-2');
           script.src = legacyUrl.href;
           script.async = false;
           script.onload = resolve;

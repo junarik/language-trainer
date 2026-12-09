@@ -106,3 +106,42 @@ test('disable combination and exclude duplicate selector value', () => {
   assert.deepEqual(types.changeQuestionTypes('gap','photo','gap',''), { type: 'gap', secondaryType: '' });
   assert.deepEqual(types.changeQuestionTypes('gap','','gap','gap'), { type: 'gap', secondaryType: '' });
 });
+
+const multi = {
+  ...record('gap'),
+  components: [
+    {type:'gap', prompt:'Wir wollen Kosten ___.'},
+    {type:'photo', prompt:'', photo},
+    {type:'definition', prompt:'Etwas verringern.'},
+    {type:'photo', prompt:'Noch ein Bild.', photo},
+    {type:'definition', prompt:'Weniger machen.'}
+  ]
+};
+test('five additional clues, repeated types, one shared answer and backup round trip', () => {
+  assert.equal(types.combinationError(multi), '');
+  assert.deepEqual(types.questionComponents(multi), ['gap','gap','photo','definition','photo','definition']);
+  assert.equal(types.questionPhotos(multi).length, 2);
+  assert.equal(types.promptForType(multi,'gap'), multi.prompt+'\n\n'+multi.components[0].prompt);
+  assert.deepEqual(plain(ctx.cleanQuestion(multi)), multi);
+  assert.deepEqual(plain(importDictionary(multi).next[0].questions[0]), multi);
+  assert.deepEqual(validateBackup(backup(multi)).languages.de.words[0].questions[0], multi);
+  assert.equal(ctx.answerVerdict(multi.answers,'abzubauen',true,false,multi.correctAlternatives,multi),'exact');
+});
+test('legacy secondary photo converts to a distinct component without changing the saved record', () => {
+  const q = record('gap','photo');
+  assert.deepEqual(types.additionalComponents(q), [{type:'photo',prompt:'',photo}]);
+  assert.deepEqual(types.questionPhotos(q), [photo]);
+  assert.equal(q.secondaryType,'photo');
+});
+for (const [name, components] of [
+  ['six additions', [...multi.components, multi.components[0]]],
+  ['bad later gap', [...multi.components.slice(0,4), {type:'gap',prompt:'no blank'}]],
+  ['missing second photo', multi.components.map((part,i)=>i===3?{type:'photo',prompt:''}:part)],
+  ['null component', [null]], ['invalid array', 'gap'], ['invalid type', [{type:'toString',prompt:'foo'}]]
+]) test('reject multi: '+name, () => {
+  const q = {...multi,components};
+  assert.ok(types.combinationError(q));
+  assert.throws(()=>validateBackup(backup(q)));
+  assert.throws(()=>types.migrateStoredWords([word(q)]));
+  assert.throws(()=>importDictionary(q));
+});

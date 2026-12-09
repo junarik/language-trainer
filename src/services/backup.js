@@ -51,7 +51,7 @@ function validateLanguage(d, lang) {
     // Historical AI records are not consumed by the ordinary statistics UI.
     if (r.mode === 'ai-c1') continue;
     assert(date(r.startedAt) && date(r.finishedAt) && integer(r.durationMs) && integer(r.total) && integer(r.answered) && integer(r.correct) && r.correct <= r.answered && r.answered <= r.total && Array.isArray(r.answers) && r.answers.length === r.answered, `${lang}: пошкоджений тест ${r.id}.`);
-    for (const a of r.answers) assert(obj(a) && text(a.term) && str(a.type) && str(a.prompt) && str(a.answer) && strings(a.accepted) && typeof a.ok === 'boolean' && (!a.photo || photo(a.photo)), `${lang}: пошкоджена відповідь у тесті ${r.id}.`);
+    for (const a of r.answers) assert(obj(a) && text(a.term) && str(a.type) && str(a.prompt) && str(a.answer) && strings(a.accepted) && typeof a.ok === 'boolean' && (!a.photo || photo(a.photo)) && (a.photos === undefined || (Array.isArray(a.photos) && a.photos.length <= 6 && a.photos.every(photo))), `${lang}: пошкоджена відповідь у тесті ${r.id}.`);
     assert(r.answers.filter(a=>a.ok).length === r.correct, `${lang}: не збігається кількість правильних відповідей у тесті ${r.id}.`);
   }
   for (const w of d.words) {
