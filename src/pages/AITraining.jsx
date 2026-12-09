@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AI_TYPES, AI_MODES, AI_PERIODS, AI_MAX_WORDS, AI_MAX_IMPORT_BYTES, eligibleAIWords, makeAIRequest, buildAIPrompt, parseAIExercises } from '../services/aiTraining.js';
+import { AI_TYPES, AI_MODES, AI_SELECTABLE_MODES, resolveAIAnswerMode, AI_PERIODS, AI_MAX_WORDS, AI_MAX_IMPORT_BYTES, eligibleAIWords, makeAIRequest, buildAIPrompt, parseAIExercises } from '../services/aiTraining.js';
 import './AITraining.css';
 
 // Keep only metadata in React state; large photo blobs are never retained by this page.
@@ -17,8 +17,9 @@ export default function AITraining() {
   const [period, setPeriod] = useState('all');
   const [count, setCount] = useState('10');
   const [type, setType] = useState('gap');
-  const [answerMode, setAnswerMode] = useState('standard');
+  const [answerModes, setAnswerModes] = useState(['standard']);
   const [typed, setTyped] = useState(false);
+  const answerMode = resolveAIAnswerMode(answerModes, typed);
   const [request, setRequest] = useState(null);
   const [raw, setRaw] = useState('');
   const [questions, setQuestions] = useState(null);
@@ -47,12 +48,12 @@ export default function AITraining() {
   const prompt = useMemo(() => request ? buildAIPrompt(request) : '', [request]);
   function resetImport() { setRaw('');setQuestions(null);setNotice('');setError(''); }
   async function generate() {
-    if (busyRef.current || !validCount) return;
+    if (busyRef.current || !validCount || !answerMode) return;
     if (request && !confirm('Створити нову вибірку? Поточний промпт та імпортовані завдання буде замінено.')) return;
     busyRef.current = true;setBusy(true);setError('');
     try {
       const data = await window.languageTrainer.aiTrainingSource();setSource(metadata(data));
-      const next = makeAIRequest(data.words, {language:data.language,type,parts,period,count:Number(count),answerMode:typed?'typed':answerMode,choiceMin:data.mechanics.choiceMin,choiceMax:data.mechanics.choiceMax,requestId:globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`});
+      const next = makeAIRequest(data.words, {language:data.language,type,parts,period,count:Number(count),answerMode,choiceMin:data.mechanics.choiceMin,choiceMax:data.mechanics.choiceMax,requestId:globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`});
       requestRef.current = next;setRequest(next);resetImport();
     } catch (err) {setError(err.message);} finally {busyRef.current = false;setBusy(false);}
   }
@@ -86,19 +87,23 @@ export default function AITraining() {
         <div className="ai-settings">
           <div className="setting-block"><h3>Тип завдання</h3><Chips options={Object.entries(AI_TYPES)} selected={[type]} onChoose={setType} label="Тип завдання" /></div>
           <div className="setting-block ai-mechanics"><h3>Механіка відповіді</h3>
-            <div className="ai-chips" role="group" aria-label="Механіка відповіді">{Object.entries(AI_MODES).filter(([id]) => id !== 'typed').map(([id,label]) => <button key={id} type="button" disabled={typed} aria-pressed={!typed && answerMode===id} onClick={()=>setAnswerMode(id)}>{label}</button>)}</div>
-            <label className="sound-toggle"><input type="checkbox" checked={typed} onChange={e=>setTyped(e.target.checked)} /> Письмове пригадування (100%)</label>
-            <p className="hint">{typed ? 'AI створить завдання без варіантів для самостійного введення.' : 'Для вибору AI створює неправильні варіанти; для складання програма розбиває відповідь на частини.'}</p>
+            <div className="ai-chips" role="group" aria-label="Механіка відповіді">
+              {AI_SELECTABLE_MODES.map(id => <button key={id} type="button" disabled={typed || busy} aria-pressed={!typed && answerModes.includes(id)} onClick={() => setAnswerModes(old => old.includes(id) ? old.filter(mode => mode !== id) : [...old,id])}>{AI_MODES[id]}</button>)}
+              <button type="button" disabled={busy} aria-pressed={answerMode === 'mixed'} onClick={() => {setTyped(false);setAnswerModes([...AI_SELECTABLE_MODES]);}}>Усі</button>
+              <button type="button" disabled={busy || (!typed && !answerModes.length)} onClick={() => {setTyped(false);setAnswerModes([]);}}>Очистити</button>
+            </div>
+            <label className="sound-toggle"><input type="checkbox" checked={typed} disabled={busy} onChange={e=>setTyped(e.target.checked)} /> Письмове пригадування (100%)</label>
+            <p className="hint">{typed ? 'AI створить завдання без варіантів для самостійного введення.' : !answerMode ? 'Обери хоча б одну механіку відповіді.' : 'Можна обрати кілька режимів. При складанні фрази використовуються цілі слова, а для одного слова — частини.'}</p>
           </div>
           <div className="setting-block"><div className="ai-row"><h3>{source?.language === 'de' ? 'Wortart' : 'Part of speech'}</h3><button type="button" className="ai-small" onClick={() => setParts([])}>Усі</button></div><Chips options={options} selected={parts} onChoose={id => setParts(old => old.includes(id) ? old.filter(x => x !== id) : [...old,id])} label="Частини мови"/><p className="hint">{parts.length ? 'Вибрано частин мови: ' + parts.length : 'Усі частини мови, включно з невказаними.'}</p></div>
           <div className="setting-block"><h3>Період додавання слів</h3><Chips options={Object.entries(AI_PERIODS)} selected={[period]} onChoose={setPeriod} label="Період додавання слів"/><p className="hint">За датою створення слова, не запитання.</p></div>
           <div className="setting-block"><h3><label htmlFor="aiCount">Кількість слів</label></h3><div className="ai-count"><input id="aiCount" type="number" min="1" max={AI_MAX_WORDS} step="1" value={count} onChange={e => setCount(e.target.value)} /><Chips options={[5,10,20,30,50,100].map(n=>[String(n),String(n)])} selected={[count]} onChoose={setCount} label="Готова кількість" /></div><p className="hint">Від 1 до {AI_MAX_WORDS}. Якщо слів менше, використаємо всі доступні.</p></div>
         </div>
         <p className="ai-availability" role="status">{source ? `Доступно слів: ${available} · Буде вибрано: ${validCount ? Math.min(Number(count),available) : '—'}` : 'Завантаження словника…'}</p>
-        <button type="button" className="primary" onClick={generate} disabled={busy || !source || !validCount || available === 0}>Сформувати промпт</button>
+        <button type="button" className="primary" onClick={generate} disabled={busy || !source || !validCount || !answerMode || available === 0}>Сформувати промпт</button>
         <p className="hint">Тільки текстові дані вибраних слів. Фото й відео не додаються. Перед надсиланням перевір промпт.</p>
       </div>
-      {request && <div className="card ai-training"><h2>Промпт для ChatGPT</h2><p className="muted">{AI_TYPES[request.type]} · {AI_MODES[request.answerMode]} · {request.language.toUpperCase()} · {request.words.length} слів</p>
+      {request && <div className="card ai-training"><h2>Промпт для ChatGPT</h2><p className="muted">{AI_TYPES[request.type]} · {request.answerMode === 'mixed' ? 'Вибір відповіді + Складання з частин' : AI_MODES[request.answerMode]} · {request.language.toUpperCase()} · {request.words.length} слів</p>
         <details><summary>Вибрані слова</summary><div className="ai-wordlist">{request.words.map(w => <span key={w.id} className="badge">{w.term}</span>)}</div></details>
         <label htmlFor="aiPrompt">Підготовлений промпт</label><textarea id="aiPrompt" ref={promptRef} value={prompt} readOnly rows={7} spellCheck={false}/>
         {prompt.length > 80000 && <p className="hint">Промпт великий. Якщо ChatGPT не прийме його, зменш кількість слів.</p>}

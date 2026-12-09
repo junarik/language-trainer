@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { textualWord, eligibleAIWords, randomAIWords, makeAIRequest, buildAIPrompt, parseAIExercises, isAIAnswerCorrect, makeAIQueue } from '../src/services/aiTraining.js';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { resolveAIAnswerMode, textualWord, eligibleAIWords, randomAIWords, makeAIRequest, buildAIPrompt, parseAIExercises, isAIAnswerCorrect, makeAIQueue } from '../src/services/aiTraining.js';
 const now = new Date(2026, 11, 9, 20);
 const words = [
   { id: 'a', term: 'abbauen', partOfSpeech: 'verb', createdAt: new Date(2026,11,9,10).toISOString(), tags: ['Sport'], extraInfo: 'abbauen – baute ab – abgebaut', questions: [{type:'gap',prompt:'Wir müssen Stress ___.',answers:['abbauen','abzubauen'],correctAlternatives:['abzubauen'],distractors:['aufbauen'],note:'Infinitiv',answerFormPreset:'infinitive',answerHint:'Custom hint',enabled:false,photo:'data:image/png;base64,SECRET', video:'SECRET_VIDEO',components:[{type:'photo',prompt:'Sport treiben',photo:'SECRET_PHOTO'},{type:'definition',prompt:'verringern'}]}]},
@@ -59,4 +61,61 @@ test('legacy queue adapter carries exact generated answers, alternatives and dis
   const r=request('gap',words,'de','mixed'), x=response(r);x.questions[0].acceptedAlternatives=['alternative'];const q=makeAIQueue(r,JSON.stringify(x));
   assert.deepEqual(q[0].q.answers,[x.questions[0].expectedAnswer,'alternative']);assert.deepEqual(q[0].q.correctAlternatives,['alternative']);assert.deepEqual(q[0].q.distractors,x.questions[0].distractors);assert.equal(q[0].q.note,x.questions[0].explanation);assert.ok(q.every((w,i)=>w.q.aiQuestion&&w.q.autoMechanic===r.words[i].mechanic));assert.equal(words[0].questions[0].answers[0],'abbauen');
   const noun=request('definition',[{id:'a',term:'the house',partOfSpeech:'noun'}],'en','typed');assert.equal(makeAIQueue(noun,JSON.stringify(response(noun)))[0].q.answerFormPreset,'bare-noun');
+});
+
+
+test('AI multi-select resolves both modes, separate written override and empty selection',()=>{
+  assert.equal(resolveAIAnswerMode(['standard']), 'standard');
+  assert.equal(resolveAIAnswerMode(['tiles']), 'tiles');
+  assert.equal(resolveAIAnswerMode(['tiles','standard']), 'mixed');
+  assert.equal(resolveAIAnswerMode(['standard','tiles'],true), 'typed');
+  assert.equal(resolveAIAnswerMode([],true), 'typed');
+  assert.equal(resolveAIAnswerMode([]), null);
+  assert.equal(resolveAIAnswerMode(['bad']), null);
+  const r=request('gap',words,'de',resolveAIAnswerMode(['standard','tiles']));
+  assert.deepEqual(new Set(parse(r).map(q=>q.mechanic)),new Set(['standard','tiles']));
+});
+test('both exercise prompts require full expressions and whole-word tiles',()=>{
+  for(const type of ['gap','definition']) {
+    const prompt=buildAIPrompt(request(type,words,'de','tiles'));
+    assert.match(prompt,/one whole word per tile/);
+    assert.match(prompt,/never split phrase words into 2–3 letter fragments/);
+    assert.match(prompt,/Only a single-word answer is split/);
+  }
+});
+// Exercise the real legacy tile functions in isolation, with deterministic settings.
+function tileRuntime(language, extraCount) {
+  const script=readFileSync(new URL('../public/legacy/script.js',import.meta.url),'utf8');
+  const functions=script.slice(script.indexOf('function splitParts ('),script.indexOf("$('clearTiles').addEventListener"));
+  const controls=Object.fromEntries(['tileBuilt','tileBank','answer','checkAnswer','clearTiles'].map(id=>[id,{value:'',children:[],replaceChildren(){this.children=[];},append(x){this.children.push(x);}}]));
+  const sandbox={IS_EN:language==='en',trainingMechanics:{tileMin:2,tileMax:3,tileExtras:extraCount},words:[],randomTrainingCount:()=>2,shuffled:a=>[...a].reverse(),
+    normalize:normalizeAI, optionKey:s=>normalizeAI(s).toLowerCase(),answersFor:(w,q)=>q.answers,choiceOptions:w=>w.q.answers,
+    $:id=>controls[id],element:()=>({}),makeButton:(label,onClick)=>({label,onClick}),checked:false,tileSelected:[],tileParts:[],tileWordMode:false};
+  function normalizeAI(s){return s.normalize('NFC').trim().replace(/\s+/gu,' ');}
+  runInNewContext(functions,sandbox);
+  return {sandbox,controls};
+}
+test('AI phrase tiles preserve whole words, articles, repeated tokens and spaces in answer',()=>{
+  for(const [language,phrase] of [['de','in Betracht ziehen'],['de','die Entscheidung'],['en','to be or not to be'],['en','well-known  phrase']]) {
+    const {sandbox:s,controls}=tileRuntime(language,3);
+    const w={term:phrase,q:{aiQuestion:true,answers:[phrase],type:'gap'}};
+    const expected=phrase.trim().split(/\s+/);
+    assert.equal(s.usesAIWordTiles(w),true);
+    s.tileWordMode=true;s.tileParts=s.buildTiles(w);
+    assert.equal(s.tileParts.length,expected.length+3);
+    assert.ok(s.tileParts.every(p=>p.text.trim() && !/\s/.test(p.text)));
+    for(const word of expected) {const tile=s.tileParts.find(p=>p.text===word&&!s.tileSelected.includes(p.id));assert.ok(tile);s.tileSelected.push(tile.id);}
+    s.renderTiles();assert.equal(controls.answer.value,expected.join(' '));assert.equal(controls.checkAnswer.disabled,false);
+    s.tileSelected=[];s.renderTiles();assert.equal(controls.answer.value,'');assert.equal(controls.checkAnswer.disabled,true);
+  }
+});
+test('single words and ordinary training retain fragment logic; zero extras respected',()=>{
+  const {sandbox:s,controls}=tileRuntime('de',0);
+  const w={term:'abbauen',q:{aiQuestion:true,answers:['abbauen'],type:'gap'}};
+  assert.equal(s.usesAIWordTiles(w),false);assert.ok(s.buildTiles(w).every(p=>p.text.length<=3));
+  const normal={term:'in Betracht ziehen',q:{answers:['in Betracht ziehen'],type:'gap'}};
+  assert.equal(s.usesAIWordTiles(normal),false);assert.ok(s.buildTiles(normal).some(p=>p.text===' '));
+  const phrase={...normal,q:{...normal.q,aiQuestion:true}};
+  assert.equal(s.buildTiles(phrase).length,3);
+  s.tileWordMode=false;s.tileParts=s.buildTiles(w);s.tileSelected=Array.from(s.tileParts,p=>p.id).reverse();s.renderTiles();assert.equal(controls.answer.value,'abbauen');
 });

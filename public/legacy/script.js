@@ -3403,7 +3403,8 @@ let delayTimer = null,
   delayReveal = null,
   roundMode = 'standard',
   tileParts = [],
-  tileSelected = []
+  tileSelected = [],
+  tileWordMode = false
 function cancelDelay () {
   if (delayTimer !== null) clearInterval(delayTimer)
   delayTimer = null
@@ -3460,7 +3461,27 @@ function splitParts (text) {
     return Array.from(chunks[0])
   return chunks
 }
+// Only AI phrase exercises use whole-word tiles; ordinary tests retain their settings.
+function usesAIWordTiles (w) {
+  return !!w.q.aiQuestion && /\s/u.test(normalize(answersFor(w, w.q)[0]))
+}
+function buildAIWordTiles (w) {
+  const correct = normalize(answersFor(w, w.q)[0]).split(' '), extras = []
+  const seen = new Set(correct.map(optionKey))
+  // Whole-word decoys, never isolated spaces or letter fragments.
+  const pool = IS_EN
+    ? ['with', 'from', 'into', 'about', 'after', 'before', 'under', 'over', 'through', 'without', 'always', 'often', 'still', 'again', 'very', 'the', 'a', 'an', 'other', 'some', 'every', 'to', 'for', 'by', 'in', 'on', 'at', 'of', 'and', 'or']
+    : ['mit', 'aus', 'über', 'nach', 'vor', 'unter', 'durch', 'ohne', 'gegen', 'zwischen', 'immer', 'oft', 'noch', 'wieder', 'sehr', 'der', 'die', 'das', 'den', 'dem', 'ein', 'eine', 'einen', 'einem', 'zu', 'bei', 'von', 'in', 'auf', 'für']
+  // Correct duplicates are retained as separate tiles; only decoys are deduplicated.
+  for (const candidate of shuffled(pool)) {
+    if (extras.length >= trainingMechanics.tileExtras) break
+    const key = optionKey(candidate)
+    if (!seen.has(key)) { seen.add(key); extras.push(candidate) }
+  }
+  return shuffled([...correct, ...extras]).map((text, id) => ({ id, text }))
+}
 function buildTiles (w) {
+  if (usesAIWordTiles(w)) return buildAIWordTiles(w)
   const correct = splitParts(answersFor(w, w.q)[0]),
     extras = [],
     seen = new Set(correct)
@@ -3547,7 +3568,7 @@ function renderTiles () {
   }
   $('answer').value = tileSelected
     .map(id => tileParts.find(t => t.id === id).text)
-    .join('')
+    .join(tileWordMode ? ' ' : '')
   $('checkAnswer').disabled = checked || !$('answer').value.trim()
   $('clearTiles').disabled = checked
 }
@@ -3698,6 +3719,7 @@ function renderRoundMechanic (manual = false) {
   $('tilePanel').hidden = true
   tileSelected = []
   tileParts = []
+  tileWordMode = false
   $('gapShortage').hidden = true
   $('checkAnswer').hidden = false
   $('checkAnswer').disabled = true
@@ -3717,6 +3739,8 @@ function renderRoundMechanic (manual = false) {
   }
   const present = reveal => manual ? reveal() : beginDelay(reveal)
   if (roundMode === 'tiles') {
+    tileWordMode = usesAIWordTiles(w)
+    if (tileWordMode) $('instruction').textContent = 'Склади правильну відповідь із цілих слів.'
     tileParts = buildTiles(w)
     present(() => {
       choicesSeen = true
