@@ -3,6 +3,7 @@ import React from "react";
 const tabs = [
   ["dictionary", "Словник"],
   ["test", "Тестування"],
+  ["aiTraining", "AI Training"],
   ["history", "Історія"],
   ["settings", "Налаштування"],
 ];

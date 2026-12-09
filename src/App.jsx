@@ -6,6 +6,7 @@ import DailySidebar from "./components/DailySidebar.jsx";
 
 import Dictionary from "./pages/Dictionary.jsx";
 import Testing from "./pages/Testing.jsx";
+import AITraining from "./pages/AITraining.jsx";
 import History from "./pages/History.jsx";
 import Settings from "./pages/Settings.jsx";
 import { loadLegacy } from "./loadLegacy.js";
@@ -35,6 +36,7 @@ export default class App extends React.Component {
             <div className="dashboard-panels">
               <Dictionary />
               <Testing />
+              <AITraining />
               <History />
               <Settings />
             </div>

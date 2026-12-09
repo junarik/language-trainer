@@ -2916,6 +2916,7 @@ function showTab (name) {
   for (const n of [
     'dictionary',
     'test',
+    'aiTraining',
     'history',
     'settings'
   ])
@@ -4054,6 +4055,7 @@ const WORKSPACE_KEY = languageKey('language-trainer-workspace-v1')
 const TAB_NAMES = [
   'dictionary',
   'test',
+  'aiTraining',
   'history',
   'settings'
 ]
