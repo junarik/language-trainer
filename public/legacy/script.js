@@ -1339,20 +1339,28 @@ function fillTypes (select, selected) {
   select.value = Object.hasOwn(TYPES, selected) ? selected : defaultType()
 }
 let typePickerCounter = 0
-function makeTypePicker (select) {
-  const wrap = element('div', '', 'type-picker')
+function makeTypePicker (select, { actionLabel = '', ariaLabel = 'Тип запитання — пошук' } = {}) {
+  const isAction = Boolean(actionLabel)
+  const wrap = element('div', '', 'type-picker' + (isAction ? ' type-picker-action' : ''))
   select.hidden = true
   select.tabIndex = -1
   select.setAttribute('aria-hidden', 'true')
-  const input = document.createElement('input')
-  input.type = 'text'
-  input.className = 'q-type-search'
-  input.autocomplete = 'off'
-  input.spellcheck = false
-  input.placeholder = 'Пошук типу запитання…'
+  const input = document.createElement(isAction ? 'button' : 'input')
+  if (isAction) {
+    input.type = 'button'
+    input.className = 'q-type-add-trigger'
+    input.append(element('span', actionLabel), icon('chevron'))
+  } else {
+    input.type = 'text'
+    input.className = 'q-type-search'
+    input.autocomplete = 'off'
+    input.spellcheck = false
+    input.placeholder = 'Пошук типу запитання…'
+    input.setAttribute('aria-autocomplete', 'list')
+  }
   input.setAttribute('role', 'combobox')
-  input.setAttribute('aria-label', 'Тип запитання — пошук')
-  input.setAttribute('aria-autocomplete', 'list')
+  input.setAttribute('aria-label', ariaLabel)
+  input.setAttribute('aria-haspopup', 'listbox')
   input.setAttribute('aria-expanded', 'false')
   const menu = element('div', '', 'type-picker-menu')
   menu.id = 'type-picker-menu-' + ++typePickerCounter
@@ -1389,7 +1397,9 @@ function makeTypePicker (select) {
   }
   function render (query = '') {
     const terms = normalize(query).split(/\s+/).filter(Boolean)
-    matches = availableTypes(select.value).filter(([key, t]) =>
+    // Only real, currently available question types belong in the menu.
+    // The add action has no placeholder option and never has a selected type.
+    matches = availableTypes(isAction ? undefined : select.value).filter(([key, t]) =>
       terms.every(part => normalize(t.label + ' ' + key).includes(part))
     )
     menu.replaceChildren()
@@ -1417,39 +1427,55 @@ function makeTypePicker (select) {
     else if (!terms.length) {
       const i = matches.findIndex(([key]) => key === select.value)
       if (i >= 0) highlight(i)
+      else if (isAction && matches.length) highlight(0)
     }
   }
   function open () {
+    if (select.disabled || input.disabled) return
     menu.hidden = false
     input.setAttribute('aria-expanded', 'true')
     toggle.setAttribute('aria-expanded', 'true')
     render()
-    input.select()
+    if (!isAction) input.select()
   }
   function close () {
     menu.hidden = true
     input.setAttribute('aria-expanded', 'false')
     toggle.setAttribute('aria-expanded', 'false')
     input.removeAttribute('aria-activedescendant')
-    input.value = TYPES[select.value]?.label || ''
+    if (!isAction) input.value = TYPES[select.value]?.label || ''
     active = -1
   }
   function choose (key) {
+    if (select.disabled || !Object.hasOwn(TYPES, key) ||
+        !availableTypes(isAction ? undefined : select.value).some(([id]) => id === key)) {
+      close()
+      return
+    }
+    if (!isAction && select.value === key) { close(); return }
     select.value = key
     select.dispatchEvent(new Event('change'))
     close()
   }
-  input.addEventListener('focus', open)
-  input.addEventListener('click', () => {
-    if (menu.hidden) open()
-    else if (input.value === TYPES[select.value]?.label) input.select()
-  })
-  input.addEventListener('input', () => {
-    menu.hidden = false
-    input.setAttribute('aria-expanded', 'true')
-    toggle.setAttribute('aria-expanded', 'true')
-    render(input.value)
-  })
+  if (isAction) {
+    // A real button, not an editable input or an extra list option.
+    input.addEventListener('click', () => {
+      if (menu.hidden) { input.focus(); open() }
+      else close()
+    })
+  } else {
+    input.addEventListener('focus', open)
+    input.addEventListener('click', () => {
+      if (menu.hidden) open()
+      else if (input.value === TYPES[select.value]?.label) input.select()
+    })
+    input.addEventListener('input', () => {
+      menu.hidden = false
+      input.setAttribute('aria-expanded', 'true')
+      toggle.setAttribute('aria-expanded', 'true')
+      render(input.value)
+    })
+  }
   input.addEventListener('blur', e => {
     if (e.relatedTarget !== toggle) close()
   })
@@ -1472,7 +1498,7 @@ function makeTypePicker (select) {
             : (active + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) %
                 matches.length
         )
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' || (isAction && e.key === ' ')) {
       e.preventDefault()
       if (menu.hidden) open()
       else if (active >= 0) choose(matches[active][0])
@@ -1484,8 +1510,15 @@ function makeTypePicker (select) {
   })
   toggle.addEventListener('pointerdown', e => e.preventDefault())
   select.addEventListener('change', close)
-  wrap.append(select, input, toggle, menu)
-  close()
+  wrap.append(select, input)
+  if (!isAction) wrap.append(toggle)
+  wrap.append(menu)
+  wrap.refreshTypePicker = () => {
+    input.disabled = select.disabled
+    toggle.disabled = select.disabled
+    close()
+  }
+  wrap.refreshTypePicker()
   return wrap
 }
 let activeEditor = null,
@@ -1876,7 +1909,10 @@ function addEditor (q = null, activate = true) {
   addControl.setAttribute('aria-label', 'Додати компонент комбінації')
   const comboCount = element('span', '', 'q-combination-count')
   const addWrap = element('div', '', 'q-combination-add-wrap')
-  addWrap.append(addControl, comboCount)
+  const addPicker = makeTypePicker(addControl, {
+    actionLabel: '+ Комбінація', ariaLabel: 'Додати компонент комбінації'
+  })
+  addWrap.append(addPicker, comboCount)
   typeLine.append(typeBadge, makeTypePicker(select), addWrap)
   box.append(typeLine)
   const prompt = document.createElement('textarea')
@@ -2058,18 +2094,20 @@ function addEditor (q = null, activate = true) {
   fields.append(shared)
   function syncAddControl () {
     addControl.replaceChildren()
-    const placeholder = element('option', '+ Комбінація')
-    placeholder.value = ''
-    addControl.append(placeholder)
     for (const [id, info] of availableTypes()) {
-      const option = element('option', id === 'photo' ? 'Фото' : info.label)
+      const option = element('option', info.label)
       option.value = id
       addControl.append(option)
     }
-    addControl.value = ''
+    addControl.selectedIndex = -1
     addControl.disabled = additions.length >= MAX_ADDITIONAL_COMPONENTS
+    addPicker.refreshTypePicker()
     comboCount.textContent = `${additions.length}/${MAX_ADDITIONAL_COMPONENTS}`
-    additions.forEach((part, i) => { part.number.textContent = String(i + 1); part.select.setAttribute('aria-label', `Додатковий тип ${i + 1}`) })
+    additions.forEach((part, i) => {
+      part.number.textContent = String(i + 1)
+      part.select.setAttribute('aria-label', `Додатковий тип ${i + 1}`)
+      part.pickerUI.querySelector('.q-type-search').setAttribute('aria-label', `Додатковий тип ${i + 1} — пошук`)
+    })
     componentList.hidden = !additions.length
   }
   function addComponent (data) {
@@ -2080,7 +2118,7 @@ function addEditor (q = null, activate = true) {
     const picker = document.createElement('select')
     picker.className = 'q-component-type'
     fillTypes(picker, data.type)
-    for (const option of picker.options) if (option.value === 'photo') option.textContent = 'Фото'
+    const pickerUI = makeTypePicker(picker)
     const badge = element('span', '', 'type-static-badge')
     const input = document.createElement('textarea')
     input.className = 'q-component-prompt'
@@ -2088,7 +2126,7 @@ function addEditor (q = null, activate = true) {
     const title = element('span', '', 'q-numbered-title')
     const state = { data: validPhoto(data.photo) ? data.photo : '', busy: false }
     const image = makePhotoField(state)
-    const part = { select: picker, prompt: input, state, number, card, previous: picker.value }
+    const part = { select: picker, pickerUI, prompt: input, state, number, card, previous: picker.value }
     const remove = iconButton('trash', 'Видалити компонент', () => {
       if (state.busy) { alert('Фото ще обробляється.'); return }
       if ((input.value.trim() || state.data) && !confirm('Видалити цей компонент разом із його вмістом?')) return
@@ -2097,7 +2135,7 @@ function addEditor (q = null, activate = true) {
       syncAddControl()
       syncContext()
     }, 'danger')
-    header.append(number, badge, picker, remove)
+    header.append(number, badge, pickerUI, remove)
     const body = element('div', '', 'q-numbered-field')
     body.append(title, input, numberedQuestionField(input, title))
     card.append(header, image, body)
@@ -2114,6 +2152,7 @@ function addEditor (q = null, activate = true) {
     picker.addEventListener('change', () => {
       if (state.busy || ((input.value.trim() || state.data) && !confirm('Змінити тип компонента? Поточний вміст буде очищено.'))) {
         picker.value = part.previous
+        pickerUI.refreshTypePicker()
         return
       }
       input.value = ''
@@ -2196,7 +2235,7 @@ function addEditor (q = null, activate = true) {
   select.addEventListener('change', update)
   addControl.addEventListener('change', () => {
     const type = addControl.value
-    if (!type) return
+    if (!type || addControl.disabled || !availableTypes().some(([id]) => id === type)) return
     const part = addComponent({ type, prompt: '' })
     syncContext()
     part?.card.querySelector('.q-numbered-input')?.focus()
@@ -2205,7 +2244,7 @@ function addEditor (q = null, activate = true) {
   box.refreshCombinationTypes = () => {
     for (const part of additions) {
       fillTypes(part.select, part.select.value)
-      for (const option of part.select.options) if (option.value === 'photo') option.textContent = 'Фото'
+      part.pickerUI.refreshTypePicker()
     }
     syncAddControl()
   }
