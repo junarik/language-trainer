@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as types from '../src/services/questionTypes.js';
 import { validateBackup } from '../src/services/backup.js';
+import { makeAIRequest, makeAIQueue } from '../src/services/aiTraining.js';
 
 const photo = 'data:image/png;base64,iVBORw0KGgo=';
 const prompts = { gap: 'Sport hilft, Stress ___.', definition: 'Stress reduzieren.', photo: '' };
@@ -144,4 +145,29 @@ for (const [name, components] of [
   assert.throws(()=>validateBackup(backup(q)));
   assert.throws(()=>types.migrateStoredWords([word(q)]));
   assert.throws(()=>importDictionary(q));
+});
+
+
+test('AI exercises use existing yellow alternative grading, including English nouns', () => {
+  for (const [language, type, term, alternative, incorrect, prompt] of [
+    ['en', 'definition', 'exhaustion', 'fatigue', 'excitement', 'A state of extreme tiredness.'],
+    ['de', 'gap', 'abbauen', 'reduzieren', 'aufbauen', 'Wir müssen Stress ___.']
+  ]) {
+    const grader = legacy(language === 'en');
+    for (const answerMode of ['standard', 'tiles', 'typed']) {
+      const request = makeAIRequest([{id:'a',term,partOfSpeech:language === 'en' ? 'noun' : 'verb'}], {
+        language,type,parts:[],period:'all',count:1,requestId:'yellow-test',answerMode,choiceMin:4,choiceMax:4
+      });
+      const response = {format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language,type,answerMode,questions:[{
+        wordId:'a',mechanic:answerMode,prompt,expectedAnswer:term,acceptedAlternatives:[alternative],
+        distractors:answerMode === 'standard' ? [incorrect,'other option','third option'] : [],explanation:'Explanation.'
+      }]};
+      const [w] = makeAIQueue(request,JSON.stringify(response));
+      const q = w.q, accepted = grader.answersFor(w,q), marked = grader.markedAlternatives(accepted,q.correctAlternatives);
+      assert.equal(grader.answerVerdict(accepted,term,true,false,marked,q),'exact');
+      assert.equal(grader.answerVerdict(accepted,alternative,true,false,marked,q),'alternative');
+      assert.equal(grader.answerVerdict(accepted,incorrect,true,false,marked,q),'wrong');
+      if (answerMode === 'standard') assert.equal(grader.answerVerdict(accepted,term,false,false,marked,q),'exact');
+    }
+  }
 });

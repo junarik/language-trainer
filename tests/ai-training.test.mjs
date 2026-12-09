@@ -47,7 +47,7 @@ test('oversize JSON and unsupported extra fields rejected',()=>{const r=request(
 test('choice mode defaults to actual configured choice range; prompt carries per-word count',()=>{
   const r=makeAIRequest(words,{language:'de',type:'gap',parts:[],period:'all',count:3,requestId:'r',choiceMin:4,choiceMax:10},now,()=>0.99);
   assert.equal(r.answerMode,'standard');assert.ok(r.words.every(w=>w.mechanic==='standard' && w.choiceCount===10));
-  assert.match(buildAIPrompt(r),/choiceCount minus one plausible distractors/);assert.equal(parse(r)[0].distractors.length,9);
+  assert.match(buildAIPrompt(r),/choiceCount is the total number of displayed options/);assert.equal(parse(r)[0].distractors.length,9);
 });
 test('tiles, typed and mixed modes are planned before prompting',()=>{
   for(const mode of ['tiles','typed','mixed']){const r=request('gap',words,'de',mode);const qs=parse(r);assert.equal(r.answerMode,mode);assert.ok(qs.every(q=>q.mechanic==='standard'?q.distractors.length===4:q.distractors.length===0));
@@ -59,7 +59,7 @@ test('reject mismatched mode, per-question mechanic, duplicate and accepted opti
 });
 test('legacy queue adapter carries exact generated answers, alternatives and distractors without mutating dictionary',()=>{
   const r=request('gap',words,'de','mixed'), x=response(r);x.questions[0].acceptedAlternatives=['alternative'];const q=makeAIQueue(r,JSON.stringify(x));
-  assert.deepEqual(q[0].q.answers,[x.questions[0].expectedAnswer,'alternative']);assert.deepEqual(q[0].q.correctAlternatives,['alternative']);assert.deepEqual(q[0].q.distractors,x.questions[0].distractors);assert.equal(q[0].q.note,x.questions[0].explanation);assert.ok(q.every((w,i)=>w.q.aiQuestion&&w.q.autoMechanic===r.words[i].mechanic));assert.equal(words[0].questions[0].answers[0],'abbauen');
+  assert.deepEqual(q[0].q.answers,[x.questions[0].expectedAnswer,'alternative']);assert.deepEqual(q[0].q.correctAlternatives ?? [],[]);assert.deepEqual(q[0].q.distractors,x.questions[0].distractors);assert.equal(q[0].q.note,x.questions[0].explanation);assert.ok(q.every((w,i)=>w.q.aiQuestion&&w.q.autoMechanic===r.words[i].mechanic));assert.equal(words[0].questions[0].answers[0],'abbauen');
   const noun=request('definition',[{id:'a',term:'the house',partOfSpeech:'noun'}],'en','typed');assert.equal(makeAIQueue(noun,JSON.stringify(response(noun)))[0].q.answerFormPreset,'bare-noun');
 });
 
@@ -162,7 +162,7 @@ test('dictionary reuse, corrections and fallback are explicit; dictionary text c
 test('mechanics block includes only selected mode instructions', () => {
   for (const mode of ['standard', 'tiles', 'mixed', 'typed']) {
     const mechanics = promptSections(buildAIPrompt(request('gap', words, 'de', mode)))['07. ANSWER MECHANICS'];
-    assert.equal(mechanics.includes('choiceCount minus one plausible distractors'), mode === 'standard' || mode === 'mixed');
+    assert.equal(mechanics.includes('For multiple-choice questions'), mode === 'standard' || mode === 'mixed');
     assert.equal(mechanics.includes('one whole word per tile'), mode === 'tiles' || mode === 'mixed');
     assert.equal(mechanics.includes('For typed (written recall)'), mode === 'typed');
   }
@@ -180,4 +180,36 @@ test('definition can correct a dictionary typo without changing saved data or lo
   assert.equal(r.words[0].definitionAnswer, 'accomodation');
   result.questions[0].expectedAnswer = 'an accommodation';
   assert.throws(() => parse(r,result), /без артикля/);
+});
+
+
+test('valid non-target answers are separate from multiple-choice options', () => {
+  const r = request('definition', [{id:'a',term:'exhaustion',partOfSpeech:'noun'}], 'en');
+  const result = response(r);
+  Object.assign(result.questions[0], {
+    prompt: 'A state of extreme tiredness. (Noun, singular)',
+    expectedAnswer: 'exhaustion',
+    acceptedAlternatives: ['fatigue'],
+    distractors: ['excitement', 'relaxation', 'confidence', 'satisfaction']
+  });
+  const q = makeAIQueue(r, JSON.stringify(result))[0].q;
+  assert.deepEqual(q.answers, ['exhaustion', 'fatigue']);
+  assert.deepEqual(q.correctAlternatives ?? [], []);
+  assert.equal(q.distractors.length + 1, r.words[0].choiceCount);
+  assert.ok(!q.distractors.includes('fatigue'));
+  result.questions[0].distractors[0] = 'FATIGUE';
+  assert.throws(() => parse(r, result));
+});
+test('prompt permits valid synonyms without replacing the dictionary target or rewriting suitable questions', () => {
+  for (const language of ['en', 'de']) for (const type of ['gap', 'definition']) for (const mode of ['standard', 'tiles', 'mixed', 'typed']) {
+    const sections = promptSections(buildAIPrompt(request(type, words, language, mode)));
+    assert.match(sections['06. ANSWER REQUIREMENTS'], /Include other words, expressions, spellings or grammatical forms as acceptable alternative answers/);
+    assert.match(sections['06. ANSWER REQUIREMENTS'], /must remain the expected answer/);
+    assert.doesNotMatch(sections['06. ANSWER REQUIREMENTS'], /never unrelated synonyms/);
+    assert.match(sections['08. OUTPUT FORMAT'], /Put acceptable alternative answers in acceptedAlternatives/);
+    if (mode === 'standard' || mode === 'mixed') {
+      assert.match(sections['07. ANSWER MECHANICS'], /include it among the acceptable alternative answers instead of the incorrect options/);
+      assert.match(sections['07. ANSWER MECHANICS'], /Do not change a suitable question simply because it has another valid answer/);
+    }
+  }
 });
