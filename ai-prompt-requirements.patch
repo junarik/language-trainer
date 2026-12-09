@@ -1,0 +1,37 @@
+diff --git a/src/services/aiPrompts.js b/src/services/aiPrompts.js
+index 8a3a0fc..2f8575c 100644
+--- a/src/services/aiPrompts.js
++++ b/src/services/aiPrompts.js
+@@ -45,17 +45,19 @@ const QUESTION_REQUIREMENTS = `Use a level appropriate to each word and its exis
+ 
+ // [06. ANSWER REQUIREMENTS]
+ function answerRequirements(request) {
+-  const typeRules = request.type === 'gap'
+-    ? 'The expected answer must be the selected dictionary word or expression in the grammatically correct form for the sentence.'
+-    : 'For a definition, use definitionAnswer as a suggested dictionary-form answer, not an absolute requirement. Prefer it when correct; reuse a suitable existing answer for the same target or correct its spelling or grammatical form when necessary. Use the dictionary form unless a different form is explicitly required by the definition. Do not replace the target with a different word or an unrelated synonym.';
++  const typeRules = request.type === 'definition'
++    ? 'For a definition, use definitionAnswer as a suggested dictionary-form answer, not an absolute requirement. Prefer it when correct; reuse a suitable existing answer for the same target or correct its spelling or grammatical form when necessary. Use the dictionary form unless a different form is explicitly required by the definition. Do not replace the target with a different word or an unrelated synonym.'
++    : '';
+   const languageSpecific = request.language === 'en' && request.type === 'definition'
+     ? 'For English definition verbs with a stored “to ” prefix, the bare infinitive may be an accepted alternative. English definition nouns are answered without articles.'
+     : request.language === 'de'
+       ? 'Respect German noun capitalization and articles as required by the selected exercise.'
+       : '';
+   return [
++    'The answer must be the selected dictionary word or expression in the grammatical form required by the question or sentence. For each question, clearly specify the grammatical form in which the learner is expected to provide the answer. Include this information in the question shown to the learner, without revealing the answer.',
+     typeRules,
+-    'Prefer existing correct answers and accepted alternatives when they fit the exact question. Correct or omit erroneous ones; do not copy them blindly. expectedAnswer must be the complete missing answer or defined term, not the full sentence. Preserve the entire target phrase or expression, including required articles, particles and prepositions (subject to the language-specific rules below).',
++    'Give preference to existing answers and accepted alternatives when they are correct and appropriate for the question. Correct them when necessary. If no suitable answer is provided, generate one yourself.',
++    'The answer must contain only the complete word or expression required by the question, without the surrounding sentence or any additional text. Preserve the entire target phrase or expression, including required articles, particles and prepositions (subject to the language-specific rules below).',
+     'acceptedAlternatives may contain only genuinely equivalent spellings or grammatical forms that fit the exact question, never unrelated synonyms. Use [] if none.',
+     languageSpecific
+   ].filter(Boolean).join('\n\n');
+@@ -69,7 +71,7 @@ const MECHANICS = Object.freeze({
+ });
+ const MODE_MECHANICS = Object.freeze({ standard: ['standard'], tiles: ['tiles'], mixed: ['standard', 'tiles'], typed: ['typed'] });
+ function answerMechanics(request) {
+-  return [`Answer mode: ${request.answerMode}. Follow each input word's mechanic and choiceCount exactly. The program has already assigned the mechanics; do not change them.`, ...MODE_MECHANICS[request.answerMode].map(mode => MECHANICS[mode])].join('\n\n');
++  return ['For each input word, generate the answer according to its specified answer mechanic, following the corresponding instructions below.', ...MODE_MECHANICS[request.answerMode].map(mode => MECHANICS[mode])].join('\n\n');
+ }
+ 
+ // [08. OUTPUT FORMAT]
