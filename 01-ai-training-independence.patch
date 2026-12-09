@@ -1,0 +1,1019 @@
+diff --git a/README.md b/README.md
+index 8d0cc55..fb703d5 100644
+--- a/README.md
++++ b/README.md
+@@ -32,7 +32,11 @@ npm run preview
+ | `src/components/DailySidebar.jsx` | Розмітка щоденної статистики |
+ | `src/services/questionTypes.js` | Стандартні типи запитань, визначені в коді |
+ | `src/pages/Dictionary.jsx` | Розмітка словника |
+-| `src/pages/Testing.jsx` | Розмітка тестування |
++| `src/pages/Testing.jsx` | Налаштування звичайного тестування (тимчасово) |
++| `src/pages/AITraining.jsx` | Налаштування AI-тесту, промпт та імпорт JSON |
++| `src/components/TrainingSession.jsx` | Спільний інтерфейс проходження тесту та результату, незалежний від сторінок налаштування |
++| `src/services/aiTraining.js` | Вибірка слів, запит до AI, валідація та адаптація JSON до черги |
++| `src/services/aiPrompts.js` | Текст AI-промптів |
+ | `src/pages/History.jsx` | Розмітка історії |
+ | `src/pages/Progress.jsx` | Розмітка графіків і списку вивчених слів |
+ | `src/pages/Settings.jsx` | Розмітка налаштувань |
+@@ -42,6 +46,18 @@ npm run preview
+ | `public/legacy/audio.js` | Звуки, музика, налаштування гучності |
+ | `public/legacy/main.js` | Ініціалізація даних і міст навігації |
+ 
++## AI Training: незалежність від звичайного тестування (етап 01)
++
++- `App.jsx` монтує `TrainingSession.jsx` один раз поряд зі сторінками налаштувань. Ідентифікатори елементів раунду збережено для сумісності зі старим контролером.
++- `Testing.jsx` містить лише налаштування звичайного тесту. `AITraining.jsx` містить лише підготовку AI-запиту та імпорт завдань. Обидві сторінки передають підготовлену чергу спільному контролеру; `roundOwner` визначає, яка вкладка відкриває спільний раунд і результат.
++- `startAI` / `beginAIRound` приймають лише AI-чергу та спільні параметри раунду. Збережена затримка показу варіантів поки підтримується з налаштувань у пам'яті, без читання DOM звичайного тесту. Адаптивність і підбір запитань словника залишаються функціями звичайного тестування.
++- `hasManualTesting()` — тимчасова межа міграції: виклики оновлення фільтрів, реєстрація обробників та відновлення налаштувань допускають відсутність звичайної сторінки. Налаштування словника, IndexedDB, резервні копії та історичні записи не видаляються.
++- AI-результати, як і раніше, не додаються до історії словника. Повторення AI-помилок використовує імпортовану чергу, а не повторну вибірку зі словника.
++
++На етапі 02 можна прибрати `Testing.jsx` і вкладку `test`, потім видалити лише контролери та налаштування, що належать звичайному тестуванню. **Не видаляти** `TrainingSession.jsx`, його DOM ID, спільні механіки відповіді, звукові ефекти або перевірку альтернатив разом зі старою сторінкою. Подальший рефакторинг спільного legacy-контролера заплановано окремо.
++
++Регресійні перевірки: `node --test tests/*.test.mjs`. `tests/training-session.test.mjs` перевіряє маршрутизацію і життєвий цикл сесії без DOM звичайного тесту на контрольованих DOM-фікстурах; це не заміна повноцінної браузерної перевірки React/Vite.
++
+ ## Як продовжити міграцію
+ 
+ 1. Виділити сховище IndexedDB і чисті алгоритми в ES-модулі з явними import/export.
+diff --git a/public/legacy/audio.js b/public/legacy/audio.js
+index c42e16d..a445f1c 100644
+--- a/public/legacy/audio.js
++++ b/public/legacy/audio.js
+@@ -18,7 +18,7 @@ function makeMusicBuffer(ctx){const rate=22050,beat=.75,bar=beat*4,bars=16,durat
+  function note(midi,at,seconds,amp,kind){const f=440*2**((midi-69)/12),n=Math.floor(seconds*rate),start=Math.round(at*rate);for(let i=0;i<n;i++){const t=i/rate,attack=kind==='pad'?.25:.035,release=kind==='pad'?.55:.25;const env=Math.min(1,t/attack)*Math.min(1,(seconds-t)/release)*Math.exp(-t*(kind==='pad'?.15:1.35));const phase=2*Math.PI*f*t;const wave=Math.sin(phase)+(kind==='bass'?.08:.18)*Math.sin(2*phase)+(kind==='keys'?.06:0)*Math.sin(3*phase);out[(start+i)%len]+=amp*env*wave;}}
+  for(let b=0;b<bars;b++){const c=chords[b%8],m=melody[(b+(b>=8?2:0))%8],at=b*bar;for(const n of c.slice(1))note(n,at,bar+.4,.026,'pad');note(c[0]-12,at,beat*1.8,.07,'bass');note(c[0],at+2*beat,beat*1.6,.035,'bass');for(let i=0;i<8;i++){const n=c[[1,2,3,2,1,3,2,3][i]]+12;note(n,at+i*beat/2,beat*.95,.038,'keys');}for(let i=0;i<4;i++){const t=at+i*beat;note(m[i],t,beat*1.2,.045,'keys');note(m[i],t+.28,beat,.009,'keys');}}
+  return buffer;}
+-function wantsMusic(){return !document.hidden&&((musicPreview&&!$('settings').hidden)||(roundAdaptive&&startedAt!==null&&!$('test').hidden&&!$('testRound').hidden&&$('adaptiveMusic').checked&&!roundMusicMuted));}
++function wantsMusic(){return !document.hidden&&((musicPreview&&!$('settings').hidden)||(roundAdaptive&&startedAt!==null&&!$('trainingSession').hidden&&!$('testRound').hidden&&$('adaptiveMusic').checked&&!roundMusicMuted));}
+ function stopMusic(){const source=musicSource,gain=musicGain;musicSource=null;musicGain=null;if(source&&gain){try{const t=audioContext.currentTime;gain.gain.cancelScheduledValues(t);gain.gain.setTargetAtTime(0,t,.035);source.stop(t+.16);}catch{try{source.stop();}catch{}}}}
+ function syncMusic(){const request=++musicRequest,want=wantsMusic();$('roundMusicControls').hidden=!roundAdaptive||startedAt===null||!$('adaptiveMusic').checked;$('roundMusicToggle').textContent=roundMusicMuted?'Увімкнути музику':'Вимкнути музику';$('roundMusicToggle').setAttribute('aria-pressed',String(roundMusicMuted));$('previewMusic').textContent=musicPreview?'Зупинити прослуховування':'Прослухати мелодію';$('previewMusic').setAttribute('aria-pressed',String(musicPreview));if(!want){stopMusic();$('musicStatus').textContent='';return;}if(musicSource){musicGain.gain.setTargetAtTime(musicLevel()*.75,audioContext.currentTime,.08);$('musicStatus').textContent=musicLevel()?'Мелодія відтворюється.':'Гучність музики — 0%.';return;}primeCelebrationAudio(true);const ctx=audioContext;if(!ctx){$('musicStatus').textContent='Браузер не підтримує відтворення звуку.';return;}const begin=()=>{if(request!==musicRequest||!wantsMusic()||musicSource)return;try{if(!musicBuffer)musicBuffer=makeMusicBuffer(ctx);const source=ctx.createBufferSource(),gain=ctx.createGain();source.buffer=musicBuffer;source.loop=true;source.connect(gain);gain.connect(ctx.destination);gain.gain.setValueAtTime(0,ctx.currentTime);gain.gain.setTargetAtTime(musicLevel()*.75,ctx.currentTime,.15);source.onended=()=>{source.disconnect();gain.disconnect();};source.start();musicSource=source;musicGain=gain;$('musicStatus').textContent=musicLevel()?'Мелодія відтворюється.':'Гучність музики — 0%.';}catch{$('musicStatus').textContent='Не вдалося відтворити мелодію.';}};if(ctx.state==='running')begin();else ctx.resume().then(begin).catch(()=>{$('musicStatus').textContent='Браузер заблокував звук. Натисни кнопку прослуховування.';});}
+ function playCelebration(){if(!$('celebrationSound').checked||!effectLevel())return;primeCelebrationAudio();if(!audioContext)return;const ctx=audioContext;function play(){try{const t=ctx.currentTime+.03;[523.25,659.25,783.99,1046.5].forEach((freq,i)=>{const osc=ctx.createOscillator(),gain=ctx.createGain(),start=t+i*.105,duration=i===3?.38:.23;osc.type='sine';osc.frequency.value=freq;gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(.075*effectLevel(),start+.025);gain.gain.exponentialRampToValueAtTime(.0001,start+duration);osc.connect(gain);gain.connect(ctx.destination);osc.start(start);osc.stop(start+duration+.01);});}catch{}}if(ctx.state==='running')play();else ctx.resume().then(play).catch(()=>{});}
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index a83a820..444c3a5 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -609,8 +609,14 @@ let db = null,
+   startedTick = 0,
+   roundAnswers = [],
+   pendingResult = null
+-// AI and dictionary testing share one round engine, never two active queues.
+-let aiSession = null
++// Shared round state belongs to neither setup page. Only one owner at a time.
++let aiSession = null,
++  roundOwner = null,
++  selectedTab = 'dictionary',
++  roundDelaySeconds = 0
++// Transitional boundary: the manual setup can be removed without removing the
++// shared round DOM or preventing dictionary / AI initialization.
++function hasManualTesting () { return !!$('testSetup') }
+ function openDatabase () {
+   return new Promise((resolve, reject) => {
+     const req = indexedDB.open(DB_NAME, DB_VERSION)
+@@ -1188,11 +1194,13 @@ function initTrainingMechanics() {
+     Object.assign(trainingMechanics, TRAINING_DEFAULTS)
+     syncTrainingFields()
+     const saved = saveTrainingMechanics()
+-    $('testWordCount').value = '100'
+-    $('creationPeriod').value = 'week'
+-    $('includeNewQuestions').checked = true
+-    $('includeOldQuestions').checked = true
+-    for (const i of $('tagFilters').querySelectorAll('input[type=checkbox]')) i.checked = false
++    if (hasManualTesting()) {
++      $('testWordCount').value = '100'
++      $('creationPeriod').value = 'week'
++      $('includeNewQuestions').checked = true
++      $('includeOldQuestions').checked = true
++      for (const i of $('tagFilters').querySelectorAll('input[type=checkbox]')) i.checked = false
++    }
+     hiddenQuestionTypes.clear()
+     drawTypeFilters()
+     syncQuestionTypeVisibility()
+@@ -1202,16 +1210,20 @@ function initTrainingMechanics() {
+       box.refreshCombinationTypes?.()
+     }
+     $('questionTypeVisibilityStatus').textContent = ''
+-    for (const i of $('typeFilters').querySelectorAll('input[type=checkbox]')) i.checked = true
++    savedTypeSelection = null
+     difficultyPreferences.auto = true
+     difficultyPreferences.adaptive = false
+-    $('typedEnabled').checked = false
+-    $('typedMixed').checked = false
+-    $('autoHard').checked = true
+-    $('adaptiveDifficulty').checked = false
+-    $('recallDelay').checked = false
+-    $('delaySeconds').value = '5'
+-    $('delaySeconds').disabled = true
++    savedRoundPreferences = { ...DEFAULT_ROUND_PREFERENCES }
++    if (hasManualTesting()) {
++      for (const i of $('typeFilters').querySelectorAll('input[type=checkbox]')) i.checked = true
++      $('typedEnabled').checked = false
++      $('typedMixed').checked = false
++      $('autoHard').checked = true
++      $('adaptiveDifficulty').checked = false
++      $('recallDelay').checked = false
++      $('delaySeconds').value = '5'
++      $('delaySeconds').disabled = true
++    }
+     saveDifficultySettings()
+     render()
+     saveWorkspace()
+@@ -2516,7 +2528,7 @@ function renderTagFilters () {
+   const tags = allTags(),
+     old = $('dictionaryTag').value,
+     checked = new Set(
+-      [...$('tagFilters').querySelectorAll('input:checked')].map(x => x.value)
++      [...($('tagFilters')?.querySelectorAll('input:checked') || [])].map(x => x.value)
+     )
+   $('dictionaryTag').replaceChildren()
+   for (const [value, label] of [['', 'Усі теги'], ...tags.map(t => [t, t])]) {
+@@ -2526,6 +2538,7 @@ function renderTagFilters () {
+   }
+   $('dictionaryTag').value = tags.includes(old) ? old : ''
+   if (!$('tagSuggestions').hidden) renderTagPicker()
++  if (!hasManualTesting()) return
+   $('tagFilters').replaceChildren()
+   if (!tags.length)
+     $('tagFilters').append(
+@@ -2915,21 +2928,29 @@ $('wordForm').addEventListener('submit', async e => {
+   $('term').focus()
+ })
+ function showTab (name) {
++  // Old saved workspaces may point to a page that no longer exists.
++  if (!TAB_NAMES.includes(name) || !$(name)) name = 'dictionary'
+   if (name === 'test' && aiSession) {
+     if (startedAt !== null && !confirm('Завершити AI-тест без збереження та перейти до звичайного тестування?')) return
+     clearAISession()
+   }
++  selectedTab = name
+   if (name !== 'settings') musicPreview = false
+-  for (const n of [
+-    'dictionary',
+-    'test',
+-    'aiTraining',
+-    'history',
+-    'settings'
+-  ])
+-    $(n).hidden = aiSession && name === 'aiTraining' ? n !== 'test' : n !== name
+-  $('test').setAttribute('aria-labelledby', aiSession ? 'aiTrainingTab' : 'testTab')
+-  $('aiTrainingTab').setAttribute('aria-controls', aiSession ? 'test' : 'aiTraining')
++  const session = $('trainingSession')
++  const showSession = roundOwner === name
++  for (const n of TAB_NAMES) {
++    const panel = $(n)
++    if (panel) panel.hidden = showSession || n !== name
++  }
++  session.hidden = !showSession
++  if (roundOwner) {
++    session.dataset.owner = roundOwner
++    session.setAttribute('aria-labelledby', roundOwner + 'Tab')
++  } else {
++    delete session.dataset.owner
++    session.setAttribute('aria-labelledby', 'aiTrainingTab')
++  }
++  if (name === 'test' && !showSession) updateAvailability()
+   window.dispatchEvent(new CustomEvent('trainer:tab', { detail: name }))
+   if (name === 'history') renderHistory()
+   else if (db) {
+@@ -2940,6 +2961,7 @@ function showTab (name) {
+ $('viewHistory').addEventListener('click', () => showTab('history'))
+ $('retrySaveResult').addEventListener('click', savePendingResult)
+ function drawTypeFilters () {
++  if (!hasManualTesting()) return
+   const previous = new Map(
+     [...$('typeFilters').querySelectorAll('input')].map(x => [
+       x.value,
+@@ -3049,6 +3071,7 @@ function requestedCount () {
+   return Number.isSafeInteger(n) && n >= 1 && n <= 100 ? n : 0
+ }
+ function syncCreationQuestionOptions() {
++  if (!hasManualTesting()) return
+   const period = $('creationPeriod');
+   const first = $('includeNewQuestions');
+   const second = $('includeOldQuestions');
+@@ -3057,6 +3080,7 @@ function syncCreationQuestionOptions() {
+   if (second.disabled) second.checked = false;
+ }
+ function updateAvailability () {
++  if (!hasManualTesting()) return
+   syncCreationQuestionOptions()
+   updateDifficultyButtons()
+   syncDifficultyOptions()
+@@ -3074,43 +3098,56 @@ function updateAvailability () {
+       }`
+     : 'Немає слів з увімкненими запитаннями за вибраними фільтрами.'
+   $('startTest').disabled = !count
+-  $('restartTest').disabled = aiSession ? false : !count
+-  for (const b of document.querySelectorAll('[data-count]'))
++  if (roundOwner !== 'aiTraining') $('restartTest').disabled = !count
++  for (const b of $('testSetup').querySelectorAll('[data-count]'))
+     b.setAttribute(
+       'aria-pressed',
+       String(requested > 0 && Number(b.dataset.count) === requested)
+     )
+ }
+-$('testWordCount').addEventListener('input', updateAvailability)
+-for (const id of ['creationPeriod', 'includeNewQuestions', 'includeOldQuestions']) {
+-  $(id).addEventListener('input', syncCreationQuestionOptions)
+-  $(id).addEventListener('change', updateAvailability)
++function initManualSetupControls () {
++  if (!hasManualTesting()) return
++  $('testWordCount').addEventListener('input', updateAvailability)
++  for (const id of ['creationPeriod', 'includeNewQuestions', 'includeOldQuestions']) {
++    $(id).addEventListener('input', syncCreationQuestionOptions)
++    $(id).addEventListener('change', updateAvailability)
++  }
++  syncCreationQuestionOptions()
++  for (const b of $('testSetup').querySelectorAll('[data-count]'))
++    b.addEventListener('click', () => {
++      $('testWordCount').value = b.dataset.count
++      updateAvailability()
++    })
++  for (const [id, value] of [
++    ['clearTestTags', false],
++    ['allTestTags', true]
++  ])
++    $(id).addEventListener('click', () => {
++      for (const i of $('tagFilters').querySelectorAll('input[type=checkbox]'))
++        i.checked = value
++      updateAvailability()
++    })
++  for (const [id, value] of [
++    ['allTestTypes', true],
++    ['noTestTypes', false]
++  ])
++    $(id).addEventListener('click', () => {
++      for (const i of $('typeFilters').querySelectorAll('input'))
++        i.checked = value
++      saveDifficultySettings()
++      updateAvailability()
++    })
++  for (const [id, level] of [
++    ['easyTestTypes', 'easy'],
++    ['hardTestTypes', 'hard']
++  ])
++    $(id).addEventListener('click', () => {
++      for (const i of $('typeFilters').querySelectorAll('input'))
++        i.checked = difficultyOf(i.value) === level
++      saveDifficultySettings()
++      updateAvailability()
++    })
+ }
+-syncCreationQuestionOptions()
+-for (const b of document.querySelectorAll('[data-count]'))
+-  b.addEventListener('click', () => {
+-    $('testWordCount').value = b.dataset.count
+-    updateAvailability()
+-  })
+-for (const [id, value] of [
+-  ['clearTestTags', false],
+-  ['allTestTags', true]
+-])
+-  $(id).addEventListener('click', () => {
+-    for (const i of $('tagFilters').querySelectorAll('input[type=checkbox]'))
+-      i.checked = value
+-    updateAvailability()
+-  })
+-for (const [id, value] of [
+-  ['allTestTypes', true],
+-  ['noTestTypes', false]
+-])
+-  $(id).addEventListener('click', () => {
+-    for (const i of $('typeFilters').querySelectorAll('input'))
+-      i.checked = value
+-    saveDifficultySettings()
+-    updateAvailability()
+-  })
+ function updateDifficultyButtons () {
+   const inputs = [...$('typeFilters').querySelectorAll('input')]
+   for (const [id, level] of [
+@@ -3130,20 +3167,15 @@ function updateDifficultyButtons () {
+       )
+     )
+ }
+-for (const [id, level] of [
+-  ['easyTestTypes', 'easy'],
+-  ['hardTestTypes', 'hard']
+-])
+-  $(id).addEventListener('click', () => {
+-    for (const i of $('typeFilters').querySelectorAll('input'))
+-      i.checked = difficultyOf(i.value) === level
+-    saveDifficultySettings()
+-    updateAvailability()
+-  })
++initManualSetupControls()
+ const DIFFICULTY_SETTINGS = languageKey(
+   'language-trainer-difficulty-settings-v1'
+ )
+ let savedTypeSelection = null
++// Retain legacy preferences independently of the manual setup DOM. Recall
++// delay is still shared by both modes for backward compatibility.
++const DEFAULT_ROUND_PREFERENCES = Object.freeze({ typed: false, typedRate: 25, delay: false, seconds: 5 })
++let savedRoundPreferences = { ...DEFAULT_ROUND_PREFERENCES }
+ const difficultyPreferences = { auto: true, adaptive: false }
+ function delayValue () {
+   return Math.max(
+@@ -3152,8 +3184,14 @@ function delayValue () {
+   )
+ }
+ function saveDifficultySettings () {
+-  const current = new Map([...$('typeFilters').querySelectorAll('input')].map(i => [i.value, i.checked]))
++  const current = new Map([...($('typeFilters')?.querySelectorAll('input') || [])].map(i => [i.value, i.checked]))
+   savedTypeSelection = Object.fromEntries(Object.keys(TYPES).map(id => [id, current.get(id) ?? savedTypeSelection?.[id] ?? true]))
++  if (hasManualTesting()) savedRoundPreferences = {
++    typed: $('typedEnabled').checked || (difficultyPreferences.auto && $('typedMixed').checked),
++    typedRate: $('typedEnabled').checked ? 100 : 25,
++    delay: $('recallDelay').checked,
++    seconds: delayValue()
++  }
+   try {
+     localStorage.setItem(
+       DIFFICULTY_SETTINGS,
+@@ -3163,10 +3201,7 @@ function saveDifficultySettings () {
+         auto: difficultyPreferences.auto,
+         adaptive: difficultyPreferences.adaptive,
+         // Preserve the existing backup/settings schema.
+-        typed: $('typedEnabled').checked || (difficultyPreferences.auto && $('typedMixed').checked),
+-        typedRate: $('typedEnabled').checked ? 100 : 25,
+-        delay: $('recallDelay').checked,
+-        seconds: delayValue()
++        ...savedRoundPreferences
+       })
+     )
+     return true
+@@ -3183,6 +3218,13 @@ function restoreDifficultySettings () {
+         savedTypeSelection = settings.types
+       difficultyPreferences.auto = settings.auto !== false
+       difficultyPreferences.adaptive = !!settings.adaptive
++      savedRoundPreferences = {
++        typed: settings.typed === true,
++        typedRate: settings.typedRate === 100 ? 100 : 25,
++        delay: !!settings.delay,
++        seconds: Math.max(1, Math.min(30, Math.round(Number(settings.seconds) || 5)))
++      }
++      if (!hasManualTesting()) return
+       $('typedEnabled').checked = settings.typed === true && settings.typedRate === 100
+       $('typedMixed').checked = settings.typed === true && settings.typedRate !== 100
+       // Old standalone 25% mode now belongs to automatic difficulty.
+@@ -3196,6 +3238,7 @@ function restoreDifficultySettings () {
+       )
+     }
+   } catch {}
++  if (!hasManualTesting()) return
+   $('delaySeconds').disabled = !$('recallDelay').checked
+   $('typedMixed').disabled = $('typedEnabled').checked || !difficultyPreferences.auto
+ }
+@@ -3207,7 +3250,7 @@ for (const id of [
+   'typedEnabled',
+   'typedMixed'
+ ])
+-  $(id).addEventListener('change', () => {
++  $(id)?.addEventListener('change', () => {
+     if (id === 'autoHard' && !$(id).disabled)
+       difficultyPreferences.auto = $(id).checked
+     if (id === 'adaptiveDifficulty' && !$(id).disabled)
+@@ -3341,6 +3384,7 @@ function showPerfect (perfect) {
+   playCelebration()
+ }
+ function start (source = words) {
++  if (!hasManualTesting()) return
+   if (pendingResult) {
+     if (
+       !confirm(
+@@ -3352,7 +3396,18 @@ function start (source = words) {
+   }
+   const next = buildQueue(source)
+   if (!next.length) return
+-  beginRound(next)
++  beginRound(next, {
++    owner: 'test',
++    adaptive: $('adaptiveDifficulty').checked && difficultyOptionsAvailable().adaptive,
++    delaySeconds: $('recallDelay').checked ? delayValue() : 0
++  })
++}
++// Read shared persisted preferences, not controls on the manual setup page.
++function beginAIRound (next) {
++  beginRound(next, {
++    owner: 'aiTraining',
++    delaySeconds: savedRoundPreferences.delay ? savedRoundPreferences.seconds : 0
++  })
+ }
+ function startAI (request, raw) {
+   if (startedAt !== null || pendingResult || writeBusy || switchingLanguage || aiSession)
+@@ -3361,8 +3416,7 @@ function startAI (request, raw) {
+   const next = window.languageTrainerAI.makeAIQueue(request, raw)
+   if (!next.length) throw new Error('Немає імпортованих завдань.')
+   aiSession = { queue: next }
+-  showTab('aiTraining')
+-  beginRound(next)
++  beginAIRound(next)
+ }
+ function clearAISession () {
+   if (!aiSession) return
+@@ -3371,17 +3425,18 @@ function clearAISession () {
+   startedAt = null
+   roundAdaptive = false
+   queue = []; errors = []; roundAnswers = []
++  roundOwner = null
++  roundDelaySeconds = 0
+   $('testRound').hidden = $('testResult').hidden = true
+-  $('testSetup').hidden = false
+   $('viewHistory').hidden = false
+-  $('test').setAttribute('aria-labelledby', 'testTab')
+-  updateAvailability()
+ }
+-function beginRound (next) {
+-  roundAdaptive = !aiSession &&
+-    $('adaptiveDifficulty').checked && difficultyOptionsAvailable().adaptive
+-  $('viewHistory').hidden = !!aiSession
+-  $('testResult').querySelector('h2').textContent = aiSession ? 'Результат AI Training' : 'Результат'
++function beginRound (next, { owner, adaptive = false, delaySeconds = 0 }) {
++  roundOwner = owner
++  roundDelaySeconds = delaySeconds
++  roundAdaptive = adaptive
++  $('viewHistory').hidden = owner === 'aiTraining'
++  $('restartTest').disabled = false
++  $('testResult').querySelector('h2').textContent = owner === 'aiTraining' ? 'Результат AI Training' : 'Результат'
+   roundMusicMuted = false
+   musicPreview = false
+   primeCelebrationAudio()
+@@ -3393,9 +3448,9 @@ function beginRound (next) {
+   roundAnswers = []
+   startedAt = new Date().toISOString()
+   startedTick = performance.now()
+-  $('testSetup').hidden = true
+   $('testResult').hidden = true
+   $('testRound').hidden = false
++  showTab(owner)
+   showQuestion()
+   syncMusic()
+ }
+@@ -3417,11 +3472,11 @@ function revealNow () {
+ $('revealChoices').addEventListener('click', revealNow)
+ function beginDelay (reveal) {
+   cancelDelay()
+-  if (!$('recallDelay').checked) {
++  if (!roundDelaySeconds) {
+     reveal()
+     return
+   }
+-  const total = delayValue(),
++  const total = roundDelaySeconds,
+     deadline = performance.now() + total * 1000
+   $('delayPanel').hidden = false
+   $('delayProgress').max = total
+@@ -3939,7 +3994,7 @@ async function finish () {
+   $('score').textContent = `Точних: ${correct - alternativeCount - markedCount} · Правильних альтернатив: ${markedCount} · Допустимих: ${alternativeCount} · Помилок: ${errors.length}. Пройдено: ${answered} з ${queue.length}.`
+   $('mistakes').replaceChildren()
+   $('retryMistakes').hidden = !errors.length
+-  updateAvailability()
++  if (roundOwner === 'test') updateAvailability()
+   if (errors.length) {
+     const title = element('h3', 'Слова для повторення'),
+       ul = element('ul')
+@@ -3963,12 +4018,12 @@ async function finish () {
+   }
+   if (saving) await saving
+ }
+-$('startTest').addEventListener('click', () => start())
+-$('restartTest').addEventListener('click', () => aiSession ? beginRound(aiSession.queue) : start())
++$('startTest')?.addEventListener('click', () => start())
++$('restartTest').addEventListener('click', () => aiSession ? beginAIRound(aiSession.queue) : start())
+ $('retryMistakes').addEventListener('click', () => {
+   if (aiSession) {
+     const next = errors.map(({answer, ...word}) => word)
+-    if (next.length) beginRound(next)
++    if (next.length) beginAIRound(next)
+     return
+   }
+   const ids = new Set(errors.map(e => e.id))
+@@ -3978,9 +4033,9 @@ $('retryMistakes').addEventListener('click', () => {
+ })
+ $('backToSetup').addEventListener('click', () => {
+   if (aiSession) {clearAISession(); showTab('aiTraining'); return}
++  roundOwner = null
+   $('testResult').hidden = true
+-  $('testSetup').hidden = false
+-  updateAvailability()
++  showTab('test')
+ })
+ $('answerForm').addEventListener('submit', e => {
+   e.preventDefault()
+@@ -4128,22 +4183,24 @@ const TAB_NAMES = [
+   'settings'
+ ]
+ function currentTab () {
+-  if (aiSession && !$('test').hidden) return 'aiTraining'
+-  return TAB_NAMES.find(n => !$(n).hidden) || 'dictionary'
++  return selectedTab
+ }
+ function saveWorkspace () {
+   try {
++    const manual = hasManualTesting() ? {
++      count: $('testWordCount').value,
++      creationDefaultsVersion: 2,
++      creationPeriod: $('creationPeriod').value,
++      includeNewQuestions: $('includeNewQuestions').checked,
++      includeOldQuestions: $('creationPeriod').value !== 'all' && $('includeNewQuestions').checked && $('includeOldQuestions').checked,
++      tags: [...$('tagFilters').querySelectorAll('input:checked')].map(
++        i => i.value
++      )
++    } : readSavedWorkspace()
+     localStorage.setItem(
+       WORKSPACE_KEY,
+       JSON.stringify({
+-        count: $('testWordCount').value,
+-        creationDefaultsVersion: 2,
+-        creationPeriod: $('creationPeriod').value,
+-        includeNewQuestions: $('includeNewQuestions').checked,
+-        includeOldQuestions: $('creationPeriod').value !== 'all' && $('includeNewQuestions').checked && $('includeOldQuestions').checked,
+-        tags: [...$('tagFilters').querySelectorAll('input:checked')].map(
+-          i => i.value
+-        ),
++        ...manual,
+         dictionaryTag: $('dictionaryTag').value,
+         dictionarySearch: $('dictionarySearch').value,
+         wordRankingSort: $('learnedSort').value,
+@@ -4152,39 +4209,47 @@ function saveWorkspace () {
+     )
+   } catch {}
+ }
++function readSavedWorkspace () {
++  try {
++    const value = JSON.parse(localStorage.getItem(WORKSPACE_KEY) || 'null')
++    return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
++  } catch { return {} }
++}
+ function restoreWorkspace () {
+   try {
+-    const p = JSON.parse(localStorage.getItem(WORKSPACE_KEY) || 'null')
+-    if (!p) return
+-    // Migrate the previous default combination once; keep other saved choices.
+-    if (p.creationDefaultsVersion !== 2 && p.creationPeriod === 'today' &&
+-        p.includeNewQuestions === false && p.includeOldQuestions !== true) {
+-      p.creationPeriod = 'week'
+-      p.includeNewQuestions = true
+-      p.includeOldQuestions = true
++    const p = readSavedWorkspace()
++    if (!Object.keys(p).length) return
++    if (hasManualTesting()) {
++      // Migrate the previous default combination once; keep other saved choices.
++      if (p.creationDefaultsVersion !== 2 && p.creationPeriod === 'today' &&
++          p.includeNewQuestions === false && p.includeOldQuestions !== true) {
++        p.creationPeriod = 'week'
++        p.includeNewQuestions = true
++        p.includeOldQuestions = true
++      }
++      if (
++        typeof p.count === 'string' &&
++        (p.count === '' ||
++          (/^\d+$/.test(p.count) &&
++            Number(p.count) >= 1 &&
++            Number(p.count) <= 100))
++      )
++        $('testWordCount').value = p.count
++      if (['all', 'today', 'week', 'month'].includes(p.creationPeriod))
++        $('creationPeriod').value = p.creationPeriod
++      $('includeNewQuestions').checked = p.includeNewQuestions !== false
++      $('includeOldQuestions').checked = $('creationPeriod').value !== 'all' && $('includeNewQuestions').checked && p.includeOldQuestions !== false
++      const tags = new Set(Array.isArray(p.tags) ? p.tags : [])
++      for (const i of $('tagFilters').querySelectorAll('input'))
++        i.checked = tags.has(i.value)
+     }
+-    if (
+-      typeof p.count === 'string' &&
+-      (p.count === '' ||
+-        (/^\d+$/.test(p.count) &&
+-          Number(p.count) >= 1 &&
+-          Number(p.count) <= 100))
+-    )
+-      $('testWordCount').value = p.count
+-    if (['all', 'today', 'week', 'month'].includes(p.creationPeriod))
+-      $('creationPeriod').value = p.creationPeriod
+-    $('includeNewQuestions').checked = p.includeNewQuestions !== false
+-    $('includeOldQuestions').checked = $('creationPeriod').value !== 'all' && $('includeNewQuestions').checked && p.includeOldQuestions !== false
+-    const tags = new Set(Array.isArray(p.tags) ? p.tags : [])
+-    for (const i of $('tagFilters').querySelectorAll('input'))
+-      i.checked = tags.has(i.value)
+     for (const id of ['dictionaryTag', 'learnedSort']) {
+       const value = id === 'learnedSort' ? p.wordRankingSort : p[id]
+       if ([...$(id).options].some(o => o.value === value)) $(id).value = value
+     }
+     for (const id of ['dictionarySearch', 'learnedSearch'])
+       if (typeof p[id] === 'string') $(id).value = p[id]
+-    if (p.creationDefaultsVersion !== 2) saveWorkspace()
++    if (hasManualTesting() && p.creationDefaultsVersion !== 2) saveWorkspace()
+   } catch {}
+   render()
+ }
+diff --git a/src/App.jsx b/src/App.jsx
+index 01e276b..3ac371c 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -6,6 +6,7 @@ import DailySidebar from "./components/DailySidebar.jsx";
+ 
+ import Dictionary from "./pages/Dictionary.jsx";
+ import Testing from "./pages/Testing.jsx";
++import TrainingSession from "./components/TrainingSession.jsx";
+ import AITraining from "./pages/AITraining.jsx";
+ import History from "./pages/History.jsx";
+ import Settings from "./pages/Settings.jsx";
+@@ -37,6 +38,7 @@ export default class App extends React.Component {
+               <Dictionary />
+               <Testing />
+               <AITraining />
++              <TrainingSession />
+               <History />
+               <Settings />
+             </div>
+diff --git a/src/components/Navigation.jsx b/src/components/Navigation.jsx
+index e0f977e..b8f1e38 100644
+--- a/src/components/Navigation.jsx
++++ b/src/components/Navigation.jsx
+@@ -10,10 +10,13 @@ const tabs = [
+ 
+ // React owns the selection state. The compatibility layer owns page visibility.
+ export default class Navigation extends React.Component {
+-  state = { activeTab: "dictionary" };
++  state = { activeTab: "dictionary", sessionOwner: null };
+ 
+   handleTabChange = (event) => {
+-    this.setState({ activeTab: event.detail });
++    this.setState({
++      activeTab: event.detail,
++      sessionOwner: document.getElementById("trainingSession")?.dataset.owner || null,
++    });
+   };
+ 
+   componentDidMount() {
+@@ -33,7 +36,7 @@ export default class Navigation extends React.Component {
+             id={`${id}Tab`}
+             role="tab"
+             aria-selected={this.state.activeTab === id}
+-            aria-controls={id}
++            aria-controls={this.state.sessionOwner === id ? "trainingSession" : id}
+             onClick={() => window.languageTrainer?.showTab(id)}
+           >
+             {label}
+diff --git a/src/components/TrainingSession.jsx b/src/components/TrainingSession.jsx
+new file mode 100644
+index 0000000..07ca707
+--- /dev/null
++++ b/src/components/TrainingSession.jsx
+@@ -0,0 +1,80 @@
++import React from "react";
++
++// The legacy round engine owns these nodes. Mount exactly once, independently
++// of either setup page. Both training modes reuse the same round and results.
++export default function TrainingSession() {
++  return (
++    <section id="trainingSession" role="tabpanel" aria-labelledby="aiTrainingTab" hidden>
++      <div className="card" id="testRound" hidden>
++        <div id="roundMusicControls" className="audio-round-note muted" hidden>
++          <span>Адаптивний режим · фонова музика</span>
++          <button id="roundMusicToggle" type="button" aria-pressed="false">Вимкнути музику</button>
++        </div>
++        <p id="progress" className="muted"></p>
++        <progress id="testProgress" value="0" max="1"></progress>
++        <p id="questionType" className="badge"></p>
++        <p id="instruction" className="muted"></p>
++        <p id="prompt"></p>
++        <img id="questionPhoto" className="photo-question" alt="Зображення для запитання" hidden />
++        <div className="lt-answer-mode-row">
++          <button id="toggleAnswerMode" type="button" className="lt-answer-mode" aria-pressed="false" hidden>
++            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 10h.01M10 10h.01M14 10h.01M17 10h.01M7 14h10"/></svg>
++            <span id="answerModeLabel">Вписати самостійно</span>
++          </button>
++        </div>
++        <form id="answerForm">
++          <div id="delayPanel" hidden>
++            <p id="delayMessage" role="status">Спробуй пригадати відповідь</p>
++            <progress id="delayProgress" value="0" max="5"></progress>
++            <button id="revealChoices" type="button">Показати зараз</button>
++          </div>
++          <label id="answerLabel" htmlFor="answer" hidden>Твоя відповідь</label>
++          <input id="answer" type="text" autoComplete="off" autoCapitalize="off" spellCheck={false} hidden />
++          <div id="tilePanel" hidden>
++            <p className="hint">Натискай частини у правильному порядку. Натисни на вже вибрану частину, щоб повернути її. ␣ — пробіл.</p>
++            <div id="tileBuilt" className="tile-built" aria-label="Складена відповідь"></div>
++            <div id="tileBank" className="tile-bank" aria-label="Доступні частини"></div>
++            <button id="clearTiles" type="button">Очистити</button>
++          </div>
++          <div id="gapChoices" className="gap-choices" role="group" aria-label="Варіанти відповіді" hidden></div>
++          <p id="gapShortage" className="hint" role="status" hidden></p>
++          <div className="actions">
++            <button id="checkAnswer" className="primary" type="submit">Перевірити</button>
++            <button id="skipAnswer" type="button">Не знаю</button>
++            <button id="retryAlternative" type="button" className="lt-alt-retry" hidden>Спробувати ще</button>
++            <button id="acceptAlternative" type="button" className="lt-alt-accept" hidden>Зарахувати й показати слово</button>
++            <button id="nextAnswer" type="button" className="primary" hidden>Далі</button>
++          </div>
++        </form>
++        <div id="feedback" role="status"></div>
++        <div id="review" className="review" hidden></div>
++        <button id="stopTest" type="button">Завершити тест</button>
++      </div>
++      <div className="card" id="testResult" hidden>
++        <div id="perfectBanner" hidden>
++          <div id="confettiLayer" aria-hidden="true"></div>
++          <div className="perfect-trophy" aria-hidden="true">
++            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
++              <path d="M10 5h12v10a6 6 0 0 1-12 0zM10 8H5v3a6 6 0 0 0 5 6m12-9h5v3a6 6 0 0 1-5 6M16 21v6m-6 0h12"></path>
++              <path d="m16 8 1.3 2.5 2.7.4-2 2 .5 2.8-2.5-1.3-2.5 1.3.5-2.8-2-2 2.7-.4z" fill="currentColor" stroke="none"></path>
++            </svg>
++          </div>
++          <strong>100% — ідеально!</strong>
++          <p>Усі відповіді правильні.</p>
++        </div>
++        <h2>Результат</h2>
++        <p id="score"></p>
++        <p id="resultMeta" className="muted"></p>
++        <p id="resultSaveStatus" role="status" className="muted"></p>
++        <button id="retrySaveResult" hidden>Повторити збереження</button>
++        <div id="mistakes"></div>
++        <div className="actions">
++          <button id="restartTest" className="primary">Пройти ще раз</button>
++          <button id="retryMistakes">Повторити помилки</button>
++          <button id="backToSetup">Налаштування тесту</button>
++          <button id="viewHistory">Історія тестів</button>
++        </div>
++      </div>
++    </section>
++  );
++}
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+index 0e2e7aa..9cc494b 100644
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -15,7 +15,7 @@ export function loadLegacy() {
+           const legacyUrl = new URL(`legacy/${file}`, document.baseURI);
+           if (file === 'script.js') legacyUrl.searchParams.set('ui', 'word-info-correct-alternatives-1');
+           if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'multi-question-components-2');
+-          if (file === 'script.js' || file === 'main.js') legacyUrl.searchParams.set('aiTraining', '2');
++          legacyUrl.searchParams.set('trainingSession', '1');
+           script.src = legacyUrl.href;
+           script.async = false;
+           script.onload = resolve;
+diff --git a/src/pages/Testing.jsx b/src/pages/Testing.jsx
+index 63dc39d..b709b8c 100644
+--- a/src/pages/Testing.jsx
++++ b/src/pages/Testing.jsx
+@@ -105,76 +105,6 @@ export default function Testing() {
+         <p id="testAvailability" className="muted" aria-live="polite"></p>
+         <button id="startTest" className="primary">Почати тест</button>
+       </div>
+-      <div className="card" id="testRound" hidden>
+-        <div id="roundMusicControls" className="audio-round-note muted" hidden>
+-          <span>Адаптивний режим · фонова музика</span>
+-          <button id="roundMusicToggle" type="button" aria-pressed="false">Вимкнути музику</button>
+-        </div>
+-        <p id="progress" className="muted"></p>
+-        <progress id="testProgress" value="0" max="1"></progress>
+-        <p id="questionType" className="badge"></p>
+-        <p id="instruction" className="muted"></p>
+-        <p id="prompt"></p>
+-        <img id="questionPhoto" className="photo-question" alt="Зображення для запитання" hidden />
+-        <div className="lt-answer-mode-row">
+-          <button id="toggleAnswerMode" type="button" className="lt-answer-mode" aria-pressed="false" hidden>
+-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 10h.01M10 10h.01M14 10h.01M17 10h.01M7 14h10"/></svg>
+-            <span id="answerModeLabel">Вписати самостійно</span>
+-          </button>
+-        </div>
+-        <form id="answerForm">
+-          <div id="delayPanel" hidden>
+-            <p id="delayMessage" role="status">Спробуй пригадати відповідь</p>
+-            <progress id="delayProgress" value="0" max="5"></progress>
+-            <button id="revealChoices" type="button">Показати зараз</button>
+-          </div>
+-          <label id="answerLabel" htmlFor="answer" hidden>Твоя відповідь</label>
+-          <input id="answer" type="text" autoComplete="off" autoCapitalize="off" spellCheck={false} hidden />
+-          <div id="tilePanel" hidden>
+-            <p className="hint">Натискай частини у правильному порядку. Натисни на вже вибрану частину, щоб повернути її. ␣ — пробіл.</p>
+-            <div id="tileBuilt" className="tile-built" aria-label="Складена відповідь"></div>
+-            <div id="tileBank" className="tile-bank" aria-label="Доступні частини"></div>
+-            <button id="clearTiles" type="button">Очистити</button>
+-          </div>
+-          <div id="gapChoices" className="gap-choices" role="group" aria-label="Варіанти відповіді" hidden></div>
+-          <p id="gapShortage" className="hint" role="status" hidden></p>
+-          <div className="actions">
+-            <button id="checkAnswer" className="primary" type="submit">Перевірити</button>
+-            <button id="skipAnswer" type="button">Не знаю</button>
+-            <button id="retryAlternative" type="button" className="lt-alt-retry" hidden>Спробувати ще</button>
+-            <button id="acceptAlternative" type="button" className="lt-alt-accept" hidden>Зарахувати й показати слово</button>
+-            <button id="nextAnswer" type="button" className="primary" hidden>Далі</button>
+-          </div>
+-        </form>
+-        <div id="feedback" role="status"></div>
+-        <div id="review" className="review" hidden></div>
+-        <button id="stopTest" type="button">Завершити тест</button>
+-      </div>
+-      <div className="card" id="testResult" hidden>
+-        <div id="perfectBanner" hidden>
+-          <div id="confettiLayer" aria-hidden="true"></div>
+-          <div className="perfect-trophy" aria-hidden="true">
+-            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+-              <path d="M10 5h12v10a6 6 0 0 1-12 0zM10 8H5v3a6 6 0 0 0 5 6m12-9h5v3a6 6 0 0 1-5 6M16 21v6m-6 0h12"></path>
+-              <path d="m16 8 1.3 2.5 2.7.4-2 2 .5 2.8-2.5-1.3-2.5 1.3.5-2.8-2-2 2.7-.4z" fill="currentColor" stroke="none"></path>
+-            </svg>
+-          </div>
+-          <strong>100% — ідеально!</strong>
+-          <p>Усі відповіді правильні.</p>
+-        </div>
+-        <h2>Результат</h2>
+-        <p id="score"></p>
+-        <p id="resultMeta" className="muted"></p>
+-        <p id="resultSaveStatus" role="status" className="muted"></p>
+-        <button id="retrySaveResult" hidden>Повторити збереження</button>
+-        <div id="mistakes"></div>
+-        <div className="actions">
+-          <button id="restartTest" className="primary">Пройти ще раз</button>
+-          <button id="retryMistakes">Повторити помилки</button>
+-          <button id="backToSetup">Налаштування тесту</button>
+-          <button id="viewHistory">Історія тестів</button>
+-        </div>
+-      </div>
+     </section>
+   );
+ }
+diff --git a/tests/training-session.test.mjs b/tests/training-session.test.mjs
+new file mode 100644
+index 0000000..ff4a201
+--- /dev/null
++++ b/tests/training-session.test.mjs
+@@ -0,0 +1,178 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import vm from 'node:vm';
++import { makeAIRequest, makeAIQueue, buildAIPrompt } from '../src/services/aiTraining.js';
++import { getQuestionTypes } from '../src/services/questionTypes.js';
++
++// Exercise the real session entry points against strict DOM fixtures. Missing
++// nodes return null, just as in the browser. The AI-only fixture has neither
++// the manual test page nor any of its settings or controls.
++const source = readFileSync(new URL('../public/legacy/script.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
++function section(start, end) {
++  const a = source.indexOf(start), b = source.indexOf(end, a + start.length);
++  assert.ok(a >= 0 && b > a, `Missing legacy section: ${start}`);
++  return source.slice(a, b);
++}
++function node() {
++  const events = new Map(), attrs = new Map();
++  return {
++    hidden: true, disabled: false, value: '', checked: false, dataset: {}, textContent: '', children: [],
++    setAttribute: (key, value) => attrs.set(key, value), getAttribute: key => attrs.get(key),
++    addEventListener: (key, fn) => events.set(key, fn), click: () => events.get('click')?.(),
++    querySelector: () => node(), querySelectorAll: () => [], replaceChildren() {}, append() {}, focus() {}
++  };
++}
++function runtime(manual = false, language = 'de', settings = {}) {
++  const sharedIds = ['dictionary', 'aiTraining', 'history', 'settings', 'trainingSession',
++    'testRound', 'testResult', 'viewHistory', 'restartTest', 'perfectBanner', 'delayPanel',
++    'delayProgress', 'delayMessage', 'revealChoices', 'retrySaveResult', 'resultSaveStatus',
++    'resultMeta', 'score', 'mistakes', 'retryMistakes', 'backToSetup', 'answerForm',
++    'skipAnswer', 'nextAnswer', 'stopTest', 'dictionaryTag', 'dictionarySearch', 'learnedSort', 'learnedSearch'];
++  const manualIds = ['test', 'testSetup', 'startTest', 'testWordCount', 'creationPeriod', 'includeNewQuestions',
++    'includeOldQuestions', 'tagFilters', 'typeFilters', 'autoHard', 'adaptiveDifficulty', 'recallDelay', 'delaySeconds',
++    'typedEnabled', 'typedMixed', 'clearTestTags', 'allTestTags', 'allTestTypes', 'noTestTypes', 'easyTestTypes', 'hardTestTypes'];
++  const nodes = new Map([...sharedIds, ...(manual ? manualIds : [])].map(id => [id, node()]));
++  for (const id of ['dictionaryTag', 'learnedSort']) nodes.get(id).options = [];
++  if (manual) nodes.get('delaySeconds').value = '5';
++  const stored = new Map(Object.entries(settings).map(([k, v]) => [k, JSON.stringify(v)]));
++  const events = [], calls = { availability: 0, questions: 0, history: 0, saved: 0 };
++  const context = vm.createContext({
++    $: id => nodes.get(id) || null, LANGUAGE: language, TYPES: getQuestionTypes(language === 'en'),
++    window: { languageTrainerAI: { makeAIQueue }, dispatchEvent: event => events.push(event.detail) },
++    CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
++    localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
++    performance: { now: () => 100 }, languageKey: key => key, confirm: () => true,
++    syncMusic() {}, renderDaily() {}, renderHistory() { calls.history++; }, render() {},
++    normalizeHiddenTypes: ids => Array.isArray(ids) ? ids : [],
++    primeCelebrationAudio() {}, showPerfect() {}, dateText: String, durationText: String, accuracy: String,
++    showQuestion() { calls.questions++; }, cancelDelay() { nodes.get('delayPanel').hidden = true; },
++    updateAvailability() { calls.availability++; if (!manual) throw new Error('AI called manual availability'); },
++    difficultyOptionsAvailable: () => ({ adaptive: true }),
++    buildQueue: list => list, savePendingResult() { calls.saved++; },
++    check() {}, element: () => node(), questionLabel: q => q.type, combinedPrompt: q => q.prompt,
++    answersFor: (w, q) => q.answers, questionPhotos: () => [],
++    eligibleWords: list => list,
++  });
++  const run = script => vm.runInContext(script, context);
++  run(`let startedAt = null, pendingResult = null, writeBusy = false, switchingLanguage = false,
++    startedTick = 0, roundAnswers = [], db = null, roundAdaptive = false, musicPreview = false,
++    roundMusicMuted = false, queue = [], errors = [], index = 0, correct = 0, checked = true,
++    alternativeAnswer = '', words = [], hiddenQuestionTypes = new Set();`);
++  run([
++    section('// Shared round state belongs', 'function openDatabase ('),
++    section('function showTab (', "$('viewHistory').addEventListener"),
++    section('const DIFFICULTY_SETTINGS', 'for (const id of [\n  \'autoHard\''),
++    section('function start (source', 'let delayTimer'),
++    section('async function finish (', '// Analytics are derived'),
++    section('const WORKSPACE_KEY', 'let switchingLanguage = false'),
++  ].join('\n'));
++  run('restoreDifficultySettings()');
++  return { run, nodes, stored, events, calls };
++}
++function fixture(language, mode = 'standard') {
++  const words = [{ id: 'a', term: 'alpha', tags: [], questions: [] }, { id: 'b', term: 'two words', tags: [], questions: [] }];
++  const request = makeAIRequest(words, { language, type: 'definition', period: 'all', count: 2, answerMode: mode, choiceMin: 4, choiceMax: 4, requestId: 'session' }, new Date(), () => 0.99);
++  const raw = JSON.stringify({ format: 'language-trainer-ai-exercises', version: 2, requestId: request.requestId, language, type: request.type, answerMode: mode,
++    questions: request.words.map(w => ({ wordId: w.id, mechanic: w.mechanic, prompt: 'A definition.', expectedAnswer: w.term, acceptedAlternatives: ['alternative'], distractors: Array.from({length: Math.max(0, (w.choiceCount || 0)-1)}, (_, i) => `wrong ${i}`), explanation: 'An explanation.' })) });
++  return { request, raw };
++}
++for (const language of ['de', 'en']) {
++  for (const mode of ['standard', 'tiles', 'typed', 'mixed']) {
++    test(`AI ${language}/${mode}: lifecycle without the manual test page`, async () => {
++      const { run, nodes, events, calls } = runtime(false, language);
++      const { request, raw } = fixture(language, mode);
++      assert.match(buildAIPrompt(request), /session/);
++      run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
++      assert.equal(nodes.get('trainingSession').hidden, false);
++      assert.equal(nodes.get('trainingSession').getAttribute('aria-labelledby'), 'aiTrainingTab');
++      assert.equal(nodes.get('trainingSession').dataset.owner, 'aiTraining');
++      assert.equal(nodes.get('aiTraining').hidden, true);
++      assert.equal(nodes.get('testRound').hidden, false);
++      assert.equal(run('queue.length'), 2);
++      assert.equal(run('roundAdaptive'), false);
++      assert.equal(run('roundDelaySeconds'), 0);
++      assert.throws(() => run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`));
++      run("showTab('history')");
++      assert.equal(nodes.get('trainingSession').hidden, true);
++      run("showTab('aiTraining')");
++      assert.equal(nodes.get('trainingSession').hidden, false);
++      // A completed AI round must not enter the manual history persistence path.
++      run("correct = 1; roundAnswers = [{verdict:'alternative'}]");
++      await run('finish()');
++      assert.equal(nodes.get('testResult').hidden, false);
++      assert.match(nodes.get('score').textContent, /Допустимих: 1/);
++      assert.equal(calls.saved, 0);
++      assert.equal(nodes.get('viewHistory').hidden, true);
++      nodes.get('restartTest').click();
++      assert.equal(run('queue.length'), 2);
++      assert.equal(nodes.get('testRound').hidden, false);
++      run('errors = [{...queue[0], answer: "wrong"}]');
++      await run('finish()');
++      nodes.get('retryMistakes').click();
++      assert.equal(run('queue.length'), 1);
++      await run('finish()');
++      nodes.get('backToSetup').click();
++      assert.equal(run('aiSession'), null);
++      assert.equal(nodes.get('trainingSession').hidden, true);
++      assert.equal(nodes.get('aiTraining').hidden, false);
++      assert.equal(calls.availability, 0);
++      assert.equal(events.at(-1), 'aiTraining');
++    });
++  }
++}
++test('manual testing retains its own setup, shared round, result and navigation', async () => {
++  const { run, nodes, calls } = runtime(true);
++  run("showTab('test'); words = [{id:'a', term:'alpha'}]; start()");
++  assert.equal(nodes.get('test').hidden, true);
++  assert.equal(nodes.get('trainingSession').hidden, false);
++  assert.equal(nodes.get('trainingSession').getAttribute('aria-labelledby'), 'testTab');
++  run('correct = 1');
++  await run('finish()');
++  assert.equal(calls.saved, 1);
++  nodes.get('backToSetup').click();
++  assert.equal(nodes.get('test').hidden, false);
++  assert.equal(nodes.get('trainingSession').hidden, true);
++});
++test('AI recall delay is restored without reading the manual setup DOM', () => {
++  const { run } = runtime(false, 'de', {'language-trainer-difficulty-settings-v1': {delay:true, seconds:7, hiddenTypes:[]}});
++  const { request, raw } = fixture('de');
++  run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
++  assert.equal(run('roundDelaySeconds'), 7);
++});
++test('removed manual tab falls back safely; shared workspace and visibility preferences remain writable', () => {
++  const { run, nodes, stored } = runtime(false, 'de', {
++    'language-trainer-workspace-v1': { count: '30', dictionarySearch: 'alpha' },
++    'language-trainer-difficulty-settings-v1': { hiddenTypes: ['photo'], delay: true, seconds: 6 }
++  });
++  run("showTab('test'); restoreWorkspace(); saveDifficultySettings()");
++  assert.equal(run('currentTab()'), 'dictionary');
++  assert.equal(nodes.get('dictionarySearch').value, 'alpha');
++  nodes.get('dictionarySearch').value = 'beta';
++  run('saveWorkspace()');
++  assert.equal(JSON.parse(stored.get('language-trainer-workspace-v1')).dictionarySearch, 'beta');
++  assert.equal(JSON.parse(stored.get('language-trainer-workspace-v1')).count, '30');
++  const difficulty = JSON.parse(stored.get('language-trainer-difficulty-settings-v1'));
++  assert.deepEqual(difficulty.hiddenTypes, ['photo']);
++  assert.equal(difficulty.seconds, 6);
++});
++test('round and result nodes are owned by one standalone component, not Testing', () => {
++  const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
++  const manual = readFileSync(new URL('../src/pages/Testing.jsx', import.meta.url), 'utf8');
++  const shared = readFileSync(new URL('../src/components/TrainingSession.jsx', import.meta.url), 'utf8');
++  assert.match(app, /<TrainingSession\s*\/>/);
++  assert.match(manual, /id="testSetup"/);
++  assert.doesNotMatch(manual, /id="(?:testRound|testResult|trainingSession)"/);
++  for (const id of ['trainingSession', 'testRound', 'testResult', 'answerForm', 'gapChoices', 'tilePanel']) {
++    assert.equal([...shared.matchAll(new RegExp(`id="${id}"`, 'g'))].length, 1);
++  }
++});
++
++test('manual setup initialization and availability are safe when its DOM is absent', () => {
++  const run = script => vm.runInContext(script, ctx);
++  const ctx = vm.createContext({ $: () => null });
++  run(section('// Shared round state belongs', 'function openDatabase ('));
++  run(section('function drawTypeFilters (', 'function activeTypes ('));
++  run(section('function syncCreationQuestionOptions()', 'const DIFFICULTY_SETTINGS'));
++  assert.doesNotThrow(() => run('drawTypeFilters(); syncCreationQuestionOptions(); updateAvailability(); initManualSetupControls()'));
++});

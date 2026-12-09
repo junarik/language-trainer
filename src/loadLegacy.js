@@ -15,7 +15,7 @@ export function loadLegacy() {
           const legacyUrl = new URL(`legacy/${file}`, document.baseURI);
           if (file === 'script.js') legacyUrl.searchParams.set('ui', 'word-info-correct-alternatives-1');
           if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'multi-question-components-2');
-          if (file === 'script.js' || file === 'main.js') legacyUrl.searchParams.set('aiTraining', '2');
+          legacyUrl.searchParams.set('trainingSession', '1');
           script.src = legacyUrl.href;
           script.async = false;
           script.onload = resolve;
