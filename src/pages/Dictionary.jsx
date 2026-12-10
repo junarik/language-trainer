@@ -70,31 +70,7 @@ export default function Dictionary () {
               <div id='wordTags' className='tag-list'></div>
             </div>
           </div>
-          <div className='section-head'>
-            <h3>
-              {'Запитання '}
-              <span className='muted' id='editorCount'></span>
-            </h3>
-            <div className='section-tools'>
-              <span className='muted'>
-                Одне випадкове завдання на слово за раунд
-              </span>
-            </div>
-          </div>
-          <div className='editor-layout'>
-            <aside className='question-nav' aria-label='Перелік запитань'>
-              <div id='questionList' className='question-list'></div>
-              <button type='button' id='addQuestion'>
-                + Додати запитання
-              </button>
-            </aside>
-            <div>
-              <div id='questionEditors'></div>
-              <p id='noQuestion' className='muted' hidden>
-                Додай запитання, щоб почати.
-              </p>
-            </div>
-          </div>
+          <p className='hint dictionary-editor-hint'>Словник зберігає слова та їхній контекст. Нові запитання створюються в AI Training.</p>
           <div className='editor-footer'>
             <span id='formStatus' className='muted' role='status'>
               Зміни зберігаються кнопкою праворуч.

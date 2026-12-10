@@ -77,7 +77,7 @@ const starterWords = [
   }
 ]
 const TYPES = window.languageTrainerQuestionTypes.getQuestionTypes(IS_EN)
-const { questionComponents, promptForType, combinedPrompt, combinationError, changeQuestionTypes, additionalComponents, questionParts, questionPhotos, MAX_ADDITIONAL_COMPONENTS } = window.languageTrainerQuestionTypes
+const { questionComponents, promptForType, combinedPrompt, combinationError, questionParts, questionPhotos } = window.languageTrainerQuestionTypes
 const hasType = (q, type) => questionComponents(q).includes(type)
 const questionLabel = q => questionComponents(q).map(type => TYPES[type].label).join(' + ')
 const isHiddenQuestion = q => questionComponents(q).some(type => hiddenQuestionTypes.has(type))
@@ -89,13 +89,12 @@ const questionDifficultyLabel = q =>
 const hiddenQuestionTypes = new Set()
 function normalizeHiddenTypes(ids) {
   const hidden = [...new Set(Array.isArray(ids) ? ids.filter(id => Object.hasOwn(TYPES, id)) : [])]
-  // The editor always needs at least one selectable type.
+  // Keep at least one visible question type for existing preferences.
   return hidden.length === Object.keys(TYPES).length ? hidden.slice(1) : hidden
 }
 function availableTypes(selected) {
   return Object.entries(TYPES).filter(([id]) => id === selected || !hiddenQuestionTypes.has(id))
 }
-function defaultType() { return availableTypes()[0][0] }
 const examples = [
   [
     'to fix / remedy',
@@ -193,9 +192,6 @@ function importedCreationDate (value, importedAt) {
   // Explicit null means unknown (e.g. an old record exported by the new app).
   return value === null ? null : creationDate(value) || importedAt
 }
-function savedQuestionCreationDate (isNew, original, savedAt) {
-  return isNew ? savedAt : creationDate(original?.createdAt)
-}
 // Grammatical instructions belong to a question, not to the dictionary term.
 function answerFormPresets () {
   const common = [
@@ -271,100 +267,6 @@ function bareNounResult (accepted, marked, answer) {
   if (matching.some(value => isCorrectAlternative(accepted, marked, value))) return 'marked'
   return matching.length ? 'alternative' : 'wrong'
 }
-function createAnswerFormEditor (q, typeControl, readCombination) {
-  const panel = element('div', '', 'q-answer-form-settings')
-  panel.lang = 'en'
-  const saved = cleanAnswerForm(q.answerFormPreset, q.answerHint)
-  const forms = IS_EN
-    ? [['infinitive', 'Infinitive'], ['past-simple', 'Past Simple'], ['past-participle', 'Past Participle'], ['ing-form', '-ing form']]
-    : [['infinitive', 'Infinitive'], ['preterite', 'Preterite'], ['participle', 'Past Participle']]
-  function available () {
-    const pos = $('wordPartOfSpeech')?.value
-    const types = questionComponents({ type: typeControl.value, ...readCombination() })
-    const type = types.includes('gap') ? 'gap' : types.includes('photo') ? 'photo' : typeControl.value
-    if (pos === 'verb') {
-      if (type === 'definition') return ['infinitive']
-      if (type === 'gap' || type === 'photo') return forms.map(([key]) => key)
-    }
-    if (pos === 'noun') return IS_EN ? ['bare-noun', 'plural'] : ['plural']
-    return []
-  }
-  // Preserve older grammatical hints outside the new quick-choice context.
-  const quick = new Set(['infinitive', 'bare-noun', ...available()])
-  if (available().includes('bare-noun')) quick.add('bare-plural')
-  let selected = quick.has(saved.answerFormPreset) ? saved.answerFormPreset : ''
-  let legacyPreset = !selected && saved.answerFormPreset !== 'custom'
-    ? saved.answerFormPreset : ''
-  const custom = document.createElement('input')
-  custom.type = 'text'
-  custom.className = 'q-answer-form-hint'
-  custom.setAttribute('aria-label', 'Custom answer hint (optional)')
-  custom.maxLength = 180
-  custom.placeholder = 'Custom hint (optional)'
-  custom.value = legacyPreset ? answerFormText(q) : saved.answerHint || ''
-  const slot = element('div', '', 'q-infinitive-slot q-verb-form-slot')
-  slot.setAttribute('role', 'group')
-  slot.setAttribute('aria-label', 'Answer form')
-  const selectedKeys = () => selected === 'bare-plural' ? ['bare-noun', 'plural'] : selected ? [selected] : []
-  const choices = [...forms, ...(IS_EN ? [['bare-noun', 'No article']] : []), ['plural', 'Plural']].map(([key, label]) => {
-    const chip = element('button', label, 'q-grammar-chip')
-    chip.type = 'button'
-    chip.setAttribute('aria-label', label)
-    chip.addEventListener('click', () => {
-      if (!available().includes(key) && selected !== key) return
-      if (key === 'bare-noun' || key === 'plural') {
-        const keys = new Set(selectedKeys().filter(value => value === 'bare-noun' || value === 'plural'))
-        if (keys.has(key)) keys.delete(key)
-        else keys.add(key)
-        selected = keys.size === 2 ? 'bare-plural' : [...keys][0] || ''
-      } else selected = selected === key ? '' : key
-      legacyPreset = ''
-      if (selected) custom.value = ''
-      sync()
-    })
-    slot.append(chip)
-    return [key, chip]
-  })
-  function read () {
-    if (selected && (selectedKeys().every(key => available().includes(key)) ||
-      ($('wordPartOfSpeech')?.value === 'verb' && forms.some(([key]) => key === selected)))) return cleanAnswerForm(selected)
-    const text = custom.value.trim()
-    if (!text) return {}
-    if (legacyPreset) return cleanAnswerForm(legacyPreset)
-    return cleanAnswerForm('custom', text)
-  }
-  function sync () {
-    const presets = available()
-    if (legacyPreset) custom.value = answerFormText({ answerFormPreset: legacyPreset, type: typeControl.value, ...readCombination() })
-    // Keep an already-selected verb form visible and removable if its component was removed.
-    if ($('wordPartOfSpeech')?.value === 'verb' && forms.some(([key]) => key === selected) && !presets.includes(selected)) presets.push(selected)
-    const visible = presets.length > 0
-    panel.toggleAttribute('data-infinitive-available', visible)
-    panel.toggleAttribute('data-bare-noun-available', presets.includes('bare-noun'))
-    panel.toggleAttribute('data-three-forms', presets.length === 3)
-    panel.toggleAttribute('data-four-forms', presets.length === 4)
-    panel.toggleAttribute('data-two-forms', presets.length === 2)
-    slot.setAttribute('aria-hidden', String(!visible))
-    for (const [key, chip] of choices) {
-      const enabled = presets.includes(key)
-      chip.hidden = !enabled
-      chip.disabled = !enabled
-      chip.setAttribute('aria-pressed', String(enabled && selectedKeys().includes(key)))
-      chip.title = answerFormText({ answerFormPreset: key, type: typeControl.value, ...readCombination() })
-    }
-  }
-  custom.addEventListener('input', () => {
-    legacyPreset = ''
-    if (custom.value.trim()) selected = ''
-    sync()
-  })
-  typeControl.addEventListener('change', sync)
-  // Word-level changes refresh every mounted question, including inactive ones.
-  panel.syncInfinitive = sync
-  panel.append(slot, custom)
-  sync()
-  return { panel, read }
-}
 function showAnswerFormHint (q) {
   let hint = $('ltAnswerFormHint')
   if (!hint) {
@@ -405,47 +307,6 @@ function question (
     ...((type === 'photo' || formSpec.secondaryType === 'photo') && validPhoto(photo) ? { photo } : {}),
     distractors: uniqueOptions(distractors),
     createdAt: creationDate(createdAt)
-  }
-}
-async function compressPhoto (file) {
-  if (
-    !file ||
-    !/^image\/(jpeg|png|webp|gif|avif|bmp|x-ms-bmp)$/.test(file.type)
-  )
-    throw new Error('Вибери JPG, PNG, WebP, GIF, AVIF або BMP.')
-  if (file.size > 20 * 1024 * 1024)
-    throw new Error('Файл завеликий: максимум 20 МБ.')
-  const url = URL.createObjectURL(file)
-  try {
-    const img = new Image()
-    img.src = url
-    await img.decode()
-    if (!img.naturalWidth || !img.naturalHeight)
-      throw new Error('Не вдалося прочитати зображення.')
-    const canvas = document.createElement('canvas'),
-      ctx = canvas.getContext('2d')
-    let max = 1000,
-      result = ''
-    for (let i = 0; i < 5; i++) {
-      const scale = Math.min(
-        1,
-        max / Math.max(img.naturalWidth, img.naturalHeight)
-      )
-      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
-      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
-      ctx.fillStyle = '#fff'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-      for (const quality of [0.84, 0.72, 0.6]) {
-        result = canvas.toDataURL('image/jpeg', quality)
-        if (validPhoto(result) && result.length <= 160000) return result
-      }
-      max = Math.round(max * 0.75)
-    }
-    if (validPhoto(result) && result.length <= 160000) return result
-    throw new Error('Не вдалося стиснути зображення. Спробуй менший файл.')
-  } finally {
-    URL.revokeObjectURL(url)
   }
 }
 function starterQuestions (i) {
@@ -662,7 +523,7 @@ async function initializeStorage () {
     const infoMoved = words.some((word, i) => word !== migrated.words[i])
     if (migrated.changed || infoMoved || Object.hasOwn(state, 'types')) await writeDictionary()
     if (migrated.changed) {
-      $('storageWarning').textContent = 'Старі типи прибрано. Перенесені запитання вимкнено до перевірки у словнику.'
+      $('storageWarning').textContent = 'Старі типи прибрано. Перенесені запитання збережено як неактивний контекст.'
       $('storageWarning').hidden = false
     }
   } else {
@@ -1043,12 +904,6 @@ function uniqueOptions (values) {
   }
   return out
 }
-function answerLines (value) {
-  return value
-    .split(/\r?\n/)
-    .map(x => x.trim())
-    .filter(Boolean)
-}
 function duplicateTerm (term, exceptId = editing) {
   const key = optionKey(term)
   return (
@@ -1120,11 +975,6 @@ function initTrainingMechanics() {
     const saved = saveTrainingMechanics()
     hiddenQuestionTypes.clear()
     syncQuestionTypeVisibility()
-    for (const box of editors()) {
-      const select = box.querySelector('.q-type')
-      fillTypes(select, select.value)
-      box.refreshCombinationTypes?.()
-    }
     $('questionTypeVisibilityStatus').textContent = ''
     savedRoundPreferences = { ...DEFAULT_ROUND_PREFERENCES }
     saveDifficultySettings()
@@ -1144,7 +994,6 @@ function choiceOptions (w) {
 }
 function choiceInstruction (type) { return TYPES[type].instruction }
 const iconPaths = {
-  flag: '<path d="M5 21V4"/><path class="flag-fill" d="M5 4c5-4 10 4 15 0v10c-5 4-10-4-15 0z"/>',
   photo:
     '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -1173,18 +1022,6 @@ function iconButton (name, label, handler, cls = '') {
   b.append(icon(name))
   return b
 }
-function setFlagButton (button, enabled) {
-  button.setAttribute('aria-pressed', String(enabled))
-  button.title = enabled
-    ? 'Активне запитання · натисни, щоб вимкнути'
-    : 'Неактивне запитання · натисни, щоб увімкнути'
-  button.setAttribute('aria-label', button.title)
-}
-function flagButton (enabled, handler) {
-  const b = iconButton('flag', '', handler, 'flag-btn')
-  setFlagButton(b, enabled)
-  return b
-}
 function typeIcon (type) {
   const el = element('span', '', 'type-icon icon')
   el.setAttribute('aria-hidden', 'true')
@@ -1192,213 +1029,7 @@ function typeIcon (type) {
   return el
 }
 function explicitType (type) { return TYPES[type]?.explicitAnswer === true }
-function fillTypes (select, selected) {
-  select.replaceChildren()
-  for (const [key, t] of availableTypes(selected)) {
-    const o = element('option', t.label)
-    o.value = key
-    select.append(o)
-  }
-  select.value = Object.hasOwn(TYPES, selected) ? selected : defaultType()
-}
-let typePickerCounter = 0
-function makeTypePicker (select, { actionLabel = '', ariaLabel = 'Тип запитання — пошук' } = {}) {
-  const isAction = Boolean(actionLabel)
-  const wrap = element('div', '', 'type-picker' + (isAction ? ' type-picker-action' : ''))
-  select.hidden = true
-  select.tabIndex = -1
-  select.setAttribute('aria-hidden', 'true')
-  const input = document.createElement(isAction ? 'button' : 'input')
-  if (isAction) {
-    input.type = 'button'
-    input.className = 'q-type-add-trigger'
-    input.append(element('span', actionLabel), icon('chevron'))
-  } else {
-    input.type = 'text'
-    input.className = 'q-type-search'
-    input.autocomplete = 'off'
-    input.spellcheck = false
-    input.placeholder = 'Пошук типу запитання…'
-    input.setAttribute('aria-autocomplete', 'list')
-  }
-  input.setAttribute('role', 'combobox')
-  input.setAttribute('aria-label', ariaLabel)
-  input.setAttribute('aria-haspopup', 'listbox')
-  input.setAttribute('aria-expanded', 'false')
-  const menu = element('div', '', 'type-picker-menu')
-  menu.id = 'type-picker-menu-' + ++typePickerCounter
-  menu.setAttribute('role', 'listbox')
-  menu.hidden = true
-  input.setAttribute('aria-controls', menu.id)
-  const toggle = makeButton(
-    '',
-    () => {
-      if (menu.hidden) {
-        input.focus()
-        if (menu.hidden) open()
-      } else close()
-    },
-    'type-picker-toggle'
-  )
-  toggle.append(icon('chevron'))
-  toggle.setAttribute('aria-label', 'Відкрити список типів запитань')
-  toggle.setAttribute('aria-controls', menu.id)
-  toggle.setAttribute('aria-expanded', 'false')
-  let matches = [],
-    active = -1
-  const normalize = t => t.toLocaleLowerCase().trim().normalize('NFC')
-  function highlight (i) {
-    active = i
-    ;[...menu.querySelectorAll('[role=option]')].forEach((el, j) =>
-      el.setAttribute('aria-selected', String(j === active))
-    )
-    if (active >= 0) {
-      const el = menu.children[active]
-      input.setAttribute('aria-activedescendant', el.id)
-      el.scrollIntoView({ block: 'nearest' })
-    } else input.removeAttribute('aria-activedescendant')
-  }
-  function render (query = '') {
-    const terms = normalize(query).split(/\s+/).filter(Boolean)
-    // Only real, currently available question types belong in the menu.
-    // The add action has no placeholder option and never has a selected type.
-    matches = availableTypes(isAction ? undefined : select.value).filter(([key, t]) =>
-      terms.every(part => normalize(t.label + ' ' + key).includes(part))
-    )
-    menu.replaceChildren()
-    active = -1
-    input.removeAttribute('aria-activedescendant')
-    matches.forEach(([key, t], i) => {
-      const row = element('div', '', 'type-picker-option')
-      row.id = menu.id + '-' + i
-      row.setAttribute('role', 'option')
-      row.setAttribute('aria-selected', 'false')
-      row.append(typeIcon(key), element('span', t.label))
-      row.addEventListener('pointerdown', e => e.preventDefault())
-      row.addEventListener('click', () => choose(key))
-      menu.append(row)
-    })
-    if (!matches.length)
-      menu.append(
-        element(
-          'div',
-          'Нічого не знайдено.',
-          'type-picker-empty'
-        )
-      )
-    if (terms.length && matches.length) highlight(0)
-    else if (!terms.length) {
-      const i = matches.findIndex(([key]) => key === select.value)
-      if (i >= 0) highlight(i)
-      else if (isAction && matches.length) highlight(0)
-    }
-  }
-  function open () {
-    if (select.disabled || input.disabled) return
-    menu.hidden = false
-    input.setAttribute('aria-expanded', 'true')
-    toggle.setAttribute('aria-expanded', 'true')
-    render()
-    if (!isAction) input.select()
-  }
-  function close () {
-    menu.hidden = true
-    input.setAttribute('aria-expanded', 'false')
-    toggle.setAttribute('aria-expanded', 'false')
-    input.removeAttribute('aria-activedescendant')
-    if (!isAction) input.value = TYPES[select.value]?.label || ''
-    active = -1
-  }
-  function choose (key) {
-    if (select.disabled || !Object.hasOwn(TYPES, key) ||
-        !availableTypes(isAction ? undefined : select.value).some(([id]) => id === key)) {
-      close()
-      return
-    }
-    if (!isAction && select.value === key) { close(); return }
-    select.value = key
-    select.dispatchEvent(new Event('change'))
-    close()
-  }
-  if (isAction) {
-    // A real button, not an editable input or an extra list option.
-    input.addEventListener('click', () => {
-      if (menu.hidden) { input.focus(); open() }
-      else close()
-    })
-  } else {
-    input.addEventListener('focus', open)
-    input.addEventListener('click', () => {
-      if (menu.hidden) open()
-      else if (input.value === TYPES[select.value]?.label) input.select()
-    })
-    input.addEventListener('input', () => {
-      menu.hidden = false
-      input.setAttribute('aria-expanded', 'true')
-      toggle.setAttribute('aria-expanded', 'true')
-      render(input.value)
-    })
-  }
-  input.addEventListener('blur', e => {
-    if (e.relatedTarget !== toggle) close()
-  })
-  toggle.addEventListener('blur', e => {
-    if (e.relatedTarget !== input) close()
-  })
-  input.addEventListener('keydown', e => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault()
-      if (menu.hidden) {
-        open()
-        return
-      }
-      if (matches.length)
-        highlight(
-          active < 0
-            ? e.key === 'ArrowDown'
-              ? 0
-              : matches.length - 1
-            : (active + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) %
-                matches.length
-        )
-    } else if (e.key === 'Enter' || (isAction && e.key === ' ')) {
-      e.preventDefault()
-      if (menu.hidden) open()
-      else if (active >= 0) choose(matches[active][0])
-    } else if (e.key === 'Escape' && !menu.hidden) {
-      e.preventDefault()
-      e.stopPropagation()
-      close()
-    }
-  })
-  toggle.addEventListener('pointerdown', e => e.preventDefault())
-  select.addEventListener('change', close)
-  wrap.append(select, input)
-  if (!isAction) wrap.append(toggle)
-  wrap.append(menu)
-  wrap.refreshTypePicker = () => {
-    input.disabled = select.disabled
-    toggle.disabled = select.disabled
-    close()
-  }
-  wrap.refreshTypePicker()
-  return wrap
-}
-let activeEditor = null,
-  draftTags = []
-function editors () {
-  return [...$('questionEditors').children]
-}
-function selectEditor (box) {
-  activeEditor = box
-  for (const e of editors()) e.hidden = e !== box
-  renumber()
-  if (box) for (const input of box.querySelectorAll('.q-numbered-input')) {
-    input.style.height = 'auto'
-    if (input.scrollHeight) input.style.height = `${input.scrollHeight + 2}px`
-  }
-}
-const MAX_CUSTOM_OPTIONS = 10
+let draftTags = []
 function appendExtraInfo (parent, value) {
   if (typeof value !== 'string' || !value.trim()) return
   const card = element('div', '', 'lt-extra-info')
@@ -1406,275 +1037,6 @@ function appendExtraInfo (parent, value) {
   card.append(element('div', value, 'lt-extra-info-text'))
   parent.append(card)
 }
-// Reserve one correct slot; a single empty distractor is only a placeholder.
-// Additional blank rows count toward the shared budget.
-function questionOptionSlots (value, distractor = false) {
-  const rows = value.replace(/\r\n?/g, '\n').split('\n')
-  return distractor && rows.length === 1 && !rows[0].trim() ? 0 : rows.length
-}
-// UI adapter: keep the original newline-delimited value for storage and validation.
-function numberedQuestionField (source, title) {
-  const root = element('div', '', 'q-numbered')
-  root.setAttribute('role', 'group')
-  root.dataset.kind = source.className.replace('q-', '')
-  const list = element('div', '', 'q-numbered-list')
-  const isDistractor = source.classList.contains('q-distractors')
-  const peer = source.numberedPeer
-  const peerSlots = () => peer ? questionOptionSlots(peer.value, !isDistractor) : 0
-  const maxRows = () => source.classList.contains('q-answers') ? 1 : peer ? Math.max(isDistractor ? 0 : 1, MAX_CUSTOM_OPTIONS - peerSlots()) : Infinity
-  const footer = element('div', '', 'q-numbered-footer')
-  const add = makeButton(peer ? (isDistractor ? '+ Додати варіант' : '+ Додати відповідь') : '+ Додати рядок', () => {
-    const values = readRows()
-    if (values.length >= maxRows()) return
-    values.push('')
-    replaceRows(values, values.length - 1, 0)
-    commit()
-  }, 'q-numbered-add')
-  let rendering = false
-  const controls = () => [...list.querySelectorAll('.q-numbered-input')]
-  const readRows = () => controls().map(input => input.value)
-  const flagRows = source.classList.contains('q-alternatives')
-  const readFlags = () => [...list.querySelectorAll('.q-alt-correct')].map(input => input.checked)
-  const splitLines = value => value.replace(/\r\n?/g, '\n').split('\n')
-
-  function updateLimit (message = '') {
-    if (!peer) return
-    const inputs = controls()
-    const count = questionOptionSlots(readRows().join('\n'), isDistractor)
-    const total = count + peerSlots()
-    const limit = maxRows()
-    add.disabled = inputs.length >= limit
-    // At zero remaining slots keep only a disabled empty placeholder visible.
-    if (isDistractor && inputs.length === 1)
-      inputs[0].disabled = limit === 0 && !inputs[0].value.trim()
-    source.numberedBudget?.(total, message)
-  }
-  function updateLabels () {
-    const label = title.textContent
-    root.setAttribute('aria-label', label)
-    const placeholders = splitLines(source.placeholder)
-    const inputs = controls()
-    inputs.forEach((input, i) => {
-      input.setAttribute('aria-label', `${label}: рядок ${i + 1}`)
-      input.placeholder = placeholders[i] || (i ? 'Введи текст…' : placeholders[0])
-    })
-    updateLimit()
-  }
-  function fit (input) {
-    input.style.height = 'auto'
-    if (input.scrollHeight) input.style.height = `${input.scrollHeight + 2}px`
-  }
-  function commit () {
-    source.value = readRows().join('\n')
-    if (flagRows) source.numberedFlags = readFlags()
-    source.dispatchEvent(new Event('input'))
-    updateLimit()
-    peer?.numberedUpdateLimit?.()
-  }
-  function replaceRows (values, focusIndex = -1, caret = null, flags = source.numberedFlags || []) {
-    rendering = true
-    list.replaceChildren()
-    values.forEach((value, i) => {
-      const row = element('div', '', 'q-numbered-row')
-      const number = element('span', String(i + 1), 'q-numbered-index')
-      number.setAttribute('aria-hidden', 'true')
-      const input = document.createElement('textarea')
-      input.className = 'q-numbered-input'
-      input.rows = 1
-      input.value = value
-      let acceptedValue = value
-      let acceptedStart = value.length, acceptedEnd = value.length
-      const exceedsLimit = parts =>
-        (parts.length > 1 && controls().length - 1 + parts.length > maxRows()) ||
-        (isDistractor && maxRows() === 0 && controls().length === 1 && !acceptedValue.trim() && parts.some(part => part.trim()))
-      const limitMessage = 'Не можна додати більше рядків.'
-      const remove = makeButton('×', () => {
-        const next = readRows()
-        const nextFlags = readFlags()
-        next.splice(i, 1)
-        nextFlags.splice(i, 1)
-        if (!next.length) next.push('')
-        replaceRows(next, Math.min(i, next.length - 1), null, nextFlags)
-        commit()
-      }, 'q-numbered-remove')
-      remove.setAttribute('aria-label', `Видалити рядок ${i + 1}`)
-      remove.title = `Видалити рядок ${i + 1}`
-      input.addEventListener('beforeinput', e => {
-        if (input.value === acceptedValue) {
-          acceptedStart = input.selectionStart
-          acceptedEnd = input.selectionEnd
-        }
-        if (!e.isComposing && (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') &&
-            controls().length >= maxRows() && e.cancelable) {
-          e.preventDefault()
-          updateLimit(limitMessage)
-        }
-      })
-      input.addEventListener('paste', e => {
-        if (!peer || !e.clipboardData) return
-        const pasted = e.clipboardData.getData('text/plain')
-        const candidate = input.value.slice(0, input.selectionStart) + pasted + input.value.slice(input.selectionEnd)
-        if (exceedsLimit(splitLines(candidate))) {
-          e.preventDefault()
-          updateLimit('Вставлення скасовано: забагато рядків.')
-        }
-      })
-      function onInput () {
-        if (!list.contains(input)) return
-        const parts = splitLines(input.value)
-        // Fallback for non-cancelable input, drag/drop, IME and other input methods.
-        if (exceedsLimit(parts)) {
-          input.value = acceptedValue
-          input.setSelectionRange(acceptedStart, acceptedEnd)
-          fit(input)
-          updateLimit(limitMessage)
-          return
-        }
-        if (parts.length > 1) {
-          const beforeCaret = splitLines(input.value.slice(0, input.selectionStart))
-          const next = readRows()
-          const nextFlags = readFlags()
-          next.splice(i, 1, ...parts)
-          // New rows pasted/created with Enter are unchecked. Keep the
-          // original row's mark attached to its first part.
-          nextFlags.splice(i, 1, !!nextFlags[i], ...parts.slice(1).map(() => false))
-          replaceRows(next, i + beforeCaret.length - 1, beforeCaret.at(-1).length, nextFlags)
-        } else {
-          acceptedValue = input.value
-          acceptedStart = input.selectionStart
-          acceptedEnd = input.selectionEnd
-          fit(input)
-          updateLimit()
-        }
-        commit()
-      }
-      input.addEventListener('input', e => {
-        if (!e.isComposing) onInput()
-      })
-      input.addEventListener('compositionend', onInput)
-      input.addEventListener('focus', () => fit(input))
-      row.append(number, input)
-      if (flagRows) {
-        const label = element('label', '', 'q-alt-mark')
-        const checkbox = document.createElement('input')
-        checkbox.type = 'checkbox'
-        checkbox.className = 'q-alt-correct'
-        checkbox.checked = flags[i] === true
-        checkbox.setAttribute('aria-label', `Рядок ${i + 1}: також правильна відповідь`)
-        label.title = 'Зараховувати як повністю правильну відповідь у письмовому режимі'
-        label.append(checkbox)
-        checkbox.addEventListener('change', commit)
-        row.append(label)
-      }
-      row.append(remove)
-      list.append(row)
-      fit(input)
-    })
-    updateLabels()
-    const target = controls()[focusIndex]
-    if (target) {
-      target.focus()
-      const pos = caret === null ? target.value.length : Math.min(caret, target.value.length)
-      target.setSelectionRange(pos, pos)
-    }
-    rendering = false
-  }
-  source.numberedRefresh = () => {
-    const inputs = controls()
-    if (!inputs.length || readRows().join('\n') !== source.value) {
-      const active = inputs.indexOf(document.activeElement)
-      const values = splitLines(source.value)
-      replaceRows(values, active < 0 ? -1 : Math.min(active, values.length - 1),
-        active < 0 ? null : inputs[active].selectionStart)
-    } else updateLabels()
-    peer?.numberedUpdateLimit?.()
-  }
-  source.numberedUpdateLimit = updateLimit
-  source.numberedFocus = () => controls()[0]?.focus()
-  // The legacy auto-answer handler should run only when leaving the whole group.
-  root.addEventListener('focusout', e => {
-    if (!rendering && !root.contains(e.relatedTarget))
-      source.dispatchEvent(new Event('blur'))
-  })
-  if (peer) {
-    footer.append(add)
-    root.append(list, footer)
-  } else root.append(list, add)
-  source.hidden = true
-  source.tabIndex = -1
-  source.numberedRefresh()
-  return root
-}
-// One shared visual budget; the original row limits and save validation remain authoritative.
-function compactAnswerPanel (answer, distractors, answerField, distractorField) {
-  const panel = element('section', '', 'q-answer-panel full')
-  panel.setAttribute('aria-label', 'Варіанти відповідей')
-  const head = element('div', '', 'q-answer-head')
-  const title = element('strong', 'Варіанти відповідей')
-  const status = element('span', '', 'q-answer-status')
-  status.setAttribute('role', 'status')
-  status.setAttribute('aria-atomic', 'true')
-  const count = element('span', '', 'q-answer-count')
-  const detail = element('span', '', 'q-answer-detail')
-  status.append(count, detail)
-  head.append(title, status)
-  const bar = document.createElement('progress')
-  bar.className = 'q-answer-progress'
-  bar.max = MAX_CUSTOM_OPTIONS
-  bar.setAttribute('aria-label', 'Використано місць для відповідей')
-  const grid = element('div', '', 'q-answer-grid')
-  grid.append(answerField, distractorField)
-  panel.append(head, bar, grid)
-  function update (total, message = '') {
-    panel.dataset.state = total > MAX_CUSTOM_OPTIONS || message ? 'warning' : total === MAX_CUSTOM_OPTIONS ? 'full' : 'available'
-    const text = `${total} / ${MAX_CUSTOM_OPTIONS}`
-    const hint = total > MAX_CUSTOM_OPTIONS
-      ? `Видали зайві рядки (${total - MAX_CUSTOM_OPTIONS}).`
-      : message || (total === MAX_CUSTOM_OPTIONS ? 'Ліміт досягнуто' : '')
-    if (count.textContent !== text) count.textContent = text
-    if (detail.textContent !== hint) detail.textContent = hint
-    bar.value = Math.min(total, MAX_CUSTOM_OPTIONS)
-    bar.setAttribute('aria-valuetext', `${text}${hint ? ' · ' + hint : ''}`)
-  }
-  answer.numberedBudget = distractors.numberedBudget = update
-  update(questionOptionSlots(answer.value) + questionOptionSlots(distractors.value, true))
-  return panel
-}
-// Keep the original controls mounted: closing a section never changes its draft.
-function compactOptionalField (source, field) {
-  const details = element('details', '', 'q-optional full')
-  details.dataset.kind = source.className.replace('q-', '')
-  const title = field.querySelector('.q-numbered-title')
-  const summary = element('summary', '', 'q-optional-head')
-  const label = element('span', title.textContent, 'q-optional-label')
-  const count = element('span', '', 'q-optional-count')
-  const chevron = element('span', '', 'q-optional-chevron')
-  chevron.setAttribute('aria-hidden', 'true')
-  summary.append(label, count, chevron)
-  details.append(summary, field)
-  function updateCount () {
-    const n = source.value.split(/\r\n?|\n/).filter(line => line.trim()).length
-    const last = n % 10, lastTwo = n % 100
-    const noun = lastTwo >= 11 && lastTwo <= 14 ? 'записів'
-      : last === 1 ? 'запис' : last >= 2 && last <= 4 ? 'записи' : 'записів'
-    count.textContent = n ? `${n} ${noun}` : 'Необов’язково'
-    details.dataset.filled = String(n > 0)
-  }
-  source.addEventListener('input', updateCount)
-  const refresh = source.numberedRefresh
-  source.numberedRefresh = () => { refresh(); updateCount() }
-  const focus = source.numberedFocus
-  source.numberedFocus = () => { details.open = true; focus() }
-  details.addEventListener('toggle', () => {
-    if (details.open) for (const input of field.querySelectorAll('.q-numbered-input')) {
-      input.style.height = 'auto'
-      if (input.scrollHeight) input.style.height = `${input.scrollHeight + 2}px`
-    }
-  })
-  updateCount()
-  return details
-}
-// Part of speech is word metadata, separate from topical tags and answer form.
 function partOfSpeechOptions () {
   return IS_EN ? [
     ['', 'Not specified'], ['verb', 'Verb'], ['noun', 'Noun'],
@@ -1720,466 +1082,10 @@ function mountPartOfSpeech (value = '') {
   })
   function sync () {
     for (const [key, choice] of choices) choice.setAttribute('aria-pressed', String(input.value === key))
-    $('wordForm').querySelectorAll('.q-answer-form-settings').forEach(panel => panel.syncInfinitive?.())
   }
   row.append(label, input, chips)
   $('wordForm').querySelector('.editor-top').after(row)
   sync()
-}
-// One editor for the whole word, outside the question navigation/editor.
-function mountWordExtraInfo (value = '', partOfSpeech = '') {
-  $('wordExtraInfo')?.closest('.q-word-info')?.remove()
-  const source = document.createElement('textarea')
-  source.id = 'wordExtraInfo'
-  source.className = 'q-extra-info'
-  source.value = typeof value === 'string' ? value : ''
-  source.placeholder = IS_EN ? 'Наприклад, Past: went' : 'Наприклад, Plural: die Fenster'
-  const field = element('div', '', 'q-numbered-field')
-  const title = element('span', 'Форми слова та додаткова інформація', 'q-numbered-title')
-  field.append(title, source, numberedQuestionField(source, title))
-  field.append(element('p', 'Спільна інформація для всіх запитань цього слова.', 'hint'))
-  const details = compactOptionalField(source, field)
-  details.classList.add('q-word-info')
-  $('wordForm').querySelector('.editor-top').after(details)
-  mountPartOfSpeech(partOfSpeech)
-}
-function addEditor (q = null, activate = true) {
-  const isNewQuestion = q === null
-  if (isNewQuestion) q = question(defaultType(), '')
-  const box = element('div', '', 'question-editor')
-  box.sourceQuestion = q
-  box.isNewQuestion = isNewQuestion
-  box.questionEnabled = q.enabled !== false
-  const head = element('div', '', 'question-head')
-  box.flagControl = flagButton(box.questionEnabled, () => {
-    box.questionEnabled = !box.questionEnabled
-    setFlagButton(box.flagControl, box.questionEnabled)
-    renumber()
-  })
-  head.append(element('strong', 'Запитання'), box.flagControl)
-  box.append(head)
-  box.append(element('p', isNewQuestion ? 'Дата створення: після збереження' :
-    'Створено: ' + (creationDate(q.createdAt) ? dateText(q.createdAt) : 'невідомо'), 'hint'))
-  const select = document.createElement('select')
-  select.className = 'q-type'
-  select.setAttribute('aria-label', 'Тип запитання')
-  fillTypes(select, q.type)
-  const typeLine = element('div', '', 'q-type-line')
-  const typeBadge = element('span', '', 'type-static-badge')
-  const additions = []
-  const addControl = document.createElement('select')
-  addControl.className = 'q-add-component'
-  addControl.setAttribute('aria-label', 'Додати компонент комбінації')
-  const comboCount = element('span', '', 'q-combination-count')
-  const addWrap = element('div', '', 'q-combination-add-wrap')
-  const addPicker = makeTypePicker(addControl, {
-    actionLabel: '+ Комбінація', ariaLabel: 'Додати компонент комбінації'
-  })
-  addWrap.append(addPicker, comboCount)
-  typeLine.append(typeBadge, makeTypePicker(select), addWrap)
-  box.append(typeLine)
-  const prompt = document.createElement('textarea')
-  prompt.className = 'q-prompt'
-  prompt.value = q.prompt
-  const primaryPhoto = { data: q.type === 'photo' && validPhoto(q.photo) ? q.photo : '', busy: false }
-  Object.defineProperties(box, {
-    photoData: { get: () => select.value === 'photo' ? primaryPhoto.data : '' },
-    photoBusy: { get: () => primaryPhoto.busy || additions.some(part => part.state.busy) }
-  })
-  box.readCombination = () => ({ components: additions.map(part => ({
-    type: part.select.value, prompt: part.prompt.value.trim(),
-    ...(part.select.value === 'photo' && part.state.data ? { photo: part.state.data } : {})
-  })) })
-  const answer = document.createElement('textarea')
-  answer.className = 'q-answers'
-  answer.value = q.answers[0] || ''
-  const alternatives = document.createElement('textarea')
-  alternatives.className = 'q-alternatives'
-  alternatives.value = q.answers.slice(1).join('\n')
-  const marked = markedAlternatives(q.answers, q.correctAlternatives)
-  alternatives.numberedFlags = q.answers.slice(1).map(value => marked.includes(normalize(value)))
-  alternatives.placeholder = IS_EN ? 'Наприклад, get over' : 'Наприклад, ein Fenster'
-  const distractors = document.createElement('textarea')
-  distractors.className = 'q-distractors'
-  distractors.value = (q.distractors || []).join('\n')
-  answer.numberedPeer = distractors
-  distractors.numberedPeer = answer
-  distractors.placeholder = IS_EN
-    ? 'Наприклад, achieve\navoid'
-    : 'Наприклад, Interesse\nEntspannung'
-  let autoAnswer =
-      !explicitType(q.type) &&
-      (!q.answers.length ||
-        normalize(q.answers[0]) === normalize($('term').value)),
-    lastAutoTerm = $('term').value.trim()
-  const autoStatus = element('p', '', 'q-auto-answer')
-  box.syncAnswer = () => {
-    if (!explicitType(select.value) && autoAnswer) {
-      const lines = answerLines(answer.value)
-      if (
-        lastAutoTerm &&
-        lines.length &&
-        normalize(lines[0]) === normalize(lastAutoTerm)
-      )
-        lines.shift()
-      lastAutoTerm = $('term').value.trim()
-      answer.value = [lastAutoTerm, ...lines].filter(Boolean).join('\n')
-    }
-    answer.numberedRefresh?.()
-    autoStatus.textContent = explicitType(select.value)
-      ? ''
-      : autoAnswer
-      ? 'Основна відповідь автоматично береться зі слова.'
-      : 'Власна форма відповіді. Очисти поле, щоб повернути автоматичну.'
-  }
-  answer.addEventListener('input', () => {
-    if (explicitType(select.value)) return
-    const lines = answerLines(answer.value)
-    autoAnswer =
-      !lines.length || normalize(lines[0]) === normalize($('term').value)
-    if (!lines.length)
-      autoStatus.textContent =
-        'Основна відповідь зі слова відновиться автоматично.'
-    else
-      autoStatus.textContent = autoAnswer
-        ? 'Основна відповідь автоматично береться зі слова.'
-        : 'Власна форма відповіді. Очисти поле, щоб повернути автоматичну.'
-  })
-  answer.addEventListener('blur', () => {
-    if (
-      !explicitType(select.value) &&
-      autoAnswer &&
-      !answerLines(answer.value).length
-    )
-      box.syncAnswer()
-  })
-  box.readAnswers = () => {
-    const primary = answerLines(answer.value)[0] || (!explicitType(select.value) ? $('term').value.trim() : '')
-    if (!primary) return []
-    const other = [...new Set(answerLines(alternatives.value).map(normalize))]
-      .filter(value => value !== normalize(primary))
-    if (!explicitType(select.value) && autoAnswer && !other.length) return []
-    return [primary, ...other]
-  }
-  box.readCorrectAlternatives = () => markedAlternatives(box.readAnswers(),
-    alternatives.value.split(/\r\n?|\n/).filter((value, i) => alternatives.numberedFlags[i]))
-  const note = document.createElement('textarea')
-  note.className = 'q-note'
-  note.value = q.note
-  note.placeholder = 'Приклад, граматика, нюанс…'
-  const fields = element('div', '', 'q-fields')
-  function field (label, control, full = false) {
-    const l = element('div', '', 'q-numbered-field' + (full ? ' full' : ''))
-    const title = element('span', label, 'q-numbered-title')
-    l.append(title, control, numberedQuestionField(control, title))
-    fields.append(l)
-    return l
-  }
-  const questionField = field('Текст запитання', prompt, true)
-  const promptLabel = questionField.querySelector('.q-numbered-title')
-  function makePhotoField (state) {
-  const photoField = element('div', '', 'photo-field')
-  photoField.append(element('label', 'Фото для запитання'))
-  const upload = element('div', '', 'photo-upload'),
-    thumb = document.createElement('img')
-  thumb.className = 'photo-thumb'
-  thumb.alt = 'Попередній перегляд'
-  const meta = element('div', '', 'photo-meta'),
-    photoActions = element('div', '', 'photo-actions'),
-    file = document.createElement('input')
-  file.type = 'file'
-  file.accept = 'image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp'
-  file.hidden = true
-  file.className = 'q-photo-file'
-  const photoStatus = element('p', '', 'hint')
-  const pickPhoto = makeButton('', () => file.click(), 'q-pick-photo')
-  pickPhoto.append(icon('photo'), document.createTextNode(''))
-  const removePhoto = iconButton(
-    'trash',
-    'Видалити фото',
-    () => {
-      state.data = ''
-      file.value = ''
-      showPhoto()
-      renumber()
-    },
-    'danger'
-  )
-  photoActions.append(pickPhoto, removePhoto)
-  meta.append(photoActions, photoStatus)
-  upload.append(thumb, meta, file)
-  photoField.append(upload)
-  function showPhoto (message = '') {
-    const has = !!state.data
-    thumb.hidden = !has
-    if (has) thumb.src = state.data
-    else thumb.removeAttribute('src')
-    pickPhoto.lastChild.textContent = has ? 'Замінити фото' : 'Завантажити фото'
-    removePhoto.hidden = !has
-    pickPhoto.disabled = removePhoto.disabled = state.busy
-    photoStatus.textContent =
-      message ||
-      (has
-        ? 'Фото готове · збережеться разом зі словом.'
-        : 'JPG, PNG, WebP та інші · до 20 МБ.')
-  }
-  file.addEventListener('change', async () => {
-    const selected = file.files[0]
-    if (!selected || state.busy) return
-    state.busy = true
-    showPhoto('Обробка фото…')
-    try {
-      const data = await compressPhoto(selected)
-      if (!photoField.isConnected) return
-      state.data = data
-      state.busy = false
-      showPhoto()
-      renumber()
-    } catch (err) {
-      if (!photoField.isConnected) return
-      state.busy = false
-      showPhoto(err.message || 'Не вдалося завантажити фото.')
-    } finally {
-      file.value = ''
-    }
-  })
-  showPhoto()
-    photoField.refreshPhoto = showPhoto
-    return photoField
-  }
-  const photoField = makePhotoField(primaryPhoto)
-  fields.prepend(photoField)
-  const componentList = element('div', '', 'q-combination-list full')
-  fields.append(componentList)
-  const shared = element('div', '', 'q-combination-shared full')
-  const hint = element('p', '', 'hint')
-  shared.append(hint)
-  fields.append(shared)
-  function syncAddControl () {
-    addControl.replaceChildren()
-    for (const [id, info] of availableTypes()) {
-      const option = element('option', info.label)
-      option.value = id
-      addControl.append(option)
-    }
-    addControl.selectedIndex = -1
-    addControl.disabled = additions.length >= MAX_ADDITIONAL_COMPONENTS
-    addPicker.refreshTypePicker()
-    comboCount.textContent = `${additions.length}/${MAX_ADDITIONAL_COMPONENTS}`
-    additions.forEach((part, i) => {
-      part.number.textContent = String(i + 1)
-      part.select.setAttribute('aria-label', `Додатковий тип ${i + 1}`)
-      part.pickerUI.querySelector('.q-type-search').setAttribute('aria-label', `Додатковий тип ${i + 1} — пошук`)
-    })
-    componentList.hidden = !additions.length
-  }
-  function addComponent (data) {
-    if (additions.length >= MAX_ADDITIONAL_COMPONENTS) return
-    const card = element('div', '', 'q-combination-card')
-    const header = element('div', '', 'q-combination-head')
-    const number = element('span', '', 'q-combination-number')
-    const picker = document.createElement('select')
-    picker.className = 'q-component-type'
-    fillTypes(picker, data.type)
-    const pickerUI = makeTypePicker(picker)
-    const badge = element('span', '', 'type-static-badge')
-    const input = document.createElement('textarea')
-    input.className = 'q-component-prompt'
-    input.value = data.prompt || ''
-    const title = element('span', '', 'q-numbered-title')
-    const state = { data: validPhoto(data.photo) ? data.photo : '', busy: false }
-    const image = makePhotoField(state)
-    const part = { select: picker, pickerUI, prompt: input, state, number, card, previous: picker.value }
-    const remove = iconButton('trash', 'Видалити компонент', () => {
-      if (state.busy) { alert('Фото ще обробляється.'); return }
-      if ((input.value.trim() || state.data) && !confirm('Видалити цей компонент разом із його вмістом?')) return
-      additions.splice(additions.indexOf(part), 1)
-      card.remove()
-      syncAddControl()
-      syncContext()
-    }, 'danger')
-    header.append(number, badge, pickerUI, remove)
-    const body = element('div', '', 'q-numbered-field')
-    body.append(title, input, numberedQuestionField(input, title))
-    card.append(header, image, body)
-    componentList.append(card)
-    additions.push(part)
-    function refresh () {
-      const type = picker.value
-      title.textContent = type === 'photo' ? 'Підказка до фото (необов’язково)' : type === 'gap' ? 'Текст із пропуском' : 'Пояснення слова'
-      input.placeholder = TYPES[type].placeholder
-      input.numberedRefresh()
-      image.hidden = type !== 'photo'
-      badge.replaceChildren(typeIcon(type))
-    }
-    picker.addEventListener('change', () => {
-      if (state.busy || ((input.value.trim() || state.data) && !confirm('Змінити тип компонента? Поточний вміст буде очищено.'))) {
-        picker.value = part.previous
-        pickerUI.refreshTypePicker()
-        return
-      }
-      input.value = ''
-      state.data = ''
-      // Refresh only this component's image control, not the shared answer editor.
-      image.refreshPhoto()
-      part.previous = picker.value
-      refresh()
-      syncContext()
-    })
-    input.addEventListener('input', renumber)
-    refresh()
-    syncAddControl()
-    return part
-  }
-  for (const data of additionalComponents(q)) addComponent(data)
-  syncAddControl()
-  const formEditor = createAnswerFormEditor(q, select, box.readCombination)
-  shared.append(formEditor.panel)
-  box.readAnswerSpec = formEditor.read
-  const answerField = field('Очікувана відповідь', answer)
-  answerField.append(
-    element(
-      'p',
-      'Одне слово або вираз, який потрібно пригадати.',
-      'hint'
-    ),
-    autoStatus
-  )
-  const distractorField = field('Неправильні варіанти', distractors)
-  const distractorHint = element('p', '', 'hint')
-  distractorField.append(distractorHint)
-  fields.append(compactAnswerPanel(answer, distractors, answerField, distractorField))
-  const alternativeField = field('Допустимі альтернативи', alternatives, true)
-  alternativeField.append(element('p', '✓ З галочкою — правильна відповідь. Без галочки — допустима (жовта). Лише для письмового режиму.', 'hint'))
-  fields.append(compactOptionalField(alternatives, alternativeField))
-  const noteField = field('Пояснення після відповіді', note, true)
-  fields.append(compactOptionalField(note, noteField))
-  box.append(fields)
-  let previousType = q.type
-  function syncContext () {
-    const type = select.value
-    const allTypes = [type, ...additions.map(part => part.select.value)]
-    photoField.hidden = type !== 'photo'
-    promptLabel.textContent = type === 'photo' ? 'Підказка до фото (необов’язково)' : 'Текст запитання'
-    prompt.placeholder = TYPES[type].placeholder
-    prompt.numberedRefresh()
-    hint.textContent = allTypes.includes('gap')
-      ? 'Познач пропуск як ___. За потреби заміни основну відповідь на потрібну граматичну форму.'
-      : 'За замовчуванням відповідь — слово зі словника.'
-    formEditor.panel.syncInfinitive()
-    typeBadge.replaceChildren(typeIcon(type))
-    typeBadge.title = questionLabel({ type, ...box.readCombination() })
-    renumber()
-  }
-  function update () {
-    const type = select.value
-    if (primaryPhoto.busy && type !== previousType) {
-      select.value = previousType
-      select.dispatchEvent(new Event('change'))
-      return
-    }
-    if (explicitType(type) && !explicitType(previousType) && autoAnswer) {
-      const lines = answerLines(answer.value)
-      if (lines.length && normalize(lines[0]) === normalize(lastAutoTerm)) lines.shift()
-      answer.value = lines.join('\n')
-      autoAnswer = false
-    } else if (!explicitType(type) && explicitType(previousType)) {
-      autoAnswer = !answerLines(answer.value).length || normalize(answerLines(answer.value)[0]) === normalize($('term').value)
-      lastAutoTerm = $('term').value.trim()
-    }
-    previousType = type
-    distractorField.hidden = false
-    distractorHint.textContent = 'Решту добере словник, спочатку за спільними тегами.'
-    answer.required = explicitType(type)
-    answer.placeholder = explicitType(type) ? 'Введи відповідь' : 'Порожньо = слово зі словника'
-    box.syncAnswer()
-    syncContext()
-  }
-  select.addEventListener('change', update)
-  addControl.addEventListener('change', () => {
-    const type = addControl.value
-    if (!type || addControl.disabled || !availableTypes().some(([id]) => id === type)) return
-    const part = addComponent({ type, prompt: '' })
-    syncContext()
-    part?.card.querySelector('.q-numbered-input')?.focus()
-  })
-  prompt.addEventListener('input', renumber)
-  box.refreshCombinationTypes = () => {
-    for (const part of additions) {
-      fillTypes(part.select, part.select.value)
-      part.pickerUI.refreshTypePicker()
-    }
-    syncAddControl()
-  }
-  box.hasInactiveContent = () => select.value !== 'photo' && !!primaryPhoto.data
-  box.hasComponentContent = () => additions.some(part => part.prompt.value.trim() || part.state.data || part.state.busy)
-  box.componentEditor = i => additions[i]?.card
-  $('questionEditors').append(box)
-  update()
-  if (activate) selectEditor(box)
-  else box.hidden = true
-  return box
-}
-function renumber () {
-  const all = editors()
-  $('editorCount').textContent = `(${all.length})`
-  $('noQuestion').hidden = !!all.length
-  $('questionList').replaceChildren()
-  all.forEach((box, i) => {
-    box.querySelector('strong').textContent = `Запитання ${i + 1} / ${
-      all.length
-    }`
-    const type = box.querySelector('.q-type').value
-    const combination = box.readCombination()
-    const additional = combination.components
-    const row = element(
-      'div',
-      '',
-      'question-row' + (box === activeEditor ? ' active' : '')
-    )
-    const pick = makeButton('', () => selectEditor(box), 'question-pick')
-    pick.setAttribute('aria-pressed', String(box === activeEditor))
-    const labels = element('span', '', 'q-labels')
-    pick.title = questionLabel({ type, ...combination })
-    pick.setAttribute('aria-label', pick.title + (box.questionEnabled ? '' : ' · вимкнено'))
-    if (additional.length) row.classList.add('q-combined-row')
-    labels.append(
-      element(
-        'span',
-        TYPES[type].label + (box.questionEnabled ? '' : ' · вимкнено'),
-        'q-short'
-      ),
-      element(
-        'span',
-        box.querySelector('.q-prompt').value || additional.find(part => part.prompt)?.prompt ||
-          (box.photoData || additional.some(part => part.photo)
-            ? 'Фото додано'
-            : 'Нове запитання'),
-        'q-snippet'
-      )
-    )
-    if (additional.length) {
-      const label = element('span', `+ ${additional.length} · ` + additional.map(part => part.type === 'photo' ? 'Фото' : TYPES[part.type].label).join(' + '), 'q-secondary-label')
-      labels.insertBefore(label, labels.lastChild)
-    }
-    pick.append(typeIcon(type), labels)
-    const del = iconButton('trash', `Видалити запитання ${i + 1}`, () => {
-      if (
-        (box.querySelector('.q-prompt').value.trim() || box.readCombination().components.length || box.photoData || box.photoBusy || box.hasInactiveContent()) &&
-        !confirm('Видалити це запитання?')
-      )
-        return
-      box.remove()
-      const remaining = editors()
-      selectEditor(
-        activeEditor === box
-          ? remaining[Math.min(i, remaining.length - 1)] || null
-          : activeEditor
-      )
-    })
-    row.append(pick, del)
-    $('questionList').append(row)
-  })
 }
 function allTags () {
   return [...new Set(words.flatMap(w => w.tags || []))].sort((a, b) =>
@@ -2393,40 +1299,33 @@ function photoPreview (q) {
   img.loading = 'lazy'
   return img
 }
-function updateQuestionSummary (summary, w) {
-  const active = w.questions.filter(q => q.enabled !== false && !isHiddenQuestion(q)).length
-  summary.replaceChildren(
-    element('span', `Запитань: ${w.questions.length}`, 'dictionary-question-count'),
-    element('span', `Активні: ${active} / ${w.questions.length}`, 'question-summary' + (active ? '' : ' is-empty'))
+// Read-only knowledge-base view. The persisted question stays attached to its
+// dictionary word; test ownership will be introduced with saved AI tests.
+function renderStoredQuestion (w, q, questionIndex) {
+  const preview = element('div', '', 'question-preview' + (q.enabled === false ? ' is-disabled' : ''))
+  const content = element('div', '', 'preview-content')
+  const heading = element('div', '', 'preview-heading')
+  heading.append(
+    element('span', String(questionIndex + 1).padStart(2, '0'), 'preview-number'),
+    element('span', questionLabel(q), 'badge')
   )
-}
-async function toggleQuestion (w, q, button, preview, summary) {
-  if (writeBusy) return
-  const enabled = q.enabled === false
-  const next = words.map(word =>
-    word.id === w.id
-      ? {
-          ...word,
-          questions: word.questions.map(item =>
-            item === q ? { ...item, enabled } : item
-          )
-        }
-      : word
-  )
-  if (!(await save(next))) return
-  q.enabled = enabled
-  setFlagButton(button, enabled)
-  preview.classList.toggle('is-disabled', !enabled)
-  updateQuestionSummary(summary, w)
-  if (editing === w.id) {
-    const draft = editors().find(box => box.sourceQuestion === q)
-    if (draft) {
-      draft.questionEnabled = enabled
-      setFlagButton(draft.flagControl, enabled)
-      renumber()
-    }
-  }
-  button.focus({ preventScroll: true })
+  if (q.enabled === false) heading.append(element('span', 'Неактивне', 'hint'))
+  if (isHiddenQuestion(q)) heading.append(element('span', 'Прихований тип', 'hint'))
+  content.append(heading, element('div', combinedPrompt(q), 'preview-prompt'))
+  for (const photo of questionPhotos(q)) content.append(photoPreview({ photo }))
+  const accepted = answersFor(w, q)
+  content.append(element('div', 'Очікувана відповідь: ' + accepted[0], 'preview-answer'))
+  const formText = answerFormText(q)
+  if (formText) content.append(element('div', `Answer: ${formText}`, 'hint'))
+  const marked = markedAlternatives(accepted, q.correctAlternatives)
+  const soft = accepted.slice(1).filter(value => !marked.includes(normalize(value)))
+  if (marked.length) content.append(element('div', 'Також правильні: ' + marked.join(' / '), 'good'))
+  if (soft.length) content.append(element('div', 'Допустимі альтернативи: ' + soft.join(' / '), 'lt-alternative-text'))
+  if (q.distractors?.length) content.append(element('div', 'Збережені неправильні варіанти: ' + q.distractors.join(' / '), 'muted'))
+  if (q.note) content.append(element('div', 'Пояснення: ' + q.note, 'preview-note'))
+  content.append(element('div', 'Створено: ' + (creationDate(q.createdAt) ? dateText(q.createdAt) : 'невідомо'), 'hint'))
+  preview.append(content)
+  return preview
 }
 function render () {
   const openWords = new Set(
@@ -2470,55 +1369,14 @@ function render () {
     details.open = openWords.has(w.id)
     const summary = element('summary')
     const summaryStats = element('span', '', 'dictionary-word-stats')
-    updateQuestionSummary(summaryStats, w)
+    summaryStats.append(element('span', `Запитань: ${w.questions.length}`, 'dictionary-question-count'))
     summary.append(term, summaryStats)
     const questionList = element('div', '', 'dictionary-question-list')
     details.append(summary, questionList)
     appendExtraInfo(questionList, w.extraInfo)
-    for (const [questionIndex, q] of w.questions.entries()) {
-      const enabled = q.enabled !== false
-      const preview = element(
-        'div',
-        '',
-        'question-preview' + (enabled ? '' : ' is-disabled')
-      )
-      const content = element('div', '', 'preview-content')
-      const heading = element('div', '', 'preview-heading')
-      heading.append(
-        element('span', String(questionIndex + 1).padStart(2, '0'), 'preview-number'),
-        element('span', questionLabel(q) + (isHiddenQuestion(q) ? ' · Приховано' : ''), 'badge')
-      )
-      content.append(
-        heading,
-        element('div', combinedPrompt(q), 'preview-prompt'),
-        element('div', 'Очікувана відповідь: ' + answersFor(w, q)[0], 'preview-answer')
-      )
-      for (const photo of questionPhotos(q))
-        content.insertBefore(photoPreview({ photo }), content.lastChild)
-      const formText = answerFormText(q)
-      if (formText) content.append(element('div', `Answer: ${formText}`, 'hint'))
-      const accepted = answersFor(w, q)
-      const marked = markedAlternatives(accepted, q.correctAlternatives)
-      const soft = accepted.slice(1).filter(value => !marked.includes(normalize(value)))
-      if (marked.length) content.append(element('div', 'Також правильні: ' + marked.join(' / '), 'good'))
-      if (soft.length) content.append(element('div', 'Допустимі альтернативи: ' + soft.join(' / '), 'lt-alternative-text'))
-      content.append(element('div', 'Створено: ' +
-        (creationDate(q.createdAt) ? dateText(q.createdAt) : 'невідомо'), 'hint'))
-      if (q.distractors?.length)
-        content.append(
-          element(
-            'div',
-            'Власні неправильні варіанти: ' + q.distractors.join(' / '),
-            'muted'
-          )
-        )
-      const flag = flagButton(enabled, () =>
-        toggleQuestion(w, q, flag, preview, summaryStats)
-      )
-      if (q.note) content.append(element('div', 'Пояснення: ' + q.note, 'preview-note'))
-      preview.append(content, flag)
-      questionList.append(preview)
-    }
+    if (!w.questions.length) questionList.append(element('p', 'До цього слова ще немає збережених запитань.', 'hint'))
+    for (const [questionIndex, q] of w.questions.entries())
+      questionList.append(renderStoredQuestion(w, q, questionIndex))
     const actions = element('div', '', 'actions')
     actions.append(
       iconButton('edit', 'Редагувати ' + w.term, () => editWord(w)),
@@ -2526,7 +1384,8 @@ function render () {
         'trash',
         'Видалити ' + w.term,
         async () => {
-          if (!confirm(`Видалити «${w.term}»?`)) return
+          const warning = w.questions.length ? ` Разом зі словом буде видалено збережений контекст (${w.questions.length} запитань). Історія навчання залишиться.` : ''
+          if (!confirm(`Видалити «${w.term}»?${warning}`)) return
           const next = words.filter(x => x.id !== w.id)
           if (!(await save(next))) return
           words = next
@@ -2562,13 +1421,10 @@ $('clearDictionarySearch').addEventListener('click', clearWordSearch)
 function resetForm () {
   closeTagPicker()
   editing = null
-  activeEditor = null
   draftTags = []
   $('wordForm').reset()
-  mountWordExtraInfo()
+  mountPartOfSpeech()
   drawDraftTags()
-  $('questionEditors').replaceChildren()
-  addEditor()
   $('formTitle').textContent = 'Додати слово'
   $('saveButton').textContent = 'Додати'
   $('cancelEdit').hidden = true
@@ -2578,16 +1434,11 @@ function resetForm () {
 function editWord (w) {
   closeTagPicker()
   editing = w.id
-  activeEditor = null
   draftTags = [...(w.tags || [])]
   $('tagInput').value = ''
   drawDraftTags()
   $('term').value = w.term
-  mountWordExtraInfo(w.extraInfo, w.partOfSpeech)
-  $('questionEditors').replaceChildren()
-  w.questions.forEach(q => addEditor(q, false))
-  if (!w.questions.length) addEditor()
-  else selectEditor(editors()[0])
+  mountPartOfSpeech(w.partOfSpeech)
   $('formTitle').textContent = 'Редагувати слово'
   $('saveButton').textContent = 'Зберегти'
   $('cancelEdit').hidden = false
@@ -2596,138 +1447,27 @@ function editWord (w) {
   $('term').focus()
   $('formTitle').scrollIntoView({ block: 'start' })
 }
-$('addQuestion').addEventListener('click', () =>
-  addEditor().querySelector('.q-type-search').focus()
-)
 $('cancelEdit').addEventListener('click', resetForm)
-$('term').addEventListener('input', () => {
-  for (const box of editors()) box.syncAnswer()
-  updateDuplicate()
-})
+$('term').addEventListener('input', updateDuplicate)
 $('wordForm').addEventListener('submit', async e => {
   e.preventDefault()
   if (writeBusy) return
   addDraftTag()
-  const term = $('term').value.trim(),
-    all = editors(),
-    savedAt = new Date().toISOString()
-  const qs = all.map(box =>
-    question(
-      box.querySelector('.q-type').value,
-      box.querySelector('.q-prompt').value.trim(),
-      box.readAnswers(),
-      box.querySelector('.q-note').value.trim(),
-      box.photoData,
-      box.questionEnabled,
-      answerLines(box.querySelector('.q-distractors').value),
-      savedQuestionCreationDate(box.isNewQuestion, box.sourceQuestion, savedAt),
-      '',
-      box.readCorrectAlternatives(),
-      { ...box.readAnswerSpec(), ...box.readCombination() }
-    )
-  )
-  function fail (msg, box, selector) {
-    $('formStatus').textContent = msg
-    if (box) {
-      selectEditor(box)
-      const target = typeof selector === 'string' ? box.querySelector(selector === '.q-type' ? '.q-type-search' : selector) : selector
-      if (!target) return
-      if (target.numberedFocus) target.numberedFocus()
-      else target.focus()
-    } else $('term').focus()
-  }
+  const term = $('term').value.trim()
   if (!term) {
-    fail('Вкажи слово.')
+    $('formStatus').textContent = 'Вкажи слово.'
+    $('term').focus()
     return
   }
   if (updateDuplicate()) {
     $('term').focus()
     return
   }
-  if (!qs.length) {
-    fail('Додай хоча б одне запитання.')
-    $('addQuestion').focus()
-    return
-  }
-  for (let i = 0; i < qs.length; i++) {
-    const q = qs[i]
-    if (q.answerFormPreset === 'custom' && !q.answerHint) {
-      fail(`Запитання ${i + 1}: введи власну підказку.`, all[i], '.q-answer-form-hint')
-      return
-    }
-    if (IS_EN && ['bare-infinitive', 'to-infinitive'].includes(q.answerFormPreset)) {
-      const expected = normalize(q.answers[0] || (explicitType(q.type) ? '' : term))
-      if (expected && /^to /i.test(expected) !== (q.answerFormPreset === 'to-infinitive')) {
-        fail(`Запитання ${i + 1}: узгодь очікувану відповідь із вибраною формою інфінітива.`, all[i], '.q-answers')
-        return
-      }
-    }
-    if (all[i].photoBusy) {
-      fail(`Запитання ${i + 1}: фото ще обробляється.`, all[i], '.q-type')
-      return
-    }
-    if (q.type === 'photo' && !q.photo) {
-      fail(`Запитання ${i + 1}: завантаж фото.`, all[i], '.q-pick-photo')
-      return
-    }
-    if (q.type !== 'photo' && !q.prompt) {
-      fail(`Запитання ${i + 1}: введи текст.`, all[i], '.q-prompt')
-      return
-    }
-    if (explicitType(q.type) && !q.answers.length) {
-      fail(
-        `Запитання ${i + 1}: введи правильну відповідь.`,
-        all[i],
-        '.q-answers'
-      )
-      return
-    }
-    if (q.type === 'gap' && !q.prompt.includes('___')) {
-      fail(`Запитання ${i + 1}: познач пропуск як ___.`, all[i], '.q-prompt')
-      return
-    }
-    const error = combinationError(q)
-    if (error) {
-      const match = /^Компонент (\d+):/.exec(error)
-      const component = match ? all[i].componentEditor(Number(match[1]) - 2) : null
-      const target = component?.querySelector(error.includes('додай фото') ? '.q-pick-photo' : '.q-component-prompt')
-      fail(`Запитання ${i + 1}: ${error}`, all[i], target || '.q-type')
-      return
-    }
-    {
-      const excluded = new Set(
-        [term, ...answersFor({ term }, q)].map(optionKey)
-      )
-      q.distractors = q.distractors.filter(a => !excluded.has(optionKey(a)))
-      const rawAnswers = all[i].querySelector('.q-answers').value
-      const rawDistractors = all[i].querySelector('.q-distractors').value
-      const correctSlots = questionOptionSlots(rawAnswers)
-      const wrongSlots = questionOptionSlots(rawDistractors, true)
-      if (correctSlots !== 1 || wrongSlots > MAX_CUSTOM_OPTIONS - 1 || q.distractors.length > MAX_CUSTOM_OPTIONS - 1) {
-        fail(
-          `Запитання ${i + 1}: одна очікувана відповідь і максимум ${MAX_CUSTOM_OPTIONS - 1} неправильних варіантів.`,
-          all[i],
-          correctSlots !== 1 ? '.q-answers' : '.q-distractors'
-        )
-        return
-      }
-    }
-  }
-  if (all.some(box => box.hasInactiveContent()) && !confirm('Неактивні компоненти містять текст або фото. Зберегти слово без цих компонентів?')) return
-  const data = { term, questions: qs, tags: [...draftTags], extraInfo: $('wordExtraInfo').value.trim(),
-    partOfSpeech: cleanPartOfSpeech($('wordPartOfSpeech')?.value) }
-  const next = editing
-    ? words.map(w => (w.id === editing ? { ...w, ...data, createdAt: creationDate(w.createdAt) } : w))
-    : [
-        ...words,
-        {
-          id:
-            globalThis.crypto?.randomUUID?.() ||
-            Date.now().toString(36) + Math.random().toString(36).slice(2),
-          createdAt: savedAt,
-          ...data
-        }
-      ]
+  const metadata = { term, tags: [...draftTags], partOfSpeech: cleanPartOfSpeech($('wordPartOfSpeech')?.value) }
+  const next = window.languageTrainerDictionary.saveWordMetadata(words, editing, metadata, {
+    newId: () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2),
+    now: () => new Date().toISOString()
+  })
   if (!(await save(next))) {
     $('formStatus').textContent = 'Зміни не збережено; чернетку залишено.'
     return
@@ -3615,35 +2355,14 @@ function restoreWorkspace () {
 }
 let switchingLanguage = false
 function hasDraft () {
-  return (
-    editing !== null ||
-    !!(
-      $('term').value.trim() ||
-      $('tagInput').value.trim() ||
-      $('wordExtraInfo')?.value.trim() ||
-      $('wordPartOfSpeech')?.value ||
-      draftTags.length ||
-      editors().some(
-        b =>
-          b.photoData ||
-          b.photoBusy ||
-          b.readCombination().components.length ||
-          b.hasInactiveContent() ||
-          b.readAnswerSpec?.().answerFormPreset ||
-          ['.q-prompt', '.q-answers', '.q-note', '.q-distractors', '.q-alternatives'].some(sel =>
-            b.querySelector(sel).value.trim()
-          )
-      )
-    )
+  return editing !== null || !!(
+    $('term').value.trim() || $('tagInput').value.trim() ||
+    $('wordPartOfSpeech')?.value || draftTags.length
   )
 }
 async function switchLanguage (target) {
   if (target === LANGUAGE || writeBusy || switchingLanguage)
     return
-  if (editors().some(b => b.photoBusy)) {
-    alert('Фото ще обробляється. Спробуй після завершення.')
-    return
-  }
   if (
     hasDraft() &&
     !confirm(

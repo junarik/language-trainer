@@ -31,11 +31,11 @@ function legacy(isEn = false) {
   vm.runInContext([
     "const hasType = (q, type) => questionComponents(q).includes(type)",
     section('function validPhoto (', 'function importedCreationDate ('),
-    section('function importedCreationDate (', 'function createAnswerFormEditor ('),
-    section('function question (', 'async function compressPhoto ('),
+    section('function importedCreationDate (', 'function showAnswerFormHint ('),
+    section('function question (', 'function starterQuestions ('),
     section('function cleanQuestion (', 'function upgrade ('),
     section('function answersFor (', 'function duplicateTerm ('),
-    section('function explicitType (', 'function fillTypes ('),
+    section('function explicitType (', 'let draftTags ='),
     section('function normalize (', 'function check ('),
     section('function prepareDictionaryImport (', 'const dictionaryImportButton')
   ].join('\n'), ctx);
@@ -70,7 +70,6 @@ for (const primary of Object.keys(prompts)) {
       assert.equal(ctx.answerVerdict(q.answers, 'abzubauen', true, false, q.correctAlternatives, q), 'exact');
       assert.equal(ctx.answerVerdict(q.answers, 'reduzieren', true, false, q.correctAlternatives, q), 'exact');
       assert.equal(ctx.answerVerdict(q.answers, 'aufbauen', true, false, q.correctAlternatives, q), 'wrong');
-      assert.deepEqual(types.changeQuestionTypes(primary, secondary, secondary, secondary), { type: secondary, secondaryType: primary });
     });
   }
 }
@@ -102,10 +101,6 @@ test('English plural without article remains one shared grading rule', () => {
   const en = legacy(true), q = { ...record('photo','gap'), answers: ['the windows'], answerFormPreset: 'bare-plural' };
   assert.equal(en.answerVerdict(q.answers, 'windows', true, false, [], q), 'exact');
   assert.equal(en.answerVerdict(q.answers, 'the windows', true, false, [], q), 'wrong');
-});
-test('disable combination and exclude duplicate selector value', () => {
-  assert.deepEqual(types.changeQuestionTypes('gap','photo','gap',''), { type: 'gap', secondaryType: '' });
-  assert.deepEqual(types.changeQuestionTypes('gap','','gap','gap'), { type: 'gap', secondaryType: '' });
 });
 
 const multi = {

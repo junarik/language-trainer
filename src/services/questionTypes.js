@@ -101,8 +101,3 @@ export function combinationError(q) {
   }
   return '';
 }
-export function changeQuestionTypes(previousPrimary, previousSecondary, primary, secondary) {
-  // Choosing the current secondary as primary swaps roles rather than dropping content.
-  if (primary !== previousPrimary && primary === previousSecondary) secondary = previousPrimary;
-  return { type: primary, secondaryType: isQuestionType(secondary) && secondary !== primary ? secondary : '' };
-}

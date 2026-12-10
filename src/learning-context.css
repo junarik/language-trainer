@@ -1,0 +1,104 @@
+/* Read-only dictionary context, part-of-speech controls and shared AI/history presentation. */
+.lt-extra-info {
+  margin-top: 8px;
+  padding: 9px 12px;
+  border: 1px solid #dfcdf6;
+  border-bottom-width: 2px;
+  border-radius: 12px;
+  background: #f5efff;
+  color: #543780;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.lt-extra-info-text {
+  margin-top: 4px;
+  white-space: pre-wrap;
+}
+
+/* Compact workspace: only the dictionary tab gets the wider desktop canvas.
+   Keep the original 340px reservation for the daily statistics sidebar. */
+@media (min-width: 1151px) {
+  main:has(#dictionary:not([hidden])) {
+    width: min(1360px, calc(100% - var(--stats-reserve, 340px)));
+    max-width: 1360px;
+    margin-left: max(0px, calc((100% - var(--stats-reserve, 340px) - 1360px) / 2));
+    margin-right: auto;
+  }
+}
+@media (min-height: 480px) {
+  #wordForm .editor-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    background: #fff;
+    padding: 9px 0;
+    box-shadow: 0 -7px 12px #fff;
+  }
+}
+#wordForm .q-grammar-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+#wordForm .q-grammar-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  margin: 0;
+  padding: 4px 9px;
+  border: 1px solid #b8e3f5;
+  border-bottom-width: 2px;
+  border-radius: 9px;
+  background: #e8f6fc;
+  color: #17699e;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  box-shadow: none;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+#wordForm .q-grammar-chip[aria-pressed='true'],
+#wordForm .q-grammar-chip[aria-pressed='true']:hover {
+  background: #eef9e1;
+  border-color: #b7df98;
+  border-bottom-color: #91c96b;
+  color: #367800;
+}
+#wordForm .q-grammar-chip[aria-pressed='true']::before { content: '✓'; margin-right: 5px; }
+#wordForm .q-grammar-chip[aria-pressed='false']:hover { background: #d9f0fc; border-color: #84d8fa; }
+#wordForm .q-grammar-chip:focus-visible { outline: 2px solid #1cb0f6; outline-offset: 2px; }
+#testRound:has(#answer[hidden]) #ltAnswerFormHint[data-written-only] { display: none; }
+#wordForm .q-word-pos { display: grid; gap: 6px; min-width: 0; margin: 12px 0; }
+#wordForm .q-pos-label { font-size: 13px; font-weight: 700; }
+#wordForm .q-word-pos .q-grammar-chip[aria-pressed='false'] { background: #f8faf6; border-color: var(--line); color: var(--ink); }
+#wordForm .q-word-pos .q-grammar-chip[aria-pressed='false']:hover { background: #e8f6fc; border-color: #b8e3f5; }
+#wordList .lt-pos-badge {
+  justify-self: start;
+  padding: 2px 7px;
+  color: var(--accent, #17699e);
+  background: #e8f6fc;
+  border: 1px solid #b8e3f5;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 750;
+}
+#ltAnswerFormHint { display: table; max-width: 100%; margin: 0 0 12px; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) {
+  #wordForm .q-grammar-chip { transition: none; }
+}
+.lt-question-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; margin: 14px 0 20px; }
+.lt-question-gallery[hidden] { display: none; }
+.lt-question-clue { min-width: 0; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.lt-question-clue-heading { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; color: var(--muted); margin-bottom: 8px; }
+.lt-question-clue .photo-question { max-height: 270px; margin: 4px auto; }
+.lt-question-clue-text { font-size: clamp(17px, 2.2vw, 22px); line-height: 1.4; font-weight: 650; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.lt-question-clue .photo-question + .hint + .lt-question-clue-text { margin-top: 8px; }
+@media (max-width: 480px) {
+  .lt-question-gallery { grid-template-columns: 1fr; }
+}

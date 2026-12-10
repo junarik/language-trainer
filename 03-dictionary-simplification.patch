@@ -1,0 +1,3375 @@
+diff --git a/README.md b/README.md
+index 76d71b8..3212a97 100644
+--- a/README.md
++++ b/README.md
+@@ -31,7 +31,9 @@ npm run preview
+ | `src/components/Header.jsx` | Шапка і кнопки DE/EN (логіка перемикання ще стара) |
+ | `src/components/DailySidebar.jsx` | Розмітка щоденної статистики |
+ | `src/services/questionTypes.js` | Стандартні типи запитань, визначені в коді |
+-| `src/pages/Dictionary.jsx` | Розмітка словника |
++| `src/pages/Dictionary.jsx` | Розмітка словника: метадані та перегляд контексту |
++| `src/services/dictionaryWords.js` | Незалежне створення слів і оновлення метаданих без зміни запитань |
++| `src/learning-context.css` | Стилі частин мови, збереженого контексту, AI-підказок і комбінованих завдань |
+ | `src/pages/AITraining.jsx` | Налаштування AI-тесту, промпт та імпорт JSON |
+ | `src/components/TrainingSession.jsx` | Інтерфейс проходження AI-тесту та результату |
+ | `src/services/aiTraining.js` | Вибірка слів, запит до AI, валідація та адаптація JSON до черги |
+@@ -53,6 +55,14 @@ npm run preview
+ - Старі параметри ручного тесту не використовуються; під час наступного збереження налаштувань записуються лише актуальні параметри. Звуки відповідей та ідеального результату залишено; музику адаптивного тесту видалено.
+ - Регресійні перевірки: `node --test tests/*.test.mjs`. Для перевірки збірки: `npm run build`.
+ 
++## Словник як база знань (етап 03)
++
++- Редактор створює або змінює тільки слово/вираз, частину мови та теги. Нові слова мають `questions: []` і одразу доступні для AI Training.
++- Запитання, їхні компоненти, фото, відповіді, альтернативи, підказки та пояснення в наявних записах залишаються контекстом для AI. У картці слова їх можна переглядати, але не редагувати чи перемикати активність. Зміна метаданих зберігає ID, дату та весь контекст слова без перезапису запитань.
++- Пошук, фільтри, експорт, імпорт і резервні копії залишаються доступними. Схема IndexedDB і формат файлів не змінюються; не потрібно очищати базу або виконувати нову міграцію. Видалення слова, як і раніше, є окремою явно підтвердженою дією; історія не видаляється.
++- Нові AI-завдання залишаються у поточній сесії до реалізації збережених тестів. Зв’язки між запитаннями та тестами, редагування тестів і перехід зі словника до тесту — наступні етапи, не фіктивні посилання в поточній версії.
++- Регресійні перевірки етапу: `node --test tests/*.test.mjs`. Після застосування перевірити додавання слова без запитань, редагування старого слова, перегляд контексту, обидві мови й генерацію/проходження AI-тесту.
++
+ ## Як продовжити міграцію
+ 
+ 1. Виділити сховище IndexedDB і чисті алгоритми в ES-модулі з явними import/export.
+@@ -65,7 +75,7 @@ npm run preview
+ 
+ Рекомендовано працювати в окремій гілці `react-migration`. Не замінюй робочу версію на GitHub Pages, поки не перевіриш збірку. Для публікації React/Vite на GitHub Pages потрібно розгортати вміст `dist/`, а не вихідний `index.html`. Vite налаштований на відносні шляхи до ресурсів (`base: "./"`). У цьому архіві немає автоматичного workflow розгортання.
+ 
+-IndexedDB: версія 1, сховища dictionary і testHistory. Перед переходом зі старої версії потрібно експортувати потрібні дані та видалити старі бази у браузері. Інший origin (наприклад localhost замість github.io) має незалежне сховище. Порожній словник при локальному тестуванні не означає втрату слів на старому сайті. Дані IndexedDB не знаходяться в Git. За можливості зроби резервну копію даних перед зміною опублікованої версії.
++IndexedDB: версія 1, сховища dictionary і testHistory. Перед оновленням зроби резервну копію; не видаляй наявні бази у браузері. Інший origin (наприклад localhost замість github.io) має незалежне сховище. Порожній словник при локальному тестуванні не означає втрату слів на старому сайті. Дані IndexedDB не знаходяться в Git. За можливості зроби резервну копію даних перед зміною опублікованої версії.
+ 
+ ## Перевірки, виконані при підготовці
+ 
+diff --git a/public/legacy/main.js b/public/legacy/main.js
+index fbe8147..9577f62 100644
+--- a/public/legacy/main.js
++++ b/public/legacy/main.js
+@@ -8,4 +8,27 @@ window.languageTrainer = Object.freeze({ showTab, startAI, aiRunActive: () => !!
+ } });
+ // Запуск програми після завантаження script.js, audio.js.
+ 
+-$('addTag').replaceChildren(icon('plus'));$('addQuestion').replaceChildren(icon('plus'),document.createTextNode('Додати запитання'));initializeStorage().then(async()=>{resetForm();render();restoreWorkspace();renderHistory();let tab=null;try{tab=sessionStorage.getItem('language-trainer-switch-tab');sessionStorage.removeItem('language-trainer-switch-tab');}catch{}if(TAB_NAMES.includes(tab))showTab(tab);lastDailyDay=localDay(new Date());setInterval(refreshDailyDate,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDailyDate();});document.querySelector('main').inert=false;window.addEventListener('pagehide',saveWorkspace);}).catch(err=>{$('storageStatus').textContent='База даних недоступна';$('storageWarning').textContent='Не вдалося відкрити або перенести дані. Онови сторінку або перевір налаштування сховища браузера. '+err.message;$('storageWarning').hidden=false;});
++$('addTag').replaceChildren(icon('plus'));
++initializeStorage().then(() => {
++  resetForm();
++  render();
++  restoreWorkspace();
++  renderHistory();
++  let tab = null;
++  try {
++    tab = sessionStorage.getItem('language-trainer-switch-tab');
++    sessionStorage.removeItem('language-trainer-switch-tab');
++  } catch {}
++  if (TAB_NAMES.includes(tab)) showTab(tab);
++  lastDailyDay = localDay(new Date());
++  setInterval(refreshDailyDate, 30000);
++  document.addEventListener('visibilitychange', () => {
++    if (!document.hidden) refreshDailyDate();
++  });
++  document.querySelector('main').inert = false;
++  window.addEventListener('pagehide', saveWorkspace);
++}).catch(err => {
++  $('storageStatus').textContent = 'База даних недоступна';
++  $('storageWarning').textContent = 'Не вдалося відкрити або перенести дані. Онови сторінку або перевір налаштування сховища браузера. ' + err.message;
++  $('storageWarning').hidden = false;
++});
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index 6eed7bc..f8b6c66 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -77,7 +77,7 @@ const starterWords = [
+   }
+ ]
+ const TYPES = window.languageTrainerQuestionTypes.getQuestionTypes(IS_EN)
+-const { questionComponents, promptForType, combinedPrompt, combinationError, changeQuestionTypes, additionalComponents, questionParts, questionPhotos, MAX_ADDITIONAL_COMPONENTS } = window.languageTrainerQuestionTypes
++const { questionComponents, promptForType, combinedPrompt, combinationError, questionParts, questionPhotos } = window.languageTrainerQuestionTypes
+ const hasType = (q, type) => questionComponents(q).includes(type)
+ const questionLabel = q => questionComponents(q).map(type => TYPES[type].label).join(' + ')
+ const isHiddenQuestion = q => questionComponents(q).some(type => hiddenQuestionTypes.has(type))
+@@ -89,13 +89,12 @@ const questionDifficultyLabel = q =>
+ const hiddenQuestionTypes = new Set()
+ function normalizeHiddenTypes(ids) {
+   const hidden = [...new Set(Array.isArray(ids) ? ids.filter(id => Object.hasOwn(TYPES, id)) : [])]
+-  // The editor always needs at least one selectable type.
++  // Keep at least one visible question type for existing preferences.
+   return hidden.length === Object.keys(TYPES).length ? hidden.slice(1) : hidden
+ }
+ function availableTypes(selected) {
+   return Object.entries(TYPES).filter(([id]) => id === selected || !hiddenQuestionTypes.has(id))
+ }
+-function defaultType() { return availableTypes()[0][0] }
+ const examples = [
+   [
+     'to fix / remedy',
+@@ -193,9 +192,6 @@ function importedCreationDate (value, importedAt) {
+   // Explicit null means unknown (e.g. an old record exported by the new app).
+   return value === null ? null : creationDate(value) || importedAt
+ }
+-function savedQuestionCreationDate (isNew, original, savedAt) {
+-  return isNew ? savedAt : creationDate(original?.createdAt)
+-}
+ // Grammatical instructions belong to a question, not to the dictionary term.
+ function answerFormPresets () {
+   const common = [
+@@ -271,100 +267,6 @@ function bareNounResult (accepted, marked, answer) {
+   if (matching.some(value => isCorrectAlternative(accepted, marked, value))) return 'marked'
+   return matching.length ? 'alternative' : 'wrong'
+ }
+-function createAnswerFormEditor (q, typeControl, readCombination) {
+-  const panel = element('div', '', 'q-answer-form-settings')
+-  panel.lang = 'en'
+-  const saved = cleanAnswerForm(q.answerFormPreset, q.answerHint)
+-  const forms = IS_EN
+-    ? [['infinitive', 'Infinitive'], ['past-simple', 'Past Simple'], ['past-participle', 'Past Participle'], ['ing-form', '-ing form']]
+-    : [['infinitive', 'Infinitive'], ['preterite', 'Preterite'], ['participle', 'Past Participle']]
+-  function available () {
+-    const pos = $('wordPartOfSpeech')?.value
+-    const types = questionComponents({ type: typeControl.value, ...readCombination() })
+-    const type = types.includes('gap') ? 'gap' : types.includes('photo') ? 'photo' : typeControl.value
+-    if (pos === 'verb') {
+-      if (type === 'definition') return ['infinitive']
+-      if (type === 'gap' || type === 'photo') return forms.map(([key]) => key)
+-    }
+-    if (pos === 'noun') return IS_EN ? ['bare-noun', 'plural'] : ['plural']
+-    return []
+-  }
+-  // Preserve older grammatical hints outside the new quick-choice context.
+-  const quick = new Set(['infinitive', 'bare-noun', ...available()])
+-  if (available().includes('bare-noun')) quick.add('bare-plural')
+-  let selected = quick.has(saved.answerFormPreset) ? saved.answerFormPreset : ''
+-  let legacyPreset = !selected && saved.answerFormPreset !== 'custom'
+-    ? saved.answerFormPreset : ''
+-  const custom = document.createElement('input')
+-  custom.type = 'text'
+-  custom.className = 'q-answer-form-hint'
+-  custom.setAttribute('aria-label', 'Custom answer hint (optional)')
+-  custom.maxLength = 180
+-  custom.placeholder = 'Custom hint (optional)'
+-  custom.value = legacyPreset ? answerFormText(q) : saved.answerHint || ''
+-  const slot = element('div', '', 'q-infinitive-slot q-verb-form-slot')
+-  slot.setAttribute('role', 'group')
+-  slot.setAttribute('aria-label', 'Answer form')
+-  const selectedKeys = () => selected === 'bare-plural' ? ['bare-noun', 'plural'] : selected ? [selected] : []
+-  const choices = [...forms, ...(IS_EN ? [['bare-noun', 'No article']] : []), ['plural', 'Plural']].map(([key, label]) => {
+-    const chip = element('button', label, 'q-grammar-chip')
+-    chip.type = 'button'
+-    chip.setAttribute('aria-label', label)
+-    chip.addEventListener('click', () => {
+-      if (!available().includes(key) && selected !== key) return
+-      if (key === 'bare-noun' || key === 'plural') {
+-        const keys = new Set(selectedKeys().filter(value => value === 'bare-noun' || value === 'plural'))
+-        if (keys.has(key)) keys.delete(key)
+-        else keys.add(key)
+-        selected = keys.size === 2 ? 'bare-plural' : [...keys][0] || ''
+-      } else selected = selected === key ? '' : key
+-      legacyPreset = ''
+-      if (selected) custom.value = ''
+-      sync()
+-    })
+-    slot.append(chip)
+-    return [key, chip]
+-  })
+-  function read () {
+-    if (selected && (selectedKeys().every(key => available().includes(key)) ||
+-      ($('wordPartOfSpeech')?.value === 'verb' && forms.some(([key]) => key === selected)))) return cleanAnswerForm(selected)
+-    const text = custom.value.trim()
+-    if (!text) return {}
+-    if (legacyPreset) return cleanAnswerForm(legacyPreset)
+-    return cleanAnswerForm('custom', text)
+-  }
+-  function sync () {
+-    const presets = available()
+-    if (legacyPreset) custom.value = answerFormText({ answerFormPreset: legacyPreset, type: typeControl.value, ...readCombination() })
+-    // Keep an already-selected verb form visible and removable if its component was removed.
+-    if ($('wordPartOfSpeech')?.value === 'verb' && forms.some(([key]) => key === selected) && !presets.includes(selected)) presets.push(selected)
+-    const visible = presets.length > 0
+-    panel.toggleAttribute('data-infinitive-available', visible)
+-    panel.toggleAttribute('data-bare-noun-available', presets.includes('bare-noun'))
+-    panel.toggleAttribute('data-three-forms', presets.length === 3)
+-    panel.toggleAttribute('data-four-forms', presets.length === 4)
+-    panel.toggleAttribute('data-two-forms', presets.length === 2)
+-    slot.setAttribute('aria-hidden', String(!visible))
+-    for (const [key, chip] of choices) {
+-      const enabled = presets.includes(key)
+-      chip.hidden = !enabled
+-      chip.disabled = !enabled
+-      chip.setAttribute('aria-pressed', String(enabled && selectedKeys().includes(key)))
+-      chip.title = answerFormText({ answerFormPreset: key, type: typeControl.value, ...readCombination() })
+-    }
+-  }
+-  custom.addEventListener('input', () => {
+-    legacyPreset = ''
+-    if (custom.value.trim()) selected = ''
+-    sync()
+-  })
+-  typeControl.addEventListener('change', sync)
+-  // Word-level changes refresh every mounted question, including inactive ones.
+-  panel.syncInfinitive = sync
+-  panel.append(slot, custom)
+-  sync()
+-  return { panel, read }
+-}
+ function showAnswerFormHint (q) {
+   let hint = $('ltAnswerFormHint')
+   if (!hint) {
+@@ -407,47 +309,6 @@ function question (
+     createdAt: creationDate(createdAt)
+   }
+ }
+-async function compressPhoto (file) {
+-  if (
+-    !file ||
+-    !/^image\/(jpeg|png|webp|gif|avif|bmp|x-ms-bmp)$/.test(file.type)
+-  )
+-    throw new Error('Вибери JPG, PNG, WebP, GIF, AVIF або BMP.')
+-  if (file.size > 20 * 1024 * 1024)
+-    throw new Error('Файл завеликий: максимум 20 МБ.')
+-  const url = URL.createObjectURL(file)
+-  try {
+-    const img = new Image()
+-    img.src = url
+-    await img.decode()
+-    if (!img.naturalWidth || !img.naturalHeight)
+-      throw new Error('Не вдалося прочитати зображення.')
+-    const canvas = document.createElement('canvas'),
+-      ctx = canvas.getContext('2d')
+-    let max = 1000,
+-      result = ''
+-    for (let i = 0; i < 5; i++) {
+-      const scale = Math.min(
+-        1,
+-        max / Math.max(img.naturalWidth, img.naturalHeight)
+-      )
+-      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
+-      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
+-      ctx.fillStyle = '#fff'
+-      ctx.fillRect(0, 0, canvas.width, canvas.height)
+-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+-      for (const quality of [0.84, 0.72, 0.6]) {
+-        result = canvas.toDataURL('image/jpeg', quality)
+-        if (validPhoto(result) && result.length <= 160000) return result
+-      }
+-      max = Math.round(max * 0.75)
+-    }
+-    if (validPhoto(result) && result.length <= 160000) return result
+-    throw new Error('Не вдалося стиснути зображення. Спробуй менший файл.')
+-  } finally {
+-    URL.revokeObjectURL(url)
+-  }
+-}
+ function starterQuestions (i) {
+   const [en, uk, gap, answer, example, grammar] = examples[i],
+     w = starterWords[i],
+@@ -662,7 +523,7 @@ async function initializeStorage () {
+     const infoMoved = words.some((word, i) => word !== migrated.words[i])
+     if (migrated.changed || infoMoved || Object.hasOwn(state, 'types')) await writeDictionary()
+     if (migrated.changed) {
+-      $('storageWarning').textContent = 'Старі типи прибрано. Перенесені запитання вимкнено до перевірки у словнику.'
++      $('storageWarning').textContent = 'Старі типи прибрано. Перенесені запитання збережено як неактивний контекст.'
+       $('storageWarning').hidden = false
+     }
+   } else {
+@@ -1043,12 +904,6 @@ function uniqueOptions (values) {
+   }
+   return out
+ }
+-function answerLines (value) {
+-  return value
+-    .split(/\r?\n/)
+-    .map(x => x.trim())
+-    .filter(Boolean)
+-}
+ function duplicateTerm (term, exceptId = editing) {
+   const key = optionKey(term)
+   return (
+@@ -1120,11 +975,6 @@ function initTrainingMechanics() {
+     const saved = saveTrainingMechanics()
+     hiddenQuestionTypes.clear()
+     syncQuestionTypeVisibility()
+-    for (const box of editors()) {
+-      const select = box.querySelector('.q-type')
+-      fillTypes(select, select.value)
+-      box.refreshCombinationTypes?.()
+-    }
+     $('questionTypeVisibilityStatus').textContent = ''
+     savedRoundPreferences = { ...DEFAULT_ROUND_PREFERENCES }
+     saveDifficultySettings()
+@@ -1144,7 +994,6 @@ function choiceOptions (w) {
+ }
+ function choiceInstruction (type) { return TYPES[type].instruction }
+ const iconPaths = {
+-  flag: '<path d="M5 21V4"/><path class="flag-fill" d="M5 4c5-4 10 4 15 0v10c-5 4-10-4-15 0z"/>',
+   photo:
+     '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 6"/>',
+   plus: '<path d="M12 5v14M5 12h14"/>',
+@@ -1173,18 +1022,6 @@ function iconButton (name, label, handler, cls = '') {
+   b.append(icon(name))
+   return b
+ }
+-function setFlagButton (button, enabled) {
+-  button.setAttribute('aria-pressed', String(enabled))
+-  button.title = enabled
+-    ? 'Активне запитання · натисни, щоб вимкнути'
+-    : 'Неактивне запитання · натисни, щоб увімкнути'
+-  button.setAttribute('aria-label', button.title)
+-}
+-function flagButton (enabled, handler) {
+-  const b = iconButton('flag', '', handler, 'flag-btn')
+-  setFlagButton(b, enabled)
+-  return b
+-}
+ function typeIcon (type) {
+   const el = element('span', '', 'type-icon icon')
+   el.setAttribute('aria-hidden', 'true')
+@@ -1192,213 +1029,7 @@ function typeIcon (type) {
+   return el
+ }
+ function explicitType (type) { return TYPES[type]?.explicitAnswer === true }
+-function fillTypes (select, selected) {
+-  select.replaceChildren()
+-  for (const [key, t] of availableTypes(selected)) {
+-    const o = element('option', t.label)
+-    o.value = key
+-    select.append(o)
+-  }
+-  select.value = Object.hasOwn(TYPES, selected) ? selected : defaultType()
+-}
+-let typePickerCounter = 0
+-function makeTypePicker (select, { actionLabel = '', ariaLabel = 'Тип запитання — пошук' } = {}) {
+-  const isAction = Boolean(actionLabel)
+-  const wrap = element('div', '', 'type-picker' + (isAction ? ' type-picker-action' : ''))
+-  select.hidden = true
+-  select.tabIndex = -1
+-  select.setAttribute('aria-hidden', 'true')
+-  const input = document.createElement(isAction ? 'button' : 'input')
+-  if (isAction) {
+-    input.type = 'button'
+-    input.className = 'q-type-add-trigger'
+-    input.append(element('span', actionLabel), icon('chevron'))
+-  } else {
+-    input.type = 'text'
+-    input.className = 'q-type-search'
+-    input.autocomplete = 'off'
+-    input.spellcheck = false
+-    input.placeholder = 'Пошук типу запитання…'
+-    input.setAttribute('aria-autocomplete', 'list')
+-  }
+-  input.setAttribute('role', 'combobox')
+-  input.setAttribute('aria-label', ariaLabel)
+-  input.setAttribute('aria-haspopup', 'listbox')
+-  input.setAttribute('aria-expanded', 'false')
+-  const menu = element('div', '', 'type-picker-menu')
+-  menu.id = 'type-picker-menu-' + ++typePickerCounter
+-  menu.setAttribute('role', 'listbox')
+-  menu.hidden = true
+-  input.setAttribute('aria-controls', menu.id)
+-  const toggle = makeButton(
+-    '',
+-    () => {
+-      if (menu.hidden) {
+-        input.focus()
+-        if (menu.hidden) open()
+-      } else close()
+-    },
+-    'type-picker-toggle'
+-  )
+-  toggle.append(icon('chevron'))
+-  toggle.setAttribute('aria-label', 'Відкрити список типів запитань')
+-  toggle.setAttribute('aria-controls', menu.id)
+-  toggle.setAttribute('aria-expanded', 'false')
+-  let matches = [],
+-    active = -1
+-  const normalize = t => t.toLocaleLowerCase().trim().normalize('NFC')
+-  function highlight (i) {
+-    active = i
+-    ;[...menu.querySelectorAll('[role=option]')].forEach((el, j) =>
+-      el.setAttribute('aria-selected', String(j === active))
+-    )
+-    if (active >= 0) {
+-      const el = menu.children[active]
+-      input.setAttribute('aria-activedescendant', el.id)
+-      el.scrollIntoView({ block: 'nearest' })
+-    } else input.removeAttribute('aria-activedescendant')
+-  }
+-  function render (query = '') {
+-    const terms = normalize(query).split(/\s+/).filter(Boolean)
+-    // Only real, currently available question types belong in the menu.
+-    // The add action has no placeholder option and never has a selected type.
+-    matches = availableTypes(isAction ? undefined : select.value).filter(([key, t]) =>
+-      terms.every(part => normalize(t.label + ' ' + key).includes(part))
+-    )
+-    menu.replaceChildren()
+-    active = -1
+-    input.removeAttribute('aria-activedescendant')
+-    matches.forEach(([key, t], i) => {
+-      const row = element('div', '', 'type-picker-option')
+-      row.id = menu.id + '-' + i
+-      row.setAttribute('role', 'option')
+-      row.setAttribute('aria-selected', 'false')
+-      row.append(typeIcon(key), element('span', t.label))
+-      row.addEventListener('pointerdown', e => e.preventDefault())
+-      row.addEventListener('click', () => choose(key))
+-      menu.append(row)
+-    })
+-    if (!matches.length)
+-      menu.append(
+-        element(
+-          'div',
+-          'Нічого не знайдено.',
+-          'type-picker-empty'
+-        )
+-      )
+-    if (terms.length && matches.length) highlight(0)
+-    else if (!terms.length) {
+-      const i = matches.findIndex(([key]) => key === select.value)
+-      if (i >= 0) highlight(i)
+-      else if (isAction && matches.length) highlight(0)
+-    }
+-  }
+-  function open () {
+-    if (select.disabled || input.disabled) return
+-    menu.hidden = false
+-    input.setAttribute('aria-expanded', 'true')
+-    toggle.setAttribute('aria-expanded', 'true')
+-    render()
+-    if (!isAction) input.select()
+-  }
+-  function close () {
+-    menu.hidden = true
+-    input.setAttribute('aria-expanded', 'false')
+-    toggle.setAttribute('aria-expanded', 'false')
+-    input.removeAttribute('aria-activedescendant')
+-    if (!isAction) input.value = TYPES[select.value]?.label || ''
+-    active = -1
+-  }
+-  function choose (key) {
+-    if (select.disabled || !Object.hasOwn(TYPES, key) ||
+-        !availableTypes(isAction ? undefined : select.value).some(([id]) => id === key)) {
+-      close()
+-      return
+-    }
+-    if (!isAction && select.value === key) { close(); return }
+-    select.value = key
+-    select.dispatchEvent(new Event('change'))
+-    close()
+-  }
+-  if (isAction) {
+-    // A real button, not an editable input or an extra list option.
+-    input.addEventListener('click', () => {
+-      if (menu.hidden) { input.focus(); open() }
+-      else close()
+-    })
+-  } else {
+-    input.addEventListener('focus', open)
+-    input.addEventListener('click', () => {
+-      if (menu.hidden) open()
+-      else if (input.value === TYPES[select.value]?.label) input.select()
+-    })
+-    input.addEventListener('input', () => {
+-      menu.hidden = false
+-      input.setAttribute('aria-expanded', 'true')
+-      toggle.setAttribute('aria-expanded', 'true')
+-      render(input.value)
+-    })
+-  }
+-  input.addEventListener('blur', e => {
+-    if (e.relatedTarget !== toggle) close()
+-  })
+-  toggle.addEventListener('blur', e => {
+-    if (e.relatedTarget !== input) close()
+-  })
+-  input.addEventListener('keydown', e => {
+-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+-      e.preventDefault()
+-      if (menu.hidden) {
+-        open()
+-        return
+-      }
+-      if (matches.length)
+-        highlight(
+-          active < 0
+-            ? e.key === 'ArrowDown'
+-              ? 0
+-              : matches.length - 1
+-            : (active + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) %
+-                matches.length
+-        )
+-    } else if (e.key === 'Enter' || (isAction && e.key === ' ')) {
+-      e.preventDefault()
+-      if (menu.hidden) open()
+-      else if (active >= 0) choose(matches[active][0])
+-    } else if (e.key === 'Escape' && !menu.hidden) {
+-      e.preventDefault()
+-      e.stopPropagation()
+-      close()
+-    }
+-  })
+-  toggle.addEventListener('pointerdown', e => e.preventDefault())
+-  select.addEventListener('change', close)
+-  wrap.append(select, input)
+-  if (!isAction) wrap.append(toggle)
+-  wrap.append(menu)
+-  wrap.refreshTypePicker = () => {
+-    input.disabled = select.disabled
+-    toggle.disabled = select.disabled
+-    close()
+-  }
+-  wrap.refreshTypePicker()
+-  return wrap
+-}
+-let activeEditor = null,
+-  draftTags = []
+-function editors () {
+-  return [...$('questionEditors').children]
+-}
+-function selectEditor (box) {
+-  activeEditor = box
+-  for (const e of editors()) e.hidden = e !== box
+-  renumber()
+-  if (box) for (const input of box.querySelectorAll('.q-numbered-input')) {
+-    input.style.height = 'auto'
+-    if (input.scrollHeight) input.style.height = `${input.scrollHeight + 2}px`
+-  }
+-}
+-const MAX_CUSTOM_OPTIONS = 10
++let draftTags = []
+ function appendExtraInfo (parent, value) {
+   if (typeof value !== 'string' || !value.trim()) return
+   const card = element('div', '', 'lt-extra-info')
+@@ -1406,275 +1037,6 @@ function appendExtraInfo (parent, value) {
+   card.append(element('div', value, 'lt-extra-info-text'))
+   parent.append(card)
+ }
+-// Reserve one correct slot; a single empty distractor is only a placeholder.
+-// Additional blank rows count toward the shared budget.
+-function questionOptionSlots (value, distractor = false) {
+-  const rows = value.replace(/\r\n?/g, '\n').split('\n')
+-  return distractor && rows.length === 1 && !rows[0].trim() ? 0 : rows.length
+-}
+-// UI adapter: keep the original newline-delimited value for storage and validation.
+-function numberedQuestionField (source, title) {
+-  const root = element('div', '', 'q-numbered')
+-  root.setAttribute('role', 'group')
+-  root.dataset.kind = source.className.replace('q-', '')
+-  const list = element('div', '', 'q-numbered-list')
+-  const isDistractor = source.classList.contains('q-distractors')
+-  const peer = source.numberedPeer
+-  const peerSlots = () => peer ? questionOptionSlots(peer.value, !isDistractor) : 0
+-  const maxRows = () => source.classList.contains('q-answers') ? 1 : peer ? Math.max(isDistractor ? 0 : 1, MAX_CUSTOM_OPTIONS - peerSlots()) : Infinity
+-  const footer = element('div', '', 'q-numbered-footer')
+-  const add = makeButton(peer ? (isDistractor ? '+ Додати варіант' : '+ Додати відповідь') : '+ Додати рядок', () => {
+-    const values = readRows()
+-    if (values.length >= maxRows()) return
+-    values.push('')
+-    replaceRows(values, values.length - 1, 0)
+-    commit()
+-  }, 'q-numbered-add')
+-  let rendering = false
+-  const controls = () => [...list.querySelectorAll('.q-numbered-input')]
+-  const readRows = () => controls().map(input => input.value)
+-  const flagRows = source.classList.contains('q-alternatives')
+-  const readFlags = () => [...list.querySelectorAll('.q-alt-correct')].map(input => input.checked)
+-  const splitLines = value => value.replace(/\r\n?/g, '\n').split('\n')
+-
+-  function updateLimit (message = '') {
+-    if (!peer) return
+-    const inputs = controls()
+-    const count = questionOptionSlots(readRows().join('\n'), isDistractor)
+-    const total = count + peerSlots()
+-    const limit = maxRows()
+-    add.disabled = inputs.length >= limit
+-    // At zero remaining slots keep only a disabled empty placeholder visible.
+-    if (isDistractor && inputs.length === 1)
+-      inputs[0].disabled = limit === 0 && !inputs[0].value.trim()
+-    source.numberedBudget?.(total, message)
+-  }
+-  function updateLabels () {
+-    const label = title.textContent
+-    root.setAttribute('aria-label', label)
+-    const placeholders = splitLines(source.placeholder)
+-    const inputs = controls()
+-    inputs.forEach((input, i) => {
+-      input.setAttribute('aria-label', `${label}: рядок ${i + 1}`)
+-      input.placeholder = placeholders[i] || (i ? 'Введи текст…' : placeholders[0])
+-    })
+-    updateLimit()
+-  }
+-  function fit (input) {
+-    input.style.height = 'auto'
+-    if (input.scrollHeight) input.style.height = `${input.scrollHeight + 2}px`
+-  }
+-  function commit () {
+-    source.value = readRows().join('\n')
+-    if (flagRows) source.numberedFlags = readFlags()
+-    source.dispatchEvent(new Event('input'))
+-    updateLimit()
+-    peer?.numberedUpdateLimit?.()
+-  }
+-  function replaceRows (values, focusIndex = -1, caret = null, flags = source.numberedFlags || []) {
+-    rendering = true
+-    list.replaceChildren()
+-    values.forEach((value, i) => {
+-      const row = element('div', '', 'q-numbered-row')
+-      const number = element('span', String(i + 1), 'q-numbered-index')
+-      number.setAttribute('aria-hidden', 'true')
+-      const input = document.createElement('textarea')
+-      input.className = 'q-numbered-input'
+-      input.rows = 1
+-      input.value = value
+-      let acceptedValue = value
+-      let acceptedStart = value.length, acceptedEnd = value.length
+-      const exceedsLimit = parts =>
+-        (parts.length > 1 && controls().length - 1 + parts.length > maxRows()) ||
+-        (isDistractor && maxRows() === 0 && controls().length === 1 && !acceptedValue.trim() && parts.some(part => part.trim()))
+-      const limitMessage = 'Не можна додати більше рядків.'
+-      const remove = makeButton('×', () => {
+-        const next = readRows()
+-        const nextFlags = readFlags()
+-        next.splice(i, 1)
+-        nextFlags.splice(i, 1)
+-        if (!next.length) next.push('')
+-        replaceRows(next, Math.min(i, next.length - 1), null, nextFlags)
+-        commit()
+-      }, 'q-numbered-remove')
+-      remove.setAttribute('aria-label', `Видалити рядок ${i + 1}`)
+-      remove.title = `Видалити рядок ${i + 1}`
+-      input.addEventListener('beforeinput', e => {
+-        if (input.value === acceptedValue) {
+-          acceptedStart = input.selectionStart
+-          acceptedEnd = input.selectionEnd
+-        }
+-        if (!e.isComposing && (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') &&
+-            controls().length >= maxRows() && e.cancelable) {
+-          e.preventDefault()
+-          updateLimit(limitMessage)
+-        }
+-      })
+-      input.addEventListener('paste', e => {
+-        if (!peer || !e.clipboardData) return
+-        const pasted = e.clipboardData.getData('text/plain')
+-        const candidate = input.value.slice(0, input.selectionStart) + pasted + input.value.slice(input.selectionEnd)
+-        if (exceedsLimit(splitLines(candidate))) {
+-          e.preventDefault()
+-          updateLimit('Вставлення скасовано: забагато рядків.')
+-        }
+-      })
+-      function onInput () {
+-        if (!list.contains(input)) return
+-        const parts = splitLines(input.value)
+-        // Fallback for non-cancelable input, drag/drop, IME and other input methods.
+-        if (exceedsLimit(parts)) {
+-          input.value = acceptedValue
+-          input.setSelectionRange(acceptedStart, acceptedEnd)
+-          fit(input)
+-          updateLimit(limitMessage)
+-          return
+-        }
+-        if (parts.length > 1) {
+-          const beforeCaret = splitLines(input.value.slice(0, input.selectionStart))
+-          const next = readRows()
+-          const nextFlags = readFlags()
+-          next.splice(i, 1, ...parts)
+-          // New rows pasted/created with Enter are unchecked. Keep the
+-          // original row's mark attached to its first part.
+-          nextFlags.splice(i, 1, !!nextFlags[i], ...parts.slice(1).map(() => false))
+-          replaceRows(next, i + beforeCaret.length - 1, beforeCaret.at(-1).length, nextFlags)
+-        } else {
+-          acceptedValue = input.value
+-          acceptedStart = input.selectionStart
+-          acceptedEnd = input.selectionEnd
+-          fit(input)
+-          updateLimit()
+-        }
+-        commit()
+-      }
+-      input.addEventListener('input', e => {
+-        if (!e.isComposing) onInput()
+-      })
+-      input.addEventListener('compositionend', onInput)
+-      input.addEventListener('focus', () => fit(input))
+-      row.append(number, input)
+-      if (flagRows) {
+-        const label = element('label', '', 'q-alt-mark')
+-        const checkbox = document.createElement('input')
+-        checkbox.type = 'checkbox'
+-        checkbox.className = 'q-alt-correct'
+-        checkbox.checked = flags[i] === true
+-        checkbox.setAttribute('aria-label', `Рядок ${i + 1}: також правильна відповідь`)
+-        label.title = 'Зараховувати як повністю правильну відповідь у письмовому режимі'
+-        label.append(checkbox)
+-        checkbox.addEventListener('change', commit)
+-        row.append(label)
+-      }
+-      row.append(remove)
+-      list.append(row)
+-      fit(input)
+-    })
+-    updateLabels()
+-    const target = controls()[focusIndex]
+-    if (target) {
+-      target.focus()
+-      const pos = caret === null ? target.value.length : Math.min(caret, target.value.length)
+-      target.setSelectionRange(pos, pos)
+-    }
+-    rendering = false
+-  }
+-  source.numberedRefresh = () => {
+-    const inputs = controls()
+-    if (!inputs.length || readRows().join('\n') !== source.value) {
+-      const active = inputs.indexOf(document.activeElement)
+-      const values = splitLines(source.value)
+-      replaceRows(values, active < 0 ? -1 : Math.min(active, values.length - 1),
+-        active < 0 ? null : inputs[active].selectionStart)
+-    } else updateLabels()
+-    peer?.numberedUpdateLimit?.()
+-  }
+-  source.numberedUpdateLimit = updateLimit
+-  source.numberedFocus = () => controls()[0]?.focus()
+-  // The legacy auto-answer handler should run only when leaving the whole group.
+-  root.addEventListener('focusout', e => {
+-    if (!rendering && !root.contains(e.relatedTarget))
+-      source.dispatchEvent(new Event('blur'))
+-  })
+-  if (peer) {
+-    footer.append(add)
+-    root.append(list, footer)
+-  } else root.append(list, add)
+-  source.hidden = true
+-  source.tabIndex = -1
+-  source.numberedRefresh()
+-  return root
+-}
+-// One shared visual budget; the original row limits and save validation remain authoritative.
+-function compactAnswerPanel (answer, distractors, answerField, distractorField) {
+-  const panel = element('section', '', 'q-answer-panel full')
+-  panel.setAttribute('aria-label', 'Варіанти відповідей')
+-  const head = element('div', '', 'q-answer-head')
+-  const title = element('strong', 'Варіанти відповідей')
+-  const status = element('span', '', 'q-answer-status')
+-  status.setAttribute('role', 'status')
+-  status.setAttribute('aria-atomic', 'true')
+-  const count = element('span', '', 'q-answer-count')
+-  const detail = element('span', '', 'q-answer-detail')
+-  status.append(count, detail)
+-  head.append(title, status)
+-  const bar = document.createElement('progress')
+-  bar.className = 'q-answer-progress'
+-  bar.max = MAX_CUSTOM_OPTIONS
+-  bar.setAttribute('aria-label', 'Використано місць для відповідей')
+-  const grid = element('div', '', 'q-answer-grid')
+-  grid.append(answerField, distractorField)
+-  panel.append(head, bar, grid)
+-  function update (total, message = '') {
+-    panel.dataset.state = total > MAX_CUSTOM_OPTIONS || message ? 'warning' : total === MAX_CUSTOM_OPTIONS ? 'full' : 'available'
+-    const text = `${total} / ${MAX_CUSTOM_OPTIONS}`
+-    const hint = total > MAX_CUSTOM_OPTIONS
+-      ? `Видали зайві рядки (${total - MAX_CUSTOM_OPTIONS}).`
+-      : message || (total === MAX_CUSTOM_OPTIONS ? 'Ліміт досягнуто' : '')
+-    if (count.textContent !== text) count.textContent = text
+-    if (detail.textContent !== hint) detail.textContent = hint
+-    bar.value = Math.min(total, MAX_CUSTOM_OPTIONS)
+-    bar.setAttribute('aria-valuetext', `${text}${hint ? ' · ' + hint : ''}`)
+-  }
+-  answer.numberedBudget = distractors.numberedBudget = update
+-  update(questionOptionSlots(answer.value) + questionOptionSlots(distractors.value, true))
+-  return panel
+-}
+-// Keep the original controls mounted: closing a section never changes its draft.
+-function compactOptionalField (source, field) {
+-  const details = element('details', '', 'q-optional full')
+-  details.dataset.kind = source.className.replace('q-', '')
+-  const title = field.querySelector('.q-numbered-title')
+-  const summary = element('summary', '', 'q-optional-head')
+-  const label = element('span', title.textContent, 'q-optional-label')
+-  const count = element('span', '', 'q-optional-count')
+-  const chevron = element('span', '', 'q-optional-chevron')
+-  chevron.setAttribute('aria-hidden', 'true')
+-  summary.append(label, count, chevron)
+-  details.append(summary, field)
+-  function updateCount () {
+-    const n = source.value.split(/\r\n?|\n/).filter(line => line.trim()).length
+-    const last = n % 10, lastTwo = n % 100
+-    const noun = lastTwo >= 11 && lastTwo <= 14 ? 'записів'
+-      : last === 1 ? 'запис' : last >= 2 && last <= 4 ? 'записи' : 'записів'
+-    count.textContent = n ? `${n} ${noun}` : 'Необов’язково'
+-    details.dataset.filled = String(n > 0)
+-  }
+-  source.addEventListener('input', updateCount)
+-  const refresh = source.numberedRefresh
+-  source.numberedRefresh = () => { refresh(); updateCount() }
+-  const focus = source.numberedFocus
+-  source.numberedFocus = () => { details.open = true; focus() }
+-  details.addEventListener('toggle', () => {
+-    if (details.open) for (const input of field.querySelectorAll('.q-numbered-input')) {
+-      input.style.height = 'auto'
+-      if (input.scrollHeight) input.style.height = `${input.scrollHeight + 2}px`
+-    }
+-  })
+-  updateCount()
+-  return details
+-}
+-// Part of speech is word metadata, separate from topical tags and answer form.
+ function partOfSpeechOptions () {
+   return IS_EN ? [
+     ['', 'Not specified'], ['verb', 'Verb'], ['noun', 'Noun'],
+@@ -1720,467 +1082,11 @@ function mountPartOfSpeech (value = '') {
+   })
+   function sync () {
+     for (const [key, choice] of choices) choice.setAttribute('aria-pressed', String(input.value === key))
+-    $('wordForm').querySelectorAll('.q-answer-form-settings').forEach(panel => panel.syncInfinitive?.())
+   }
+   row.append(label, input, chips)
+   $('wordForm').querySelector('.editor-top').after(row)
+   sync()
+ }
+-// One editor for the whole word, outside the question navigation/editor.
+-function mountWordExtraInfo (value = '', partOfSpeech = '') {
+-  $('wordExtraInfo')?.closest('.q-word-info')?.remove()
+-  const source = document.createElement('textarea')
+-  source.id = 'wordExtraInfo'
+-  source.className = 'q-extra-info'
+-  source.value = typeof value === 'string' ? value : ''
+-  source.placeholder = IS_EN ? 'Наприклад, Past: went' : 'Наприклад, Plural: die Fenster'
+-  const field = element('div', '', 'q-numbered-field')
+-  const title = element('span', 'Форми слова та додаткова інформація', 'q-numbered-title')
+-  field.append(title, source, numberedQuestionField(source, title))
+-  field.append(element('p', 'Спільна інформація для всіх запитань цього слова.', 'hint'))
+-  const details = compactOptionalField(source, field)
+-  details.classList.add('q-word-info')
+-  $('wordForm').querySelector('.editor-top').after(details)
+-  mountPartOfSpeech(partOfSpeech)
+-}
+-function addEditor (q = null, activate = true) {
+-  const isNewQuestion = q === null
+-  if (isNewQuestion) q = question(defaultType(), '')
+-  const box = element('div', '', 'question-editor')
+-  box.sourceQuestion = q
+-  box.isNewQuestion = isNewQuestion
+-  box.questionEnabled = q.enabled !== false
+-  const head = element('div', '', 'question-head')
+-  box.flagControl = flagButton(box.questionEnabled, () => {
+-    box.questionEnabled = !box.questionEnabled
+-    setFlagButton(box.flagControl, box.questionEnabled)
+-    renumber()
+-  })
+-  head.append(element('strong', 'Запитання'), box.flagControl)
+-  box.append(head)
+-  box.append(element('p', isNewQuestion ? 'Дата створення: після збереження' :
+-    'Створено: ' + (creationDate(q.createdAt) ? dateText(q.createdAt) : 'невідомо'), 'hint'))
+-  const select = document.createElement('select')
+-  select.className = 'q-type'
+-  select.setAttribute('aria-label', 'Тип запитання')
+-  fillTypes(select, q.type)
+-  const typeLine = element('div', '', 'q-type-line')
+-  const typeBadge = element('span', '', 'type-static-badge')
+-  const additions = []
+-  const addControl = document.createElement('select')
+-  addControl.className = 'q-add-component'
+-  addControl.setAttribute('aria-label', 'Додати компонент комбінації')
+-  const comboCount = element('span', '', 'q-combination-count')
+-  const addWrap = element('div', '', 'q-combination-add-wrap')
+-  const addPicker = makeTypePicker(addControl, {
+-    actionLabel: '+ Комбінація', ariaLabel: 'Додати компонент комбінації'
+-  })
+-  addWrap.append(addPicker, comboCount)
+-  typeLine.append(typeBadge, makeTypePicker(select), addWrap)
+-  box.append(typeLine)
+-  const prompt = document.createElement('textarea')
+-  prompt.className = 'q-prompt'
+-  prompt.value = q.prompt
+-  const primaryPhoto = { data: q.type === 'photo' && validPhoto(q.photo) ? q.photo : '', busy: false }
+-  Object.defineProperties(box, {
+-    photoData: { get: () => select.value === 'photo' ? primaryPhoto.data : '' },
+-    photoBusy: { get: () => primaryPhoto.busy || additions.some(part => part.state.busy) }
+-  })
+-  box.readCombination = () => ({ components: additions.map(part => ({
+-    type: part.select.value, prompt: part.prompt.value.trim(),
+-    ...(part.select.value === 'photo' && part.state.data ? { photo: part.state.data } : {})
+-  })) })
+-  const answer = document.createElement('textarea')
+-  answer.className = 'q-answers'
+-  answer.value = q.answers[0] || ''
+-  const alternatives = document.createElement('textarea')
+-  alternatives.className = 'q-alternatives'
+-  alternatives.value = q.answers.slice(1).join('\n')
+-  const marked = markedAlternatives(q.answers, q.correctAlternatives)
+-  alternatives.numberedFlags = q.answers.slice(1).map(value => marked.includes(normalize(value)))
+-  alternatives.placeholder = IS_EN ? 'Наприклад, get over' : 'Наприклад, ein Fenster'
+-  const distractors = document.createElement('textarea')
+-  distractors.className = 'q-distractors'
+-  distractors.value = (q.distractors || []).join('\n')
+-  answer.numberedPeer = distractors
+-  distractors.numberedPeer = answer
+-  distractors.placeholder = IS_EN
+-    ? 'Наприклад, achieve\navoid'
+-    : 'Наприклад, Interesse\nEntspannung'
+-  let autoAnswer =
+-      !explicitType(q.type) &&
+-      (!q.answers.length ||
+-        normalize(q.answers[0]) === normalize($('term').value)),
+-    lastAutoTerm = $('term').value.trim()
+-  const autoStatus = element('p', '', 'q-auto-answer')
+-  box.syncAnswer = () => {
+-    if (!explicitType(select.value) && autoAnswer) {
+-      const lines = answerLines(answer.value)
+-      if (
+-        lastAutoTerm &&
+-        lines.length &&
+-        normalize(lines[0]) === normalize(lastAutoTerm)
+-      )
+-        lines.shift()
+-      lastAutoTerm = $('term').value.trim()
+-      answer.value = [lastAutoTerm, ...lines].filter(Boolean).join('\n')
+-    }
+-    answer.numberedRefresh?.()
+-    autoStatus.textContent = explicitType(select.value)
+-      ? ''
+-      : autoAnswer
+-      ? 'Основна відповідь автоматично береться зі слова.'
+-      : 'Власна форма відповіді. Очисти поле, щоб повернути автоматичну.'
+-  }
+-  answer.addEventListener('input', () => {
+-    if (explicitType(select.value)) return
+-    const lines = answerLines(answer.value)
+-    autoAnswer =
+-      !lines.length || normalize(lines[0]) === normalize($('term').value)
+-    if (!lines.length)
+-      autoStatus.textContent =
+-        'Основна відповідь зі слова відновиться автоматично.'
+-    else
+-      autoStatus.textContent = autoAnswer
+-        ? 'Основна відповідь автоматично береться зі слова.'
+-        : 'Власна форма відповіді. Очисти поле, щоб повернути автоматичну.'
+-  })
+-  answer.addEventListener('blur', () => {
+-    if (
+-      !explicitType(select.value) &&
+-      autoAnswer &&
+-      !answerLines(answer.value).length
+-    )
+-      box.syncAnswer()
+-  })
+-  box.readAnswers = () => {
+-    const primary = answerLines(answer.value)[0] || (!explicitType(select.value) ? $('term').value.trim() : '')
+-    if (!primary) return []
+-    const other = [...new Set(answerLines(alternatives.value).map(normalize))]
+-      .filter(value => value !== normalize(primary))
+-    if (!explicitType(select.value) && autoAnswer && !other.length) return []
+-    return [primary, ...other]
+-  }
+-  box.readCorrectAlternatives = () => markedAlternatives(box.readAnswers(),
+-    alternatives.value.split(/\r\n?|\n/).filter((value, i) => alternatives.numberedFlags[i]))
+-  const note = document.createElement('textarea')
+-  note.className = 'q-note'
+-  note.value = q.note
+-  note.placeholder = 'Приклад, граматика, нюанс…'
+-  const fields = element('div', '', 'q-fields')
+-  function field (label, control, full = false) {
+-    const l = element('div', '', 'q-numbered-field' + (full ? ' full' : ''))
+-    const title = element('span', label, 'q-numbered-title')
+-    l.append(title, control, numberedQuestionField(control, title))
+-    fields.append(l)
+-    return l
+-  }
+-  const questionField = field('Текст запитання', prompt, true)
+-  const promptLabel = questionField.querySelector('.q-numbered-title')
+-  function makePhotoField (state) {
+-  const photoField = element('div', '', 'photo-field')
+-  photoField.append(element('label', 'Фото для запитання'))
+-  const upload = element('div', '', 'photo-upload'),
+-    thumb = document.createElement('img')
+-  thumb.className = 'photo-thumb'
+-  thumb.alt = 'Попередній перегляд'
+-  const meta = element('div', '', 'photo-meta'),
+-    photoActions = element('div', '', 'photo-actions'),
+-    file = document.createElement('input')
+-  file.type = 'file'
+-  file.accept = 'image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp'
+-  file.hidden = true
+-  file.className = 'q-photo-file'
+-  const photoStatus = element('p', '', 'hint')
+-  const pickPhoto = makeButton('', () => file.click(), 'q-pick-photo')
+-  pickPhoto.append(icon('photo'), document.createTextNode(''))
+-  const removePhoto = iconButton(
+-    'trash',
+-    'Видалити фото',
+-    () => {
+-      state.data = ''
+-      file.value = ''
+-      showPhoto()
+-      renumber()
+-    },
+-    'danger'
+-  )
+-  photoActions.append(pickPhoto, removePhoto)
+-  meta.append(photoActions, photoStatus)
+-  upload.append(thumb, meta, file)
+-  photoField.append(upload)
+-  function showPhoto (message = '') {
+-    const has = !!state.data
+-    thumb.hidden = !has
+-    if (has) thumb.src = state.data
+-    else thumb.removeAttribute('src')
+-    pickPhoto.lastChild.textContent = has ? 'Замінити фото' : 'Завантажити фото'
+-    removePhoto.hidden = !has
+-    pickPhoto.disabled = removePhoto.disabled = state.busy
+-    photoStatus.textContent =
+-      message ||
+-      (has
+-        ? 'Фото готове · збережеться разом зі словом.'
+-        : 'JPG, PNG, WebP та інші · до 20 МБ.')
+-  }
+-  file.addEventListener('change', async () => {
+-    const selected = file.files[0]
+-    if (!selected || state.busy) return
+-    state.busy = true
+-    showPhoto('Обробка фото…')
+-    try {
+-      const data = await compressPhoto(selected)
+-      if (!photoField.isConnected) return
+-      state.data = data
+-      state.busy = false
+-      showPhoto()
+-      renumber()
+-    } catch (err) {
+-      if (!photoField.isConnected) return
+-      state.busy = false
+-      showPhoto(err.message || 'Не вдалося завантажити фото.')
+-    } finally {
+-      file.value = ''
+-    }
+-  })
+-  showPhoto()
+-    photoField.refreshPhoto = showPhoto
+-    return photoField
+-  }
+-  const photoField = makePhotoField(primaryPhoto)
+-  fields.prepend(photoField)
+-  const componentList = element('div', '', 'q-combination-list full')
+-  fields.append(componentList)
+-  const shared = element('div', '', 'q-combination-shared full')
+-  const hint = element('p', '', 'hint')
+-  shared.append(hint)
+-  fields.append(shared)
+-  function syncAddControl () {
+-    addControl.replaceChildren()
+-    for (const [id, info] of availableTypes()) {
+-      const option = element('option', info.label)
+-      option.value = id
+-      addControl.append(option)
+-    }
+-    addControl.selectedIndex = -1
+-    addControl.disabled = additions.length >= MAX_ADDITIONAL_COMPONENTS
+-    addPicker.refreshTypePicker()
+-    comboCount.textContent = `${additions.length}/${MAX_ADDITIONAL_COMPONENTS}`
+-    additions.forEach((part, i) => {
+-      part.number.textContent = String(i + 1)
+-      part.select.setAttribute('aria-label', `Додатковий тип ${i + 1}`)
+-      part.pickerUI.querySelector('.q-type-search').setAttribute('aria-label', `Додатковий тип ${i + 1} — пошук`)
+-    })
+-    componentList.hidden = !additions.length
+-  }
+-  function addComponent (data) {
+-    if (additions.length >= MAX_ADDITIONAL_COMPONENTS) return
+-    const card = element('div', '', 'q-combination-card')
+-    const header = element('div', '', 'q-combination-head')
+-    const number = element('span', '', 'q-combination-number')
+-    const picker = document.createElement('select')
+-    picker.className = 'q-component-type'
+-    fillTypes(picker, data.type)
+-    const pickerUI = makeTypePicker(picker)
+-    const badge = element('span', '', 'type-static-badge')
+-    const input = document.createElement('textarea')
+-    input.className = 'q-component-prompt'
+-    input.value = data.prompt || ''
+-    const title = element('span', '', 'q-numbered-title')
+-    const state = { data: validPhoto(data.photo) ? data.photo : '', busy: false }
+-    const image = makePhotoField(state)
+-    const part = { select: picker, pickerUI, prompt: input, state, number, card, previous: picker.value }
+-    const remove = iconButton('trash', 'Видалити компонент', () => {
+-      if (state.busy) { alert('Фото ще обробляється.'); return }
+-      if ((input.value.trim() || state.data) && !confirm('Видалити цей компонент разом із його вмістом?')) return
+-      additions.splice(additions.indexOf(part), 1)
+-      card.remove()
+-      syncAddControl()
+-      syncContext()
+-    }, 'danger')
+-    header.append(number, badge, pickerUI, remove)
+-    const body = element('div', '', 'q-numbered-field')
+-    body.append(title, input, numberedQuestionField(input, title))
+-    card.append(header, image, body)
+-    componentList.append(card)
+-    additions.push(part)
+-    function refresh () {
+-      const type = picker.value
+-      title.textContent = type === 'photo' ? 'Підказка до фото (необов’язково)' : type === 'gap' ? 'Текст із пропуском' : 'Пояснення слова'
+-      input.placeholder = TYPES[type].placeholder
+-      input.numberedRefresh()
+-      image.hidden = type !== 'photo'
+-      badge.replaceChildren(typeIcon(type))
+-    }
+-    picker.addEventListener('change', () => {
+-      if (state.busy || ((input.value.trim() || state.data) && !confirm('Змінити тип компонента? Поточний вміст буде очищено.'))) {
+-        picker.value = part.previous
+-        pickerUI.refreshTypePicker()
+-        return
+-      }
+-      input.value = ''
+-      state.data = ''
+-      // Refresh only this component's image control, not the shared answer editor.
+-      image.refreshPhoto()
+-      part.previous = picker.value
+-      refresh()
+-      syncContext()
+-    })
+-    input.addEventListener('input', renumber)
+-    refresh()
+-    syncAddControl()
+-    return part
+-  }
+-  for (const data of additionalComponents(q)) addComponent(data)
+-  syncAddControl()
+-  const formEditor = createAnswerFormEditor(q, select, box.readCombination)
+-  shared.append(formEditor.panel)
+-  box.readAnswerSpec = formEditor.read
+-  const answerField = field('Очікувана відповідь', answer)
+-  answerField.append(
+-    element(
+-      'p',
+-      'Одне слово або вираз, який потрібно пригадати.',
+-      'hint'
+-    ),
+-    autoStatus
+-  )
+-  const distractorField = field('Неправильні варіанти', distractors)
+-  const distractorHint = element('p', '', 'hint')
+-  distractorField.append(distractorHint)
+-  fields.append(compactAnswerPanel(answer, distractors, answerField, distractorField))
+-  const alternativeField = field('Допустимі альтернативи', alternatives, true)
+-  alternativeField.append(element('p', '✓ З галочкою — правильна відповідь. Без галочки — допустима (жовта). Лише для письмового режиму.', 'hint'))
+-  fields.append(compactOptionalField(alternatives, alternativeField))
+-  const noteField = field('Пояснення після відповіді', note, true)
+-  fields.append(compactOptionalField(note, noteField))
+-  box.append(fields)
+-  let previousType = q.type
+-  function syncContext () {
+-    const type = select.value
+-    const allTypes = [type, ...additions.map(part => part.select.value)]
+-    photoField.hidden = type !== 'photo'
+-    promptLabel.textContent = type === 'photo' ? 'Підказка до фото (необов’язково)' : 'Текст запитання'
+-    prompt.placeholder = TYPES[type].placeholder
+-    prompt.numberedRefresh()
+-    hint.textContent = allTypes.includes('gap')
+-      ? 'Познач пропуск як ___. За потреби заміни основну відповідь на потрібну граматичну форму.'
+-      : 'За замовчуванням відповідь — слово зі словника.'
+-    formEditor.panel.syncInfinitive()
+-    typeBadge.replaceChildren(typeIcon(type))
+-    typeBadge.title = questionLabel({ type, ...box.readCombination() })
+-    renumber()
+-  }
+-  function update () {
+-    const type = select.value
+-    if (primaryPhoto.busy && type !== previousType) {
+-      select.value = previousType
+-      select.dispatchEvent(new Event('change'))
+-      return
+-    }
+-    if (explicitType(type) && !explicitType(previousType) && autoAnswer) {
+-      const lines = answerLines(answer.value)
+-      if (lines.length && normalize(lines[0]) === normalize(lastAutoTerm)) lines.shift()
+-      answer.value = lines.join('\n')
+-      autoAnswer = false
+-    } else if (!explicitType(type) && explicitType(previousType)) {
+-      autoAnswer = !answerLines(answer.value).length || normalize(answerLines(answer.value)[0]) === normalize($('term').value)
+-      lastAutoTerm = $('term').value.trim()
+-    }
+-    previousType = type
+-    distractorField.hidden = false
+-    distractorHint.textContent = 'Решту добере словник, спочатку за спільними тегами.'
+-    answer.required = explicitType(type)
+-    answer.placeholder = explicitType(type) ? 'Введи відповідь' : 'Порожньо = слово зі словника'
+-    box.syncAnswer()
+-    syncContext()
+-  }
+-  select.addEventListener('change', update)
+-  addControl.addEventListener('change', () => {
+-    const type = addControl.value
+-    if (!type || addControl.disabled || !availableTypes().some(([id]) => id === type)) return
+-    const part = addComponent({ type, prompt: '' })
+-    syncContext()
+-    part?.card.querySelector('.q-numbered-input')?.focus()
+-  })
+-  prompt.addEventListener('input', renumber)
+-  box.refreshCombinationTypes = () => {
+-    for (const part of additions) {
+-      fillTypes(part.select, part.select.value)
+-      part.pickerUI.refreshTypePicker()
+-    }
+-    syncAddControl()
+-  }
+-  box.hasInactiveContent = () => select.value !== 'photo' && !!primaryPhoto.data
+-  box.hasComponentContent = () => additions.some(part => part.prompt.value.trim() || part.state.data || part.state.busy)
+-  box.componentEditor = i => additions[i]?.card
+-  $('questionEditors').append(box)
+-  update()
+-  if (activate) selectEditor(box)
+-  else box.hidden = true
+-  return box
+-}
+-function renumber () {
+-  const all = editors()
+-  $('editorCount').textContent = `(${all.length})`
+-  $('noQuestion').hidden = !!all.length
+-  $('questionList').replaceChildren()
+-  all.forEach((box, i) => {
+-    box.querySelector('strong').textContent = `Запитання ${i + 1} / ${
+-      all.length
+-    }`
+-    const type = box.querySelector('.q-type').value
+-    const combination = box.readCombination()
+-    const additional = combination.components
+-    const row = element(
+-      'div',
+-      '',
+-      'question-row' + (box === activeEditor ? ' active' : '')
+-    )
+-    const pick = makeButton('', () => selectEditor(box), 'question-pick')
+-    pick.setAttribute('aria-pressed', String(box === activeEditor))
+-    const labels = element('span', '', 'q-labels')
+-    pick.title = questionLabel({ type, ...combination })
+-    pick.setAttribute('aria-label', pick.title + (box.questionEnabled ? '' : ' · вимкнено'))
+-    if (additional.length) row.classList.add('q-combined-row')
+-    labels.append(
+-      element(
+-        'span',
+-        TYPES[type].label + (box.questionEnabled ? '' : ' · вимкнено'),
+-        'q-short'
+-      ),
+-      element(
+-        'span',
+-        box.querySelector('.q-prompt').value || additional.find(part => part.prompt)?.prompt ||
+-          (box.photoData || additional.some(part => part.photo)
+-            ? 'Фото додано'
+-            : 'Нове запитання'),
+-        'q-snippet'
+-      )
+-    )
+-    if (additional.length) {
+-      const label = element('span', `+ ${additional.length} · ` + additional.map(part => part.type === 'photo' ? 'Фото' : TYPES[part.type].label).join(' + '), 'q-secondary-label')
+-      labels.insertBefore(label, labels.lastChild)
+-    }
+-    pick.append(typeIcon(type), labels)
+-    const del = iconButton('trash', `Видалити запитання ${i + 1}`, () => {
+-      if (
+-        (box.querySelector('.q-prompt').value.trim() || box.readCombination().components.length || box.photoData || box.photoBusy || box.hasInactiveContent()) &&
+-        !confirm('Видалити це запитання?')
+-      )
+-        return
+-      box.remove()
+-      const remaining = editors()
+-      selectEditor(
+-        activeEditor === box
+-          ? remaining[Math.min(i, remaining.length - 1)] || null
+-          : activeEditor
+-      )
+-    })
+-    row.append(pick, del)
+-    $('questionList').append(row)
+-  })
+-}
+ function allTags () {
+   return [...new Set(words.flatMap(w => w.tags || []))].sort((a, b) =>
+     a.localeCompare(b, 'uk')
+@@ -2393,40 +1299,33 @@ function photoPreview (q) {
+   img.loading = 'lazy'
+   return img
+ }
+-function updateQuestionSummary (summary, w) {
+-  const active = w.questions.filter(q => q.enabled !== false && !isHiddenQuestion(q)).length
+-  summary.replaceChildren(
+-    element('span', `Запитань: ${w.questions.length}`, 'dictionary-question-count'),
+-    element('span', `Активні: ${active} / ${w.questions.length}`, 'question-summary' + (active ? '' : ' is-empty'))
++// Read-only knowledge-base view. The persisted question stays attached to its
++// dictionary word; test ownership will be introduced with saved AI tests.
++function renderStoredQuestion (w, q, questionIndex) {
++  const preview = element('div', '', 'question-preview' + (q.enabled === false ? ' is-disabled' : ''))
++  const content = element('div', '', 'preview-content')
++  const heading = element('div', '', 'preview-heading')
++  heading.append(
++    element('span', String(questionIndex + 1).padStart(2, '0'), 'preview-number'),
++    element('span', questionLabel(q), 'badge')
+   )
+-}
+-async function toggleQuestion (w, q, button, preview, summary) {
+-  if (writeBusy) return
+-  const enabled = q.enabled === false
+-  const next = words.map(word =>
+-    word.id === w.id
+-      ? {
+-          ...word,
+-          questions: word.questions.map(item =>
+-            item === q ? { ...item, enabled } : item
+-          )
+-        }
+-      : word
+-  )
+-  if (!(await save(next))) return
+-  q.enabled = enabled
+-  setFlagButton(button, enabled)
+-  preview.classList.toggle('is-disabled', !enabled)
+-  updateQuestionSummary(summary, w)
+-  if (editing === w.id) {
+-    const draft = editors().find(box => box.sourceQuestion === q)
+-    if (draft) {
+-      draft.questionEnabled = enabled
+-      setFlagButton(draft.flagControl, enabled)
+-      renumber()
+-    }
+-  }
+-  button.focus({ preventScroll: true })
++  if (q.enabled === false) heading.append(element('span', 'Неактивне', 'hint'))
++  if (isHiddenQuestion(q)) heading.append(element('span', 'Прихований тип', 'hint'))
++  content.append(heading, element('div', combinedPrompt(q), 'preview-prompt'))
++  for (const photo of questionPhotos(q)) content.append(photoPreview({ photo }))
++  const accepted = answersFor(w, q)
++  content.append(element('div', 'Очікувана відповідь: ' + accepted[0], 'preview-answer'))
++  const formText = answerFormText(q)
++  if (formText) content.append(element('div', `Answer: ${formText}`, 'hint'))
++  const marked = markedAlternatives(accepted, q.correctAlternatives)
++  const soft = accepted.slice(1).filter(value => !marked.includes(normalize(value)))
++  if (marked.length) content.append(element('div', 'Також правильні: ' + marked.join(' / '), 'good'))
++  if (soft.length) content.append(element('div', 'Допустимі альтернативи: ' + soft.join(' / '), 'lt-alternative-text'))
++  if (q.distractors?.length) content.append(element('div', 'Збережені неправильні варіанти: ' + q.distractors.join(' / '), 'muted'))
++  if (q.note) content.append(element('div', 'Пояснення: ' + q.note, 'preview-note'))
++  content.append(element('div', 'Створено: ' + (creationDate(q.createdAt) ? dateText(q.createdAt) : 'невідомо'), 'hint'))
++  preview.append(content)
++  return preview
+ }
+ function render () {
+   const openWords = new Set(
+@@ -2470,55 +1369,14 @@ function render () {
+     details.open = openWords.has(w.id)
+     const summary = element('summary')
+     const summaryStats = element('span', '', 'dictionary-word-stats')
+-    updateQuestionSummary(summaryStats, w)
++    summaryStats.append(element('span', `Запитань: ${w.questions.length}`, 'dictionary-question-count'))
+     summary.append(term, summaryStats)
+     const questionList = element('div', '', 'dictionary-question-list')
+     details.append(summary, questionList)
+     appendExtraInfo(questionList, w.extraInfo)
+-    for (const [questionIndex, q] of w.questions.entries()) {
+-      const enabled = q.enabled !== false
+-      const preview = element(
+-        'div',
+-        '',
+-        'question-preview' + (enabled ? '' : ' is-disabled')
+-      )
+-      const content = element('div', '', 'preview-content')
+-      const heading = element('div', '', 'preview-heading')
+-      heading.append(
+-        element('span', String(questionIndex + 1).padStart(2, '0'), 'preview-number'),
+-        element('span', questionLabel(q) + (isHiddenQuestion(q) ? ' · Приховано' : ''), 'badge')
+-      )
+-      content.append(
+-        heading,
+-        element('div', combinedPrompt(q), 'preview-prompt'),
+-        element('div', 'Очікувана відповідь: ' + answersFor(w, q)[0], 'preview-answer')
+-      )
+-      for (const photo of questionPhotos(q))
+-        content.insertBefore(photoPreview({ photo }), content.lastChild)
+-      const formText = answerFormText(q)
+-      if (formText) content.append(element('div', `Answer: ${formText}`, 'hint'))
+-      const accepted = answersFor(w, q)
+-      const marked = markedAlternatives(accepted, q.correctAlternatives)
+-      const soft = accepted.slice(1).filter(value => !marked.includes(normalize(value)))
+-      if (marked.length) content.append(element('div', 'Також правильні: ' + marked.join(' / '), 'good'))
+-      if (soft.length) content.append(element('div', 'Допустимі альтернативи: ' + soft.join(' / '), 'lt-alternative-text'))
+-      content.append(element('div', 'Створено: ' +
+-        (creationDate(q.createdAt) ? dateText(q.createdAt) : 'невідомо'), 'hint'))
+-      if (q.distractors?.length)
+-        content.append(
+-          element(
+-            'div',
+-            'Власні неправильні варіанти: ' + q.distractors.join(' / '),
+-            'muted'
+-          )
+-        )
+-      const flag = flagButton(enabled, () =>
+-        toggleQuestion(w, q, flag, preview, summaryStats)
+-      )
+-      if (q.note) content.append(element('div', 'Пояснення: ' + q.note, 'preview-note'))
+-      preview.append(content, flag)
+-      questionList.append(preview)
+-    }
++    if (!w.questions.length) questionList.append(element('p', 'До цього слова ще немає збережених запитань.', 'hint'))
++    for (const [questionIndex, q] of w.questions.entries())
++      questionList.append(renderStoredQuestion(w, q, questionIndex))
+     const actions = element('div', '', 'actions')
+     actions.append(
+       iconButton('edit', 'Редагувати ' + w.term, () => editWord(w)),
+@@ -2526,7 +1384,8 @@ function render () {
+         'trash',
+         'Видалити ' + w.term,
+         async () => {
+-          if (!confirm(`Видалити «${w.term}»?`)) return
++          const warning = w.questions.length ? ` Разом зі словом буде видалено збережений контекст (${w.questions.length} запитань). Історія навчання залишиться.` : ''
++          if (!confirm(`Видалити «${w.term}»?${warning}`)) return
+           const next = words.filter(x => x.id !== w.id)
+           if (!(await save(next))) return
+           words = next
+@@ -2562,13 +1421,10 @@ $('clearDictionarySearch').addEventListener('click', clearWordSearch)
+ function resetForm () {
+   closeTagPicker()
+   editing = null
+-  activeEditor = null
+   draftTags = []
+   $('wordForm').reset()
+-  mountWordExtraInfo()
++  mountPartOfSpeech()
+   drawDraftTags()
+-  $('questionEditors').replaceChildren()
+-  addEditor()
+   $('formTitle').textContent = 'Додати слово'
+   $('saveButton').textContent = 'Додати'
+   $('cancelEdit').hidden = true
+@@ -2578,16 +1434,11 @@ function resetForm () {
+ function editWord (w) {
+   closeTagPicker()
+   editing = w.id
+-  activeEditor = null
+   draftTags = [...(w.tags || [])]
+   $('tagInput').value = ''
+   drawDraftTags()
+   $('term').value = w.term
+-  mountWordExtraInfo(w.extraInfo, w.partOfSpeech)
+-  $('questionEditors').replaceChildren()
+-  w.questions.forEach(q => addEditor(q, false))
+-  if (!w.questions.length) addEditor()
+-  else selectEditor(editors()[0])
++  mountPartOfSpeech(w.partOfSpeech)
+   $('formTitle').textContent = 'Редагувати слово'
+   $('saveButton').textContent = 'Зберегти'
+   $('cancelEdit').hidden = false
+@@ -2596,138 +1447,27 @@ function editWord (w) {
+   $('term').focus()
+   $('formTitle').scrollIntoView({ block: 'start' })
+ }
+-$('addQuestion').addEventListener('click', () =>
+-  addEditor().querySelector('.q-type-search').focus()
+-)
+ $('cancelEdit').addEventListener('click', resetForm)
+-$('term').addEventListener('input', () => {
+-  for (const box of editors()) box.syncAnswer()
+-  updateDuplicate()
+-})
++$('term').addEventListener('input', updateDuplicate)
+ $('wordForm').addEventListener('submit', async e => {
+   e.preventDefault()
+   if (writeBusy) return
+   addDraftTag()
+-  const term = $('term').value.trim(),
+-    all = editors(),
+-    savedAt = new Date().toISOString()
+-  const qs = all.map(box =>
+-    question(
+-      box.querySelector('.q-type').value,
+-      box.querySelector('.q-prompt').value.trim(),
+-      box.readAnswers(),
+-      box.querySelector('.q-note').value.trim(),
+-      box.photoData,
+-      box.questionEnabled,
+-      answerLines(box.querySelector('.q-distractors').value),
+-      savedQuestionCreationDate(box.isNewQuestion, box.sourceQuestion, savedAt),
+-      '',
+-      box.readCorrectAlternatives(),
+-      { ...box.readAnswerSpec(), ...box.readCombination() }
+-    )
+-  )
+-  function fail (msg, box, selector) {
+-    $('formStatus').textContent = msg
+-    if (box) {
+-      selectEditor(box)
+-      const target = typeof selector === 'string' ? box.querySelector(selector === '.q-type' ? '.q-type-search' : selector) : selector
+-      if (!target) return
+-      if (target.numberedFocus) target.numberedFocus()
+-      else target.focus()
+-    } else $('term').focus()
+-  }
++  const term = $('term').value.trim()
+   if (!term) {
+-    fail('Вкажи слово.')
++    $('formStatus').textContent = 'Вкажи слово.'
++    $('term').focus()
+     return
+   }
+   if (updateDuplicate()) {
+     $('term').focus()
+     return
+   }
+-  if (!qs.length) {
+-    fail('Додай хоча б одне запитання.')
+-    $('addQuestion').focus()
+-    return
+-  }
+-  for (let i = 0; i < qs.length; i++) {
+-    const q = qs[i]
+-    if (q.answerFormPreset === 'custom' && !q.answerHint) {
+-      fail(`Запитання ${i + 1}: введи власну підказку.`, all[i], '.q-answer-form-hint')
+-      return
+-    }
+-    if (IS_EN && ['bare-infinitive', 'to-infinitive'].includes(q.answerFormPreset)) {
+-      const expected = normalize(q.answers[0] || (explicitType(q.type) ? '' : term))
+-      if (expected && /^to /i.test(expected) !== (q.answerFormPreset === 'to-infinitive')) {
+-        fail(`Запитання ${i + 1}: узгодь очікувану відповідь із вибраною формою інфінітива.`, all[i], '.q-answers')
+-        return
+-      }
+-    }
+-    if (all[i].photoBusy) {
+-      fail(`Запитання ${i + 1}: фото ще обробляється.`, all[i], '.q-type')
+-      return
+-    }
+-    if (q.type === 'photo' && !q.photo) {
+-      fail(`Запитання ${i + 1}: завантаж фото.`, all[i], '.q-pick-photo')
+-      return
+-    }
+-    if (q.type !== 'photo' && !q.prompt) {
+-      fail(`Запитання ${i + 1}: введи текст.`, all[i], '.q-prompt')
+-      return
+-    }
+-    if (explicitType(q.type) && !q.answers.length) {
+-      fail(
+-        `Запитання ${i + 1}: введи правильну відповідь.`,
+-        all[i],
+-        '.q-answers'
+-      )
+-      return
+-    }
+-    if (q.type === 'gap' && !q.prompt.includes('___')) {
+-      fail(`Запитання ${i + 1}: познач пропуск як ___.`, all[i], '.q-prompt')
+-      return
+-    }
+-    const error = combinationError(q)
+-    if (error) {
+-      const match = /^Компонент (\d+):/.exec(error)
+-      const component = match ? all[i].componentEditor(Number(match[1]) - 2) : null
+-      const target = component?.querySelector(error.includes('додай фото') ? '.q-pick-photo' : '.q-component-prompt')
+-      fail(`Запитання ${i + 1}: ${error}`, all[i], target || '.q-type')
+-      return
+-    }
+-    {
+-      const excluded = new Set(
+-        [term, ...answersFor({ term }, q)].map(optionKey)
+-      )
+-      q.distractors = q.distractors.filter(a => !excluded.has(optionKey(a)))
+-      const rawAnswers = all[i].querySelector('.q-answers').value
+-      const rawDistractors = all[i].querySelector('.q-distractors').value
+-      const correctSlots = questionOptionSlots(rawAnswers)
+-      const wrongSlots = questionOptionSlots(rawDistractors, true)
+-      if (correctSlots !== 1 || wrongSlots > MAX_CUSTOM_OPTIONS - 1 || q.distractors.length > MAX_CUSTOM_OPTIONS - 1) {
+-        fail(
+-          `Запитання ${i + 1}: одна очікувана відповідь і максимум ${MAX_CUSTOM_OPTIONS - 1} неправильних варіантів.`,
+-          all[i],
+-          correctSlots !== 1 ? '.q-answers' : '.q-distractors'
+-        )
+-        return
+-      }
+-    }
+-  }
+-  if (all.some(box => box.hasInactiveContent()) && !confirm('Неактивні компоненти містять текст або фото. Зберегти слово без цих компонентів?')) return
+-  const data = { term, questions: qs, tags: [...draftTags], extraInfo: $('wordExtraInfo').value.trim(),
+-    partOfSpeech: cleanPartOfSpeech($('wordPartOfSpeech')?.value) }
+-  const next = editing
+-    ? words.map(w => (w.id === editing ? { ...w, ...data, createdAt: creationDate(w.createdAt) } : w))
+-    : [
+-        ...words,
+-        {
+-          id:
+-            globalThis.crypto?.randomUUID?.() ||
+-            Date.now().toString(36) + Math.random().toString(36).slice(2),
+-          createdAt: savedAt,
+-          ...data
+-        }
+-      ]
++  const metadata = { term, tags: [...draftTags], partOfSpeech: cleanPartOfSpeech($('wordPartOfSpeech')?.value) }
++  const next = window.languageTrainerDictionary.saveWordMetadata(words, editing, metadata, {
++    newId: () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2),
++    now: () => new Date().toISOString()
++  })
+   if (!(await save(next))) {
+     $('formStatus').textContent = 'Зміни не збережено; чернетку залишено.'
+     return
+@@ -3615,35 +2355,14 @@ function restoreWorkspace () {
+ }
+ let switchingLanguage = false
+ function hasDraft () {
+-  return (
+-    editing !== null ||
+-    !!(
+-      $('term').value.trim() ||
+-      $('tagInput').value.trim() ||
+-      $('wordExtraInfo')?.value.trim() ||
+-      $('wordPartOfSpeech')?.value ||
+-      draftTags.length ||
+-      editors().some(
+-        b =>
+-          b.photoData ||
+-          b.photoBusy ||
+-          b.readCombination().components.length ||
+-          b.hasInactiveContent() ||
+-          b.readAnswerSpec?.().answerFormPreset ||
+-          ['.q-prompt', '.q-answers', '.q-note', '.q-distractors', '.q-alternatives'].some(sel =>
+-            b.querySelector(sel).value.trim()
+-          )
+-      )
+-    )
++  return editing !== null || !!(
++    $('term').value.trim() || $('tagInput').value.trim() ||
++    $('wordPartOfSpeech')?.value || draftTags.length
+   )
+ }
+ async function switchLanguage (target) {
+   if (target === LANGUAGE || writeBusy || switchingLanguage)
+     return
+-  if (editors().some(b => b.photoBusy)) {
+-    alert('Фото ще обробляється. Спробуй після завершення.')
+-    return
+-  }
+   if (
+     hasDraft() &&
+     !confirm(
+diff --git a/src/learning-context.css b/src/learning-context.css
+new file mode 100644
+index 0000000..38d34a3
+--- /dev/null
++++ b/src/learning-context.css
+@@ -0,0 +1,104 @@
++/* Read-only dictionary context, part-of-speech controls and shared AI/history presentation. */
++.lt-extra-info {
++  margin-top: 8px;
++  padding: 9px 12px;
++  border: 1px solid #dfcdf6;
++  border-bottom-width: 2px;
++  border-radius: 12px;
++  background: #f5efff;
++  color: #543780;
++  text-align: left;
++  font-size: 13px;
++  line-height: 1.5;
++  overflow-wrap: anywhere;
++}
++.lt-extra-info-text {
++  margin-top: 4px;
++  white-space: pre-wrap;
++}
++
++/* Compact workspace: only the dictionary tab gets the wider desktop canvas.
++   Keep the original 340px reservation for the daily statistics sidebar. */
++@media (min-width: 1151px) {
++  main:has(#dictionary:not([hidden])) {
++    width: min(1360px, calc(100% - var(--stats-reserve, 340px)));
++    max-width: 1360px;
++    margin-left: max(0px, calc((100% - var(--stats-reserve, 340px) - 1360px) / 2));
++    margin-right: auto;
++  }
++}
++@media (min-height: 480px) {
++  #wordForm .editor-footer {
++    position: sticky;
++    bottom: 0;
++    z-index: 4;
++    background: #fff;
++    padding: 9px 0;
++    box-shadow: 0 -7px 12px #fff;
++  }
++}
++#wordForm .q-grammar-chips {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 5px;
++  min-width: 0;
++  max-width: 100%;
++}
++#wordForm .q-grammar-chip {
++  display: inline-flex;
++  align-items: center;
++  justify-content: center;
++  min-height: 30px;
++  margin: 0;
++  padding: 4px 9px;
++  border: 1px solid #b8e3f5;
++  border-bottom-width: 2px;
++  border-radius: 9px;
++  background: #e8f6fc;
++  color: #17699e;
++  font-size: 12px;
++  font-weight: 700;
++  line-height: 1.2;
++  box-shadow: none;
++  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
++}
++#wordForm .q-grammar-chip[aria-pressed='true'],
++#wordForm .q-grammar-chip[aria-pressed='true']:hover {
++  background: #eef9e1;
++  border-color: #b7df98;
++  border-bottom-color: #91c96b;
++  color: #367800;
++}
++#wordForm .q-grammar-chip[aria-pressed='true']::before { content: '✓'; margin-right: 5px; }
++#wordForm .q-grammar-chip[aria-pressed='false']:hover { background: #d9f0fc; border-color: #84d8fa; }
++#wordForm .q-grammar-chip:focus-visible { outline: 2px solid #1cb0f6; outline-offset: 2px; }
++#testRound:has(#answer[hidden]) #ltAnswerFormHint[data-written-only] { display: none; }
++#wordForm .q-word-pos { display: grid; gap: 6px; min-width: 0; margin: 12px 0; }
++#wordForm .q-pos-label { font-size: 13px; font-weight: 700; }
++#wordForm .q-word-pos .q-grammar-chip[aria-pressed='false'] { background: #f8faf6; border-color: var(--line); color: var(--ink); }
++#wordForm .q-word-pos .q-grammar-chip[aria-pressed='false']:hover { background: #e8f6fc; border-color: #b8e3f5; }
++#wordList .lt-pos-badge {
++  justify-self: start;
++  padding: 2px 7px;
++  color: var(--accent, #17699e);
++  background: #e8f6fc;
++  border: 1px solid #b8e3f5;
++  border-radius: 7px;
++  font-size: 11px;
++  font-weight: 750;
++}
++#ltAnswerFormHint { display: table; max-width: 100%; margin: 0 0 12px; overflow-wrap: anywhere; }
++@media (prefers-reduced-motion: reduce) {
++  #wordForm .q-grammar-chip { transition: none; }
++}
++.lt-question-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; margin: 14px 0 20px; }
++.lt-question-gallery[hidden] { display: none; }
++.lt-question-clue { min-width: 0; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
++.lt-question-clue-heading { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; color: var(--muted); margin-bottom: 8px; }
++.lt-question-clue .photo-question { max-height: 270px; margin: 4px auto; }
++.lt-question-clue-text { font-size: clamp(17px, 2.2vw, 22px); line-height: 1.4; font-weight: 650; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
++.lt-question-clue .photo-question + .hint + .lt-question-clue-text { margin-top: 8px; }
++@media (max-width: 480px) {
++  .lt-question-gallery { grid-template-columns: 1fr; }
++}
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+index 114c8bf..3139ee7 100644
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -1,12 +1,14 @@
+ import { makeAIQueue } from './services/aiTraining.js';
+-import { getQuestionTypes, migrateStoredWords, questionComponents, promptForType, combinedPrompt, combinationError, changeQuestionTypes, additionalComponents, questionParts, questionPhotos, MAX_ADDITIONAL_COMPONENTS } from './services/questionTypes.js';
++import { getQuestionTypes, migrateStoredWords, questionComponents, promptForType, combinedPrompt, combinationError, questionParts, questionPhotos } from './services/questionTypes.js';
++import { saveWordMetadata } from './services/dictionaryWords.js';
+ // Temporary compatibility layer. Execute classic scripts in their original order.
+ // This keeps shared state and initialization timing intact during migration.
+ let loading;
+ 
+ export function loadLegacy() {
++  window.languageTrainerDictionary = Object.freeze({ saveWordMetadata });
+   window.languageTrainerAI = Object.freeze({ makeAIQueue });
+-  window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords, questionComponents, promptForType, combinedPrompt, combinationError, changeQuestionTypes, additionalComponents, questionParts, questionPhotos, MAX_ADDITIONAL_COMPONENTS });
++  window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords, questionComponents, promptForType, combinedPrompt, combinationError, questionParts, questionPhotos });
+   if (!loading) {
+     loading = (async () => {
+       for (const file of ["script.js", "audio.js", "main.js"]) {
+@@ -16,6 +18,7 @@ export function loadLegacy() {
+           if (file === 'script.js') legacyUrl.searchParams.set('ui', 'word-info-correct-alternatives-1');
+           if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'multi-question-components-2');
+           legacyUrl.searchParams.set('trainingSession', '2');
++          legacyUrl.searchParams.set('dictionary', 'knowledge-base-1');
+           script.src = legacyUrl.href;
+           script.async = false;
+           script.onload = resolve;
+diff --git a/src/main.jsx b/src/main.jsx
+index ee9313e..cdddefe 100644
+--- a/src/main.jsx
++++ b/src/main.jsx
+@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
+ import App from "./App.jsx";
+ import "./styles.css";
+ import "./typed-answer.css";
+-import "./numbered-question-fields.css";
++import "./learning-context.css";
+ import "./unified-ui.css";
+ import { mountUnifiedUIWhenReady } from "./unified-ui.js";
+ 
+diff --git a/src/numbered-question-fields.css b/src/numbered-question-fields.css
+deleted file mode 100644
+index b1b30e8..0000000
+--- a/src/numbered-question-fields.css
++++ /dev/null
+@@ -1,532 +0,0 @@
+-/* Numbered question editor — scoped to the dictionary form. */
+-#wordForm .q-numbered-field {
+-  min-width: 0;
+-  align-self: start;
+-}
+-#wordForm .q-numbered-title {
+-  display: block;
+-  font-size: 13px;
+-  font-weight: 700;
+-  margin-bottom: 5px;
+-}
+-#wordForm .q-numbered {
+-  --row-accent: #1b81ad;
+-  --row-tint: #e8f6fc;
+-  --row-edge: #b8e3f5;
+-  min-width: 0;
+-  display: grid;
+-  gap: 7px;
+-}
+-#wordForm .q-numbered[data-kind='answers'] {
+-  --row-accent: #367800;
+-  --row-tint: #eef9e1;
+-  --row-edge: #c4e6a1;
+-}
+-#wordForm .q-numbered[data-kind='distractors'] {
+-  --row-accent: #a84a40;
+-  --row-tint: #fff1ed;
+-  --row-edge: #f0c9c0;
+-}
+-#wordForm .q-numbered-list {
+-  display: grid;
+-  gap: 6px;
+-  min-width: 0;
+-}
+-#wordForm .q-numbered-row {
+-  display: grid;
+-  grid-template-columns: 28px minmax(0, 1fr) 28px;
+-  align-items: start;
+-  gap: 6px;
+-  padding: 5px;
+-  border: 1px solid var(--line, #dce2ea);
+-  border-bottom-width: 2px;
+-  border-radius: 12px;
+-  background: #fff;
+-  min-width: 0;
+-  transition: border-color .15s, box-shadow .15s;
+-}
+-#wordForm .q-numbered-row:focus-within {
+-  border-color: #84d8fa;
+-  box-shadow: 0 0 0 2px #ddf4ff;
+-}
+-#wordForm .q-numbered-index {
+-  display: grid;
+-  place-items: center;
+-  height: 28px;
+-  border-radius: 8px;
+-  background: var(--row-tint);
+-  border: 1px solid var(--row-edge);
+-  color: var(--row-accent);
+-  font-size: 12px;
+-  font-weight: 800;
+-  font-variant-numeric: tabular-nums;
+-  user-select: none;
+-}
+-#wordForm .q-numbered[data-kind='answers'] .q-numbered-row:first-child .q-numbered-index {
+-  background: #58cc02;
+-  color: #173800;
+-  border-color: #58a700;
+-}
+-#wordForm .question-editor .q-numbered-input {
+-  display: block;
+-  width: 100%;
+-  min-width: 0;
+-  min-height: 28px;
+-  max-height: 240px;
+-  padding: 4px 2px;
+-  margin: 0;
+-  border: 0;
+-  border-radius: 5px;
+-  background: transparent;
+-  box-shadow: none;
+-  outline: none;
+-  resize: none;
+-  overflow: auto;
+-  line-height: 1.4;
+-  font-size: 14px;
+-  font-weight: 500;
+-  color: var(--ink);
+-  overflow-wrap: anywhere;
+-}
+-#wordForm .q-numbered-remove,
+-#wordForm .q-numbered-add {
+-  display: inline-flex;
+-  align-items: center;
+-  justify-content: center;
+-  margin: 0;
+-  font-weight: 700;
+-  line-height: 1.2;
+-  box-shadow: none;
+-}
+-#wordForm .q-numbered-remove {
+-  width: 28px;
+-  height: 28px;
+-  padding: 0;
+-  border: 1px solid transparent;
+-  background: transparent;
+-  border-radius: 8px;
+-  color: var(--muted, #64748b);
+-  font-size: 20px;
+-}
+-#wordForm .q-numbered-remove:hover {
+-  color: #ad392e;
+-  background: #fff1ed;
+-  border-color: #f0c9c0;
+-}
+-#wordForm .q-numbered-add {
+-  justify-self: start;
+-  min-height: 32px;
+-  padding: 5px 12px;
+-  font-size: 12px;
+-  color: var(--row-accent);
+-  background: var(--row-tint);
+-  border: 1px solid var(--row-edge);
+-  border-bottom-width: 2px;
+-  border-radius: 9px;
+-}
+-#wordForm .q-numbered-add:hover { filter: brightness(.97); }
+-#wordForm .q-numbered-add:active { transform: translateY(1px); }
+-#wordForm .q-numbered-add:focus-visible,
+-#wordForm .q-numbered-remove:focus-visible {
+-  outline: 2px solid #1cb0f6;
+-  outline-offset: 2px;
+-}
+-#wordForm .q-numbered-footer {
+-  display: flex;
+-  flex-wrap: wrap;
+-  align-items: center;
+-  gap: 7px 10px;
+-  min-width: 0;
+-}
+-#wordForm .q-numbered-limit {
+-  font-size: 12px;
+-  font-weight: 700;
+-  font-variant-numeric: tabular-nums;
+-  color: var(--muted, #64748b);
+-  overflow-wrap: anywhere;
+-}
+-#wordForm .q-numbered-limit[data-state='full'],
+-#wordForm .q-numbered-limit[data-state='warning'] {
+-  color: var(--row-accent);
+-}
+-#wordForm .q-numbered-add:disabled {
+-  opacity: .55;
+-  cursor: not-allowed;
+-  filter: none;
+-  transform: none;
+-}
+-
+-#wordForm .q-numbered[data-kind='extra-info'] {
+-  --row-accent: #7147a6;
+-  --row-tint: #f5efff;
+-  --row-edge: #dfcdf6;
+-}
+-#wordForm .q-numbered-input:disabled {
+-  cursor: not-allowed;
+-  opacity: .6;
+-}
+-.lt-extra-info {
+-  margin-top: 8px;
+-  padding: 9px 12px;
+-  border: 1px solid #dfcdf6;
+-  border-bottom-width: 2px;
+-  border-radius: 12px;
+-  background: #f5efff;
+-  color: #543780;
+-  text-align: left;
+-  font-size: 13px;
+-  line-height: 1.5;
+-  overflow-wrap: anywhere;
+-}
+-.lt-extra-info-text {
+-  margin-top: 4px;
+-  white-space: pre-wrap;
+-}
+-
+-/* Compact workspace: only the dictionary tab gets the wider desktop canvas.
+-   Keep the original 340px reservation for the daily statistics sidebar. */
+-@media (min-width: 1151px) {
+-  main:has(#dictionary:not([hidden])) {
+-    width: min(1360px, calc(100% - var(--stats-reserve, 340px)));
+-    max-width: 1360px;
+-    margin-left: max(0px, calc((100% - var(--stats-reserve, 340px) - 1360px) / 2));
+-    margin-right: auto;
+-  }
+-}
+-#wordForm .editor-layout > div { min-width: 0; }
+-@media (min-width: 801px) {
+-  #wordForm .editor-layout {
+-    grid-template-columns: clamp(200px, 20%, 240px) minmax(0, 1fr);
+-    gap: 12px;
+-  }
+-}
+-@media (max-width: 800px) {
+-  #wordForm .editor-layout { grid-template-columns: minmax(0, 1fr); }
+-  #wordForm .question-list { max-height: 166px; }
+-}
+-#wordForm .q-fields {
+-  grid-template-columns: minmax(0, 1fr);
+-  gap: 9px;
+-}
+-#wordForm .q-numbered,
+-#wordForm .q-numbered-list { gap: 5px; }
+-#wordForm .q-numbered-row {
+-  grid-template-columns: 24px minmax(0, 1fr) 26px;
+-  gap: 4px;
+-  padding: 3px 4px;
+-  border-radius: 10px;
+-}
+-#wordForm .q-numbered-index { height: 24px; border-radius: 7px; }
+-#wordForm .q-numbered-remove { width: 26px; height: 26px; font-size: 18px; }
+-#wordForm .question-editor .q-numbered-input {
+-  min-height: 26px;
+-  padding: 3px 2px;
+-  line-height: 20px;
+-  font-size: 14px;
+-  scroll-margin-bottom: 90px;
+-}
+-@supports (field-sizing: content) {
+-  #wordForm .question-editor .q-numbered-input {
+-    field-sizing: content;
+-    height: auto !important;
+-  }
+-}
+-#wordForm .q-numbered-add { min-height: 30px; padding: 4px 9px; }
+-#wordForm .q-numbered-title { margin-bottom: 4px; }
+-#wordForm .q-answer-panel {
+-  min-width: 0;
+-  padding: 12px;
+-  border: 1px solid #dfe7d9;
+-  border-bottom-width: 2px;
+-  border-radius: 13px;
+-  background: #fff;
+-  container-type: inline-size;
+-}
+-#wordForm .q-answer-head,
+-#wordForm .q-answer-status {
+-  display: flex;
+-  align-items: center;
+-  flex-wrap: wrap;
+-  gap: 4px 8px;
+-}
+-#wordForm .q-answer-head { justify-content: space-between; margin-bottom: 6px; }
+-#wordForm .q-answer-status { justify-content: flex-end; color: #367800; }
+-#wordForm .q-answer-count { font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+-#wordForm .q-answer-detail { font-size: 11px; font-weight: 700; }
+-#wordForm .q-answer-panel[data-state='warning'] .q-answer-status { color: #a84a40; }
+-#wordForm .q-answer-progress {
+-  display: block;
+-  appearance: none;
+-  width: 100%;
+-  height: 9px;
+-  border: 0;
+-  border-radius: 20px;
+-  background: #e8eee4;
+-  color: #58a700;
+-  overflow: hidden;
+-  margin: 0 0 12px;
+-}
+-#wordForm .q-answer-progress::-webkit-progress-bar { background: #e8eee4; border-radius: 20px; }
+-#wordForm .q-answer-progress::-webkit-progress-value { background: #58cc02; border-radius: 20px; }
+-#wordForm .q-answer-progress::-moz-progress-bar { background: #58cc02; border-radius: 20px; }
+-#wordForm .q-answer-panel[data-state='warning'] .q-answer-progress::-webkit-progress-value { background: #e47462; }
+-#wordForm .q-answer-panel[data-state='warning'] .q-answer-progress::-moz-progress-bar { background: #e47462; }
+-#wordForm .q-answer-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+-#wordForm .q-answer-grid > .q-numbered-field { min-width: 0; }
+-@container (min-width: 520px) {
+-  #wordForm .q-answer-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+-}
+-/* On a genuinely wide editor, nine short distractors occupy five rows, not nine. */
+-@container (min-width: 850px) {
+-  #wordForm .q-answer-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); }
+-  #wordForm .q-numbered[data-kind='distractors'] .q-numbered-list {
+-    grid-template-columns: repeat(2, minmax(0, 1fr));
+-  }
+-}
+-#wordForm .q-optional {
+-  min-width: 0;
+-  border: 1px solid #d7e8ef;
+-  border-bottom-width: 2px;
+-  border-radius: 11px;
+-  background: #f3faff;
+-  --optional-ink: #1b81ad;
+-}
+-#wordForm .q-optional[data-kind='extra-info'] {
+-  border-color: #dfcdf6;
+-  background: #f8f3ff;
+-  --optional-ink: #7147a6;
+-}
+-#wordForm .q-optional-head {
+-  display: grid;
+-  grid-template-columns: minmax(0, 1fr) auto 14px;
+-  align-items: center;
+-  gap: 8px;
+-  padding: 9px 11px;
+-  list-style: none;
+-  color: var(--optional-ink);
+-  font-size: 13px;
+-  font-weight: 700;
+-  cursor: pointer;
+-  border-radius: 10px;
+-}
+-#wordForm .q-optional-head::-webkit-details-marker { display: none; }
+-#wordForm .q-optional-head:focus-visible { outline: 2px solid #1cb0f6; outline-offset: 2px; }
+-#wordForm .q-optional-label { overflow-wrap: anywhere; }
+-#wordForm .q-optional-count { color: var(--muted, #64748b); font-size: 11px; font-weight: 600; }
+-#wordForm .q-optional[data-filled='true'] .q-optional-count { color: var(--optional-ink); }
+-#wordForm .q-optional-chevron {
+-  justify-self: center;
+-  width: 8px;
+-  height: 8px;
+-  border: solid currentColor;
+-  border-width: 0 2px 2px 0;
+-  transform: rotate(45deg);
+-  transition: transform .15s ease;
+-}
+-#wordForm .q-optional[open] .q-optional-chevron { transform: rotate(225deg); }
+-#wordForm .q-optional > .q-numbered-field { padding: 0 10px 10px; }
+-#wordForm .q-optional > .q-numbered-field > .q-numbered-title { display: none; }
+-@media (min-height: 480px) {
+-  #wordForm .editor-footer {
+-    position: sticky;
+-    bottom: 0;
+-    z-index: 4;
+-    background: #fff;
+-    padding: 9px 0;
+-    box-shadow: 0 -7px 12px #fff;
+-  }
+-}
+-
+-/* Compact grammar chips, matching the numbered editor actions. */
+-#wordForm .q-answer-form-settings,
+-#wordForm .q-grammar-chips {
+-  display: flex;
+-  flex-wrap: wrap;
+-  align-items: center;
+-  gap: 5px;
+-  min-width: 0;
+-  max-width: 100%;
+-}
+-#wordForm .q-grammar-chip {
+-  display: inline-flex;
+-  align-items: center;
+-  justify-content: center;
+-  min-height: 30px;
+-  margin: 0;
+-  padding: 4px 9px;
+-  border: 1px solid #b8e3f5;
+-  border-bottom-width: 2px;
+-  border-radius: 9px;
+-  background: #e8f6fc;
+-  color: #17699e;
+-  font-size: 12px;
+-  font-weight: 700;
+-  line-height: 1.2;
+-  box-shadow: none;
+-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+-}
+-#wordForm .q-grammar-chip[aria-pressed='true'],
+-#wordForm .q-grammar-chip[aria-pressed='true']:hover {
+-  background: #eef9e1;
+-  border-color: #b7df98;
+-  border-bottom-color: #91c96b;
+-  color: #367800;
+-}
+-#wordForm .q-grammar-chip[aria-pressed='true']::before { content: '✓'; margin-right: 5px; }
+-#wordForm .q-grammar-chip[aria-pressed='false']:hover,
+-#wordForm .q-grammar-more:hover { background: #d9f0fc; border-color: #84d8fa; }
+-#wordForm .q-grammar-more { background: #fff; color: var(--muted, #64748b); border-color: var(--line); }
+-#wordForm .q-grammar-chip:focus-visible { outline: 2px solid #1cb0f6; outline-offset: 2px; }
+-#wordForm .q-answer-form-hint {
+-  flex: 1 1 200px;
+-  width: auto;
+-  min-width: 0;
+-  max-width: 100%;
+-  padding: 5px 9px;
+-  font-size: 13px;
+-  margin: 0;
+-}
+-/* Reserve space only for an available infinitive chip; the input moves with it. */
+-#wordForm .q-answer-form-settings {
+-  display: grid;
+-  grid-template-columns: 0px minmax(0, 1fr);
+-  gap: 0;
+-  flex: 1 1 100%;
+-  width: 100%;
+-  transition: grid-template-columns 160ms cubic-bezier(.22,.78,.24,1);
+-}
+-#wordForm .q-answer-form-settings[data-infinitive-available] {
+-  grid-template-columns: 94px minmax(0, 1fr);
+-}
+-#wordForm .q-infinitive-slot {
+-  min-width: 0;
+-  overflow: clip;
+-  opacity: 0;
+-  transition: opacity 120ms ease;
+-}
+-#wordForm .q-answer-form-settings[data-infinitive-available] .q-infinitive-slot { opacity: 1; }
+-#wordForm .q-infinitive-slot > .q-grammar-chip { width: 86px; margin: 3px 5px 3px 3px; white-space: nowrap; }
+-#wordForm .q-answer-form-settings[data-bare-noun-available] {
+-  grid-template-columns: 102px minmax(0, 1fr);
+-}
+-#wordForm .q-answer-form-settings[data-bare-noun-available] .q-infinitive-slot > .q-grammar-chip { width: auto; }
+-/* Three compact verb-form chips share the animated hint row. */
+-#wordForm .q-answer-form-settings[data-three-forms] {
+-  grid-template-columns: 330px minmax(0, 1fr);
+-}
+-#wordForm .q-answer-form-settings[data-two-forms] {
+-  grid-template-columns: 196px minmax(0, 1fr);
+-}
+-#wordForm .q-answer-form-settings[data-four-forms] {
+-  grid-template-columns: min(410px, 65%) minmax(0, 1fr);
+-}
+-#wordForm .q-verb-form-slot {
+-  display: flex;
+-  flex-wrap: wrap;
+-  align-items: center;
+-  gap: 5px;
+-  padding: 3px 5px 3px 3px;
+-}
+-#wordForm .q-infinitive-slot.q-verb-form-slot > .q-grammar-chip {
+-  width: auto;
+-  flex: 0 0 auto;
+-  margin: 0;
+-  white-space: nowrap;
+-}
+-#wordForm .q-verb-form-slot > .q-grammar-chip[hidden] { display: none; }
+-#wordForm .q-answer-form-settings:not([data-infinitive-available]) .q-verb-form-slot { padding-inline: 0; }
+-#wordForm .q-answer-form-settings[data-three-forms] .q-verb-form-slot > .q-grammar-chip { width: auto; }
+-/* Wrap the hint beneath the chips when the editor itself is narrow. */
+-@media (max-width: 900px) {
+-  #wordForm .q-answer-form-settings[data-three-forms],
+-  #wordForm .q-answer-form-settings[data-four-forms] { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+-  #wordForm .q-answer-form-settings[data-three-forms] .q-verb-form-slot,
+-  #wordForm .q-answer-form-settings[data-four-forms] .q-verb-form-slot { padding: 0; }
+-}
+-@media (max-width: 600px) {
+-  #wordForm .q-answer-form-settings[data-two-forms] { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+-  #wordForm .q-answer-form-settings[data-two-forms] .q-verb-form-slot { padding: 0; }
+-}
+-/* Choice and tile modes retain their original dictionary answer. */
+-#testRound:has(#answer[hidden]) #ltAnswerFormHint[data-written-only] { display: none; }
+-#wordForm .q-answer-form-settings > .q-answer-form-hint { width: 100%; min-width: 0; }
+-@media (prefers-reduced-motion: reduce) {
+-  #wordForm .q-answer-form-settings, #wordForm .q-infinitive-slot { transition: none; }
+-}
+-#wordForm .q-word-pos { display: grid; gap: 6px; min-width: 0; margin: 12px 0; }
+-#wordForm .q-pos-label { font-size: 13px; font-weight: 700; }
+-#wordForm .q-word-pos .q-grammar-chip[aria-pressed='false'] { background: #f8faf6; border-color: var(--line); color: var(--ink); }
+-#wordForm .q-word-pos .q-grammar-chip[aria-pressed='false']:hover { background: #e8f6fc; border-color: #b8e3f5; }
+-#wordList .lt-pos-badge {
+-  justify-self: start;
+-  padding: 2px 7px;
+-  color: var(--accent, #17699e);
+-  background: #e8f6fc;
+-  border: 1px solid #b8e3f5;
+-  border-radius: 7px;
+-  font-size: 11px;
+-  font-weight: 750;
+-}
+-#ltAnswerFormHint { display: table; max-width: 100%; margin: 0 0 12px; overflow-wrap: anywhere; }
+-@media (prefers-reduced-motion: reduce) {
+-  #wordForm .q-grammar-chip { transition: none; }
+-}
+-
+-@media (max-width: 480px) {
+-  #wordForm .q-answer-panel { padding: 8px; }
+-  #wordForm .q-optional-head { grid-template-columns: minmax(0, 1fr) 14px; gap: 3px 8px; }
+-  #wordForm .q-optional-count { grid-row: 2; grid-column: 1; }
+-  #wordForm .q-optional-chevron { grid-row: 1 / 3; grid-column: 2; }
+-}
+-@media (prefers-reduced-motion: reduce) {
+-  #wordForm .q-optional-chevron { transition: none; }
+-}
+-
+-/* Compact, independent combination cards; use the existing editor palette. */
+-#wordForm .q-type-line .type-picker { flex: 1 1 0; min-width: 0; }
+-#wordForm .q-combination-add-wrap { display: flex; align-items: center; gap: 6px; flex: 0 1 190px; min-width: 0; }
+-#wordForm .q-combination-add-wrap .type-picker { flex: 1 1 0; min-width: 0; }
+-#wordForm .q-type-add-trigger {
+-  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+-  width: 100%; min-width: 0; height: 41px; margin: 0; padding: 5px 10px;
+-  font-size: 13px; font-weight: 650; color: var(--accent);
+-  background: var(--blue-soft, #e8f6fc); border: 1px solid #b8e3f5; border-radius: 12px;
+-  text-align: left;
+-}
+-#wordForm .q-type-add-trigger > span:first-child { white-space: nowrap; }
+-#wordForm .q-type-add-trigger .icon { flex: none; width: 16px; height: 16px; }
+-#wordForm .q-type-add-trigger[aria-expanded='true'] .icon svg { transform: rotate(180deg); }
+-#wordForm .q-type-add-trigger:not(:disabled):hover { background: var(--blue-soft, #e8f6fc); border-color: var(--accent); transform: none; }
+-#wordForm .q-type-add-trigger:disabled { opacity: .55; cursor: default; }
+-/* Same menu, icon rows and highlight as the main picker. Give the narrow add
+-   trigger room for the full type labels without widening the editor header. */
+-#wordForm .type-picker-action .type-picker-menu { left: auto; right: 0; width: max(100%, 248px); max-width: calc(100vw - 32px); }
+-#wordForm .type-picker-option .type-icon { flex: none; }
+-#wordForm .type-picker-option > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+-#wordForm .q-combination-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+-#wordForm .q-combination-list { display: grid; gap: 8px; min-width: 0; }
+-#wordForm .q-combination-list[hidden] { display: none; }
+-#wordForm .q-combination-card { display: grid; gap: 8px; min-width: 0; padding: 10px; border: 1px solid var(--line); border-left: 3px solid #b8e3f5; border-radius: 12px; background: #fff; }
+-#wordForm .q-combination-head { display: flex; gap: 7px; align-items: center; min-width: 0; }
+-#wordForm .q-combination-number { flex: none; color: var(--accent); background: var(--blue-soft, #e8f6fc); font-size: 12px; font-weight: 750; padding: 4px 7px; border-radius: 6px; }
+-#wordForm .q-combination-head .type-picker { flex: 1 1 0; min-width: 0; }
+-#wordForm .q-combination-head .icon-btn { flex: none; }
+-#wordForm .q-combination-shared { min-width: 0; display: grid; gap: 4px; }
+-#wordForm .q-combination-shared .hint { margin: 0; }
+-#wordForm .q-combined-row .q-labels { min-width: 0; }
+-#wordForm .q-secondary-label { display: block; color: var(--accent); font-size: 11px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+-/* Keep each clue with its own image/caption, in the same order as the editor. */
+-.lt-question-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; margin: 14px 0 20px; }
+-.lt-question-gallery[hidden] { display: none; }
+-.lt-question-clue { min-width: 0; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+-.lt-question-clue-heading { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; color: var(--muted); margin-bottom: 8px; }
+-.lt-question-clue .photo-question { max-height: 270px; margin: 4px auto; }
+-.lt-question-clue-text { font-size: clamp(17px, 2.2vw, 22px); line-height: 1.4; font-weight: 650; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+-.lt-question-clue .photo-question + .hint + .lt-question-clue-text { margin-top: 8px; }
+-@media (max-width: 480px) {
+-  #wordForm .q-type-line { flex-wrap: wrap; }
+-  #wordForm .q-type-line > .type-picker { flex: 1 1 70%; }
+-  #wordForm .q-combination-add-wrap { flex: 1 1 100%; }
+-  #wordForm .q-combination-card { padding: 7px; }
+-  .lt-question-gallery { grid-template-columns: 1fr; }
+-}
+diff --git a/src/pages/Dictionary.jsx b/src/pages/Dictionary.jsx
+index ca217ba..8eef3fc 100644
+--- a/src/pages/Dictionary.jsx
++++ b/src/pages/Dictionary.jsx
+@@ -70,31 +70,7 @@ export default function Dictionary () {
+               <div id='wordTags' className='tag-list'></div>
+             </div>
+           </div>
+-          <div className='section-head'>
+-            <h3>
+-              {'Запитання '}
+-              <span className='muted' id='editorCount'></span>
+-            </h3>
+-            <div className='section-tools'>
+-              <span className='muted'>
+-                Одне випадкове завдання на слово за раунд
+-              </span>
+-            </div>
+-          </div>
+-          <div className='editor-layout'>
+-            <aside className='question-nav' aria-label='Перелік запитань'>
+-              <div id='questionList' className='question-list'></div>
+-              <button type='button' id='addQuestion'>
+-                + Додати запитання
+-              </button>
+-            </aside>
+-            <div>
+-              <div id='questionEditors'></div>
+-              <p id='noQuestion' className='muted' hidden>
+-                Додай запитання, щоб почати.
+-              </p>
+-            </div>
+-          </div>
++          <p className='hint dictionary-editor-hint'>Словник зберігає слова та їхній контекст. Нові запитання створюються в AI Training.</p>
+           <div className='editor-footer'>
+             <span id='formStatus' className='muted' role='status'>
+               Зміни зберігаються кнопкою праворуч.
+diff --git a/src/services/dictionaryWords.js b/src/services/dictionaryWords.js
+new file mode 100644
+index 0000000..7458991
+--- /dev/null
++++ b/src/services/dictionaryWords.js
+@@ -0,0 +1,12 @@
++// Dictionary metadata and stored learning context have different lifecycles.
++// Editing a word must not rebuild its questions or strip any legacy fields.
++// New words have no questions until learning content is created elsewhere.
++export function saveWordMetadata(words, editingId, metadata, { newId, now }) {
++  const { term, tags, partOfSpeech } = metadata;
++  const fields = { term, tags: [...tags], partOfSpeech };
++  if (editingId !== null) {
++    if (!words.some(word => word.id === editingId)) throw new Error('Слово не знайдено.');
++    return words.map(word => word.id === editingId ? { ...word, ...fields } : word);
++  }
++  return [...words, { id: newId(), createdAt: now(), ...fields, questions: [] }];
++}
+diff --git a/src/services/questionTypes.js b/src/services/questionTypes.js
+index 12601ef..27cf777 100644
+--- a/src/services/questionTypes.js
++++ b/src/services/questionTypes.js
+@@ -101,8 +101,3 @@ export function combinationError(q) {
+   }
+   return '';
+ }
+-export function changeQuestionTypes(previousPrimary, previousSecondary, primary, secondary) {
+-  // Choosing the current secondary as primary swaps roles rather than dropping content.
+-  if (primary !== previousPrimary && primary === previousSecondary) secondary = previousPrimary;
+-  return { type: primary, secondaryType: isQuestionType(secondary) && secondary !== primary ? secondary : '' };
+-}
+diff --git a/src/styles.css b/src/styles.css
+index d2eea7e..8c49d37 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -167,26 +167,6 @@ textarea {
+     justify-content: flex-start;
+   }
+ }
+-.question-editor {
+-  border: 1px solid var(--line);
+-  background: #f8fafc;
+-  border-radius: 10px;
+-  padding: 16px;
+-  margin: 12px 0;
+-}
+-.question-head {
+-  display: flex;
+-  justify-content: space-between;
+-  align-items: center;
+-  gap: 8px;
+-  margin-bottom: 12px;
+-}
+-.question-editor label {
+-  margin-top: 10px;
+-}
+-.question-editor .fields {
+-  margin-bottom: 0;
+-}
+ .hint {
+   color: var(--muted);
+   font-size: 13px;
+@@ -286,78 +266,6 @@ main {
+   color: inherit;
+   line-height: 1.2;
+ }
+-.section-head {
+-  display: flex;
+-  justify-content: space-between;
+-  align-items: center;
+-  gap: 8px;
+-  margin: 20px 0 9px;
+-}
+-.section-head h3 {
+-  margin: 0;
+-  font-size: 16px;
+-}
+-.section-head .muted {
+-  font-size: 12px;
+-  font-weight: 400;
+-}
+-.editor-layout {
+-  display: grid;
+-  grid-template-columns: minmax(210px, 0.75fr) minmax(0, 1.8fr);
+-  gap: 12px;
+-  align-items: start;
+-}
+-.question-nav {
+-  border: 1px solid var(--line);
+-  border-radius: 9px;
+-  overflow: hidden;
+-  background: #fff;
+-}
+-.question-list {
+-  max-height: 330px;
+-  overflow: auto;
+-}
+-.question-row {
+-  display: flex;
+-  align-items: center;
+-  border-bottom: 1px solid #e8edf3;
+-}
+-.question-row.active {
+-  background: #edf3ff;
+-  box-shadow: inset 3px 0 var(--accent);
+-}
+-.question-pick {
+-  flex: 1;
+-  display: flex;
+-  align-items: center;
+-  gap: 9px;
+-  text-align: left;
+-  border: 0;
+-  border-radius: 0;
+-  background: transparent;
+-  min-width: 0;
+-  padding: 9px 10px;
+-}
+-.question-pick .q-labels {
+-  min-width: 0;
+-  display: block;
+-}
+-.q-short {
+-  display: block;
+-  font-size: 12px;
+-  font-weight: 650;
+-  overflow: hidden;
+-  text-overflow: ellipsis;
+-  white-space: nowrap;
+-}
+-.q-snippet {
+-  display: block;
+-  color: var(--muted);
+-  font-size: 11px;
+-  overflow: hidden;
+-  text-overflow: ellipsis;
+-  white-space: nowrap;
+-}
+ .icon {
+   display: inline-flex;
+   align-items: center;
+@@ -392,77 +300,6 @@ main {
+   padding: 0;
+   flex: none;
+ }
+-.question-row .icon-btn {
+-  width: 29px;
+-  height: 29px;
+-  border: 0;
+-  background: transparent;
+-  margin-right: 4px;
+-  color: #79899c;
+-}
+-.question-row .icon-btn:hover {
+-  color: #b42318;
+-  background: #fce9e7;
+-}
+-#addQuestion {
+-  width: 100%;
+-  text-align: left;
+-  display: flex;
+-  align-items: center;
+-  justify-content: center;
+-  gap: 6px;
+-  border: 0;
+-  border-radius: 0;
+-  color: var(--accent);
+-  font-size: 13px;
+-}
+-.question-editor {
+-  margin: 0;
+-  padding: 14px;
+-  background: #f8fafc;
+-  min-width: 0;
+-}
+-.question-editor .question-head {
+-  margin: 0 0 9px;
+-}
+-.question-editor label {
+-  font-size: 13px;
+-  margin: 0;
+-  font-weight: 600;
+-}
+-.question-editor textarea,
+-.question-editor select {
+-  font-size: 14px;
+-  margin-top: 4px;
+-  padding: 8px 9px;
+-}
+-.question-editor textarea {
+-  min-height: 53px;
+-}
+-.question-editor .q-prompt {
+-  min-height: 68px;
+-}
+-.question-editor .q-note {
+-  min-height: 53px;
+-}
+-.q-type-line {
+-  display: flex;
+-  align-items: center;
+-  gap: 7px;
+-  margin-bottom: 10px;
+-}
+-.q-type-line select {
+-  margin: 0;
+-  min-width: 0;
+-}
+-.q-fields {
+-  display: grid;
+-  grid-template-columns: 1fr 1fr;
+-  gap: 10px;
+-}
+-.q-fields .full {
+-  grid-column: 1/-1;
+-}
+ .hint {
+   font-size: 11px;
+   line-height: 1.4;
+@@ -480,12 +317,6 @@ main {
+ .editor-footer .muted {
+   font-size: 12px;
+ }
+-#noQuestion {
+-  margin: 0;
+-  padding: 24px;
+-  border: 1px dashed var(--line);
+-  border-radius: 9px;
+-}
+ .list-head {
+   display: flex;
+   justify-content: space-between;
+@@ -529,9 +360,6 @@ dialog label {
+   margin-top: 12px;
+   font-size: 14px;
+ }
+-#typeForm .actions {
+-  margin-top: 16px;
+-}
+ @media (max-width: 680px) {
+   main {
+     padding: 0 12px;
+@@ -539,17 +367,10 @@ dialog label {
+   .card {
+     padding: 14px;
+   }
+-  .editor-top,
+-  .editor-layout {
++  .editor-top {
+     grid-template-columns: 1fr;
+     gap: 9px;
+   }
+-  .question-list {
+-    max-height: 166px;
+-  }
+-  .q-fields {
+-    grid-template-columns: 1fr;
+-  }
+   .word {
+     grid-template-columns: minmax(0, 1fr) auto;
+   }
+@@ -557,63 +378,11 @@ dialog label {
+     grid-column: 1/-1;
+     grid-row: 2;
+   }
+-  .section-head .muted {
+-    display: none;
+-  }
+   .editor-footer {
+     flex-wrap: wrap;
+   }
+ }
+ /* Photo questions */
+-.photo-field {
+-  grid-column: 1/-1;
+-  display: flex;
+-  flex-direction: column;
+-  gap: 5px;
+-}
+-.photo-upload {
+-  display: flex;
+-  align-items: center;
+-  gap: 10px;
+-  padding: 9px;
+-  border: 1px dashed #bfc9d7;
+-  border-radius: 8px;
+-  background: white;
+-  min-width: 0;
+-}
+-.photo-thumb {
+-  width: 88px;
+-  height: 70px;
+-  border-radius: 6px;
+-  object-fit: contain;
+-  background: #edf2f8;
+-  flex: none;
+-}
+-.photo-actions {
+-  display: flex;
+-  gap: 6px;
+-  align-items: center;
+-  flex-wrap: wrap;
+-}
+-.photo-actions button {
+-  padding: 6px 9px;
+-  font-size: 12px;
+-  display: inline-flex;
+-  gap: 6px;
+-  align-items: center;
+-}
+-.photo-actions .icon-btn {
+-  width: 30px;
+-  height: 30px;
+-  padding: 0;
+-}
+-.photo-meta {
+-  min-width: 0;
+-  flex: 1;
+-}
+-.photo-meta .hint {
+-  overflow-wrap: anywhere;
+-}
+ .photo-question {
+   display: block;
+   max-width: 100%;
+@@ -639,12 +408,8 @@ dialog label {
+   .photo-question {
+     max-height: 330px;
+   }
+-  .photo-thumb {
+-    width: 68px;
+-    height: 58px;
+-  }
+ }
+-/* Searchable question type picker */
++/* Searchable tag picker */
+ .type-picker {
+   position: relative;
+   flex: 1;
+@@ -721,11 +486,6 @@ dialog label {
+ .type-picker-toggle[aria-expanded='true'] svg {
+   transform: rotate(180deg);
+ }
+-.section-head .section-tools {
+-  display: flex;
+-  align-items: center;
+-  gap: 9px;
+-}
+ 
+ /* Local test history */
+ nav {
+@@ -812,7 +572,7 @@ nav {
+ }
+ .question-preview {
+   display: grid;
+-  grid-template-columns: minmax(0, 1fr) auto;
++  grid-template-columns: minmax(0, 1fr);
+   gap: 9px;
+   align-items: start;
+   border-bottom: 1px solid #e8edf3;
+@@ -833,42 +593,6 @@ nav {
+   background: #f0f2f5;
+   color: #64748b;
+ }
+-.flag-btn {
+-  width: 32px;
+-  height: 32px;
+-  border-radius: 7px;
+-}
+-.flag-btn[aria-pressed='true'] {
+-  color: #187447;
+-  background: #e9f7ef;
+-  border-color: #b9dfc8;
+-}
+-.flag-btn[aria-pressed='false'] {
+-  color: #b42318;
+-  background: #fceceb;
+-  border-color: #efc5c1;
+-}
+-.flag-btn .icon svg {
+-  width: 16px;
+-  height: 16px;
+-}
+-.flag-btn:hover {
+-  filter: brightness(0.95);
+-}
+-.flag-btn[aria-pressed='true'] .flag-fill {
+-  fill: #43a66c;
+-}
+-.flag-btn[aria-pressed='false'] .flag-fill {
+-  fill: #dc635b;
+-}
+-.question-head .flag-btn {
+-  margin-left: auto;
+-}
+-.question-summary {
+-  font-size: 12px;
+-  color: var(--muted);
+-  margin-left: 6px;
+-}
+ .word details[open] {
+   align-self: start;
+ }
+@@ -1171,43 +895,6 @@ input[type='checkbox'] {
+   font-weight: 750;
+   padding: 4px 9px;
+ }
+-.section-head h3 {
+-  font-size: 17px;
+-}
+-.section-head {
+-  margin: 19px 0 10px;
+-}
+-.question-nav {
+-  border: 2px solid var(--line);
+-  border-radius: 13px;
+-}
+-.question-row {
+-  border-color: var(--line);
+-}
+-.question-row.active {
+-  background: var(--blue-soft);
+-  box-shadow: inset 4px 0 #1cb0f6;
+-}
+-.question-pick,
+-.question-pick:not(:disabled):hover {
+-  border: 0;
+-  border-radius: 0;
+-  background: transparent;
+-  transform: none;
+-}
+-.question-pick:not(:disabled):hover {
+-  background: #f1f8fb;
+-}
+-.question-row.active .question-pick:hover {
+-  background: #ddf1ff;
+-}
+-.q-short {
+-  font-size: 13px;
+-  font-weight: 750;
+-}
+-.q-snippet {
+-  font-size: 11px;
+-}
+ .type-icon {
+   color: var(--accent);
+   background: #e9f6ff;
+@@ -1218,46 +905,6 @@ input[type='checkbox'] {
+   border-radius: 10px;
+   border-bottom-width: 2px;
+ }
+-.question-row .icon-btn {
+-  border: 0;
+-  color: #849487;
+-}
+-.question-row .icon-btn:hover {
+-  color: var(--red);
+-  background: var(--red-soft);
+-}
+-#addQuestion {
+-  color: var(--accent);
+-  border: 0;
+-  border-radius: 0;
+-  padding: 10px;
+-  font-weight: 750;
+-}
+-#addQuestion:hover {
+-  background: var(--blue-soft);
+-}
+-.question-editor {
+-  background: #f7f9f5;
+-  border: 2px solid var(--line);
+-  border-radius: 15px;
+-}
+-.question-editor .question-head {
+-  color: #37463b;
+-}
+-.question-editor label {
+-  font-weight: 700;
+-}
+-.question-editor textarea,
+-.question-editor .q-type-search {
+-  background: white !important;
+-}
+-.question-editor .q-type-search {
+-  padding-top: 8px;
+-  padding-bottom: 8px;
+-}
+-.question-head .flag-btn {
+-  margin-left: auto;
+-}
+ .type-picker-menu {
+   border: 2px solid #cfe0e8;
+   border-radius: 12px;
+@@ -1313,9 +960,6 @@ summary {
+   border-radius: 7px;
+   color: var(--accent);
+ }
+-.question-summary {
+-  font-weight: 500;
+-}
+ .question-preview {
+   border-color: var(--line);
+ }
+@@ -1323,25 +967,6 @@ summary {
+   background: #e9ece8;
+   color: var(--muted);
+ }
+-.flag-btn[aria-pressed='true'] {
+-  color: #397e07;
+-  background: #eaf8de;
+-  border-color: #b9dfa0;
+-}
+-.flag-btn[aria-pressed='true'] .flag-fill {
+-  fill: #58cc02;
+-}
+-.flag-btn[aria-pressed='false'] {
+-  color: var(--red);
+-  background: var(--red-soft);
+-  border-color: #eeb7b7;
+-}
+-.flag-btn[aria-pressed='false'] .flag-fill {
+-  fill: #e65a5d;
+-}
+-.flag-btn:hover {
+-  filter: brightness(0.96);
+-}
+ .danger,
+ .bad {
+   color: var(--red);
+@@ -1359,11 +984,6 @@ summary {
+   color: var(--accent);
+   background: var(--blue-soft);
+ }
+-.photo-upload {
+-  border: 2px dashed #cbd9c6;
+-  border-radius: 12px;
+-}
+-.photo-thumb,
+ .photo-question,
+ .photo-small {
+   border-radius: 12px;
+@@ -2205,12 +1825,6 @@ nav {
+ .gap-choice:disabled {
+   opacity: 1;
+ }
+-.q-auto-answer {
+-  font-size: 11px;
+-  color: var(--green-dark);
+-  margin: 4px 0 0;
+-  font-weight: 650;
+-}
+ @media (max-width: 480px) {
+   .gap-choices {
+     grid-template-columns: 1fr;
+@@ -2517,20 +2131,6 @@ nav {
+   transition: transform 230ms ease;
+ }
+ #dictionary .dictionary-questions[open] > summary::after { transform: rotate(225deg); }
+-#dictionary .dictionary-questions .question-summary {
+-  margin: 0;
+-  color: #426e34;
+-  background: #e8f4df;
+-  border-radius: 20px;
+-  padding: 3px 8px;
+-  font-size: 11px;
+-  font-weight: 700;
+-  white-space: nowrap;
+-}
+-#dictionary .dictionary-questions .question-summary.is-empty {
+-  background: #e9ece8;
+-  color: var(--muted);
+-}
+ #dictionary .dictionary-question-list {
+   display: grid;
+   gap: 8px;
+@@ -2540,7 +2140,7 @@ nav {
+ }
+ #dictionary .dictionary-questions .question-preview {
+   display: grid;
+-  grid-template-columns: minmax(0, 1fr) auto;
++  grid-template-columns: minmax(0, 1fr);
+   align-items: start;
+   gap: 8px;
+   min-width: 0;
+@@ -2586,7 +2186,6 @@ nav {
+ #dictionary .dictionary-questions .preview-content > .muted { font-size: 12px; white-space: pre-wrap; }
+ #dictionary .dictionary-questions .preview-content > .hint { margin: 1px 0 0; font-size: 11px; }
+ #dictionary .dictionary-questions .photo-small { max-width: min(100%, 220px); max-height: 150px; height: auto; margin: 2px 0; }
+-#dictionary .dictionary-questions .flag-btn { flex: none; }
+ /* Native details retain keyboard navigation and the open state used by render(). */
+ @supports (interpolate-size: allow-keywords) and selector(details::details-content) and (transition-behavior: allow-discrete) {
+   #dictionary .dictionary-questions { interpolate-size: allow-keywords; }
+@@ -2654,8 +2253,6 @@ nav {
+ #dictionary .dictionary-compact-row .dictionary-word-identity > .tag-list {display:flex; flex-wrap:wrap; gap:4px; margin:1px 0 0;}
+ #dictionary .dictionary-compact-row .dictionary-word-stats {display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end;}
+ #dictionary .dictionary-compact-row .dictionary-question-count {font-size:12px; color:var(--muted); font-weight:650; white-space:nowrap;}
+-#dictionary .dictionary-compact-row .question-summary {font-size:12px; font-weight:700; color:#39652d; background:#edf5e6; border-radius:7px; padding:4px 8px; margin:0; white-space:nowrap;}
+-#dictionary .dictionary-compact-row .question-summary.is-empty {color:var(--muted); background:#edf0ec;}
+ #dictionary #wordList > .dictionary-compact-row > .actions {
+   position:absolute; top:21px; right:10px; padding:0; margin:0; display:flex; align-items:center; gap:6px; flex-wrap:nowrap; z-index:1;
+ }
+@@ -2666,7 +2263,7 @@ nav {
+ }
+ #dictionary .dictionary-compact-row .dictionary-questions .question-preview,
+ #dictionary .dictionary-compact-row .dictionary-questions .question-preview:last-child {
+-  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:14px;
++  display:grid; grid-template-columns:minmax(0, 1fr); align-items:start; gap:14px;
+   padding:14px 0; margin:0; border:0; border-bottom:1px solid #e1e7de;
+   border-radius:0; background:transparent; box-shadow:none;
+ }
+@@ -2681,7 +2278,6 @@ nav {
+ #dictionary .dictionary-compact-row .is-disabled .preview-answer {background:#ecefec; color:var(--muted);}
+ #dictionary .dictionary-compact-row .preview-note {font-size:13px; line-height:1.5;}
+ #dictionary .dictionary-compact-row .preview-content > .hint {font-size:11px;}
+-#dictionary .dictionary-compact-row .flag-btn {width:34px; height:34px; border-radius:9px;}
+ @media (max-width:660px) {
+   #dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary {grid-template-columns:minmax(0,1fr) 28px; gap:6px 10px; padding:10px 10px; min-height:0;}
+   #dictionary .dictionary-compact-row .dictionary-word-identity {grid-column:1/-1; padding-right:var(--dict-action-space); min-height:42px;}
+@@ -2712,11 +2308,6 @@ nav {
+   text-align: end;
+   line-height: 1.4;
+ }
+-#dictionary .dictionary-compact-row .question-summary {
+-  min-inline-size: 94px;
+-  text-align: center;
+-  line-height: 1.4;
+-}
+ /* A symmetric chevron, centered on its grid cell in either state. */
+ #dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary::after {
+   display: block;
+@@ -2768,8 +2359,7 @@ nav {
+     flex-wrap: wrap;
+     gap: 4px 8px;
+   }
+-  #dictionary .dictionary-compact-row .dictionary-question-count,
+-  #dictionary .dictionary-compact-row .question-summary {
++  #dictionary .dictionary-compact-row .dictionary-question-count {
+     min-inline-size: 0;
+     text-align: start;
+   }
+diff --git a/src/typed-answer.css b/src/typed-answer.css
+index 186fd6c..f97707a 100644
+--- a/src/typed-answer.css
++++ b/src/typed-answer.css
+@@ -4,18 +4,6 @@
+   --lt-alternative-border: #efcf77;
+   --lt-alternative-ink: #795300;
+ }
+-#wordForm .q-numbered[data-kind="answers"] .q-numbered-footer { display: none; }
+-#wordForm .q-optional[data-kind="alternatives"] {
+-  --optional-ink: var(--lt-alternative-ink);
+-  background: var(--lt-alternative-bg);
+-  border-color: var(--lt-alternative-border);
+-  color: var(--lt-alternative-ink);
+-}
+-#wordForm .q-numbered[data-kind="alternatives"] {
+-  --row-accent: var(--lt-alternative-ink);
+-  --row-tint: var(--lt-alternative-bg);
+-  --row-edge: var(--lt-alternative-border);
+-}
+ 
+ .lt-answer-mode-row { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+ .lt-answer-mode { display: inline-flex; gap: 8px; align-items: center; border-radius: 12px; font-weight: 700; }
+@@ -30,39 +18,7 @@
+ #acceptAlternative { background: #ffe393; color: #674700; border-color: #d6a939; font-weight: 700; }
+ #retryAlternative { color: var(--lt-alternative-ink); border-color: var(--lt-alternative-border); }
+ #toggleAnswerMode[hidden], #acceptAlternative[hidden], #retryAlternative[hidden] { display: none !important; }
+-
+-/* Word-level forms reuse the existing optional purple section and row tokens. */
+-#wordForm .q-word-info { margin-top: 12px; }
+-#wordForm .q-word-info .q-numbered-input {
+-  display: block; width: 100%; min-width: 0; min-height: 26px; max-height: 240px;
+-  padding: 3px 2px; margin: 0; border: 0; border-radius: 5px;
+-  background: transparent; box-shadow: none; outline: none; resize: none;
+-  overflow: auto; overflow-wrap: anywhere; line-height: 20px; font-size: 14px;
+-  font-weight: 500; color: var(--ink);
+-}
+-@supports (field-sizing: content) {
+-  #wordForm .q-word-info .q-numbered-input { field-sizing: content; height: auto !important; }
+-}
+ #wordList .dictionary-question-list > .lt-extra-info { margin: 10px 0 4px; }
+-#wordForm .q-numbered[data-kind='alternatives'] .q-numbered-row {
+-  grid-template-columns: 24px minmax(0, 1fr) 32px 26px;
+-  align-items: start;
+-}
+-#wordForm .q-alt-mark {
+-  display: grid; place-items: center; width: 32px; height: 28px;
+-  margin: 0; cursor: pointer; border-radius: 7px;
+-}
+-#wordForm .q-alt-mark:hover { background: var(--green-soft, #effbe3); }
+-#wordForm .q-alt-correct { cursor: pointer; }
+-#wordForm .q-numbered[data-kind='alternatives'] .q-numbered-row:has(.q-alt-correct:checked) {
+-  --row-accent: var(--green-dark, #367d07);
+-  --row-tint: var(--green-soft, #effbe3);
+-  --row-edge: #b7df98;
+-  border-color: var(--row-edge); background: #f7fcf2;
+-}
+-#wordForm .q-numbered[data-kind='alternatives'] .q-numbered-row:has(.q-alt-correct:checked) .q-numbered-index {
+-  color: var(--row-accent); background: var(--row-tint); border-color: var(--row-edge);
+-}
+ @media (prefers-reduced-motion: no-preference) {
+   .lt-answer-mode, #acceptAlternative, #retryAlternative { transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
+ }
+diff --git a/src/unified-ui.css b/src/unified-ui.css
+index a24adc4..30027b7 100644
+--- a/src/unified-ui.css
++++ b/src/unified-ui.css
+@@ -78,8 +78,7 @@ main.lt-ui > nav { justify-content: center; }
+   main.lt-ui .language-switch { grid-column: 1; grid-row: 2; justify-self: center; }
+   main.lt-ui > nav button { flex: 1 1 44%; min-width: 0; }
+ }
+-/* The native progress remains accessible and writable; only its paint is
+-   replaced. All three fills use real CSS transitions instead of UA internals. */
++/* The native progress remains accessible and writable; only its paint is replaced. Both fills use CSS transitions. */
+ main.lt-ui .lt-progress {
+   position: relative;
+   width: 100%;
+@@ -92,7 +91,6 @@ main.lt-ui .lt-progress {
+ }
+ main.lt-ui .lt-progress[data-kind='test'] { height: 16px; margin-bottom: 23px; }
+ main.lt-ui .lt-progress[data-kind='delay'] { height: 10px; margin: 10px 0; }
+-main.lt-ui #wordForm .lt-progress > .q-answer-progress,
+ main.lt-ui .lt-progress > #testProgress,
+ main.lt-ui .lt-progress > #delayProgress {
+   position: absolute;
+@@ -115,20 +113,8 @@ main.lt-ui .lt-progress[data-kind='delay'] .lt-progress-fill {
+   background: #1cb0f6;
+   transition: width 100ms linear, background-color 200ms ease;
+ }
+-main.lt-ui .q-answer-panel[data-state='warning'] .lt-progress-fill { background: #e47462; }
+ main.lt-ui .lt-progress[data-reset] .lt-progress-fill { transition: none; }
+ main.lt-ui .goal-fill { transition: stroke-dashoffset var(--lt-motion) var(--lt-ease); }
+-/* Equal-width answer columns; don't leave an isolated input at half width. */
+-@container (min-width: 520px) {
+-  main.lt-ui #wordForm .q-answer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+-}
+-@container (min-width: 850px) {
+-  main.lt-ui #wordForm .q-answer-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); }
+-  main.lt-ui #wordForm .q-numbered[data-kind='distractors'] .q-numbered-list { grid-template-columns: minmax(0, 1fr); }
+-  main.lt-ui #wordForm .q-numbered[data-kind='distractors'] .q-numbered-list:has(.q-numbered-row:nth-child(3)) {
+-    grid-template-columns: repeat(2, minmax(0, 1fr));
+-  }
+-}
+ /* Dictionary filter shares its shape, selection colors and focus treatment
+    with the test tag/type chips and the existing tag suggestion picker. */
+ main.lt-ui #dictionary .dictionary-tools { flex-wrap: wrap; gap: 8px; }
+diff --git a/src/unified-ui.js b/src/unified-ui.js
+index 9fccf4e..5dd8ac6 100644
+--- a/src/unified-ui.js
++++ b/src/unified-ui.js
+@@ -2,7 +2,7 @@
+ // the source of truth; never write storage or change the learning algorithm.
+ import { installLanguageMotion } from "./language-motion.js";
+ 
+-const progressSelector = 'progress.q-answer-progress, #testProgress, #delayProgress';
++const progressSelector = '#testProgress, #delayProgress';
+ const installed = new WeakSet();
+ const node = (tag, cls, text) => {
+   const el = document.createElement(tag);
+@@ -23,13 +23,13 @@ function decorateProgress(root) {
+     const fraction = Math.max(0, Math.min(1, bar.value / bar.max || 0));
+     if (fraction === data.fraction) return;
+     // Reset new rounds/timers without showing stale progress from the last run.
+-    data.track.toggleAttribute('data-reset', data.kind !== 'budget' && fraction < data.fraction);
++    data.track.toggleAttribute('data-reset', fraction < data.fraction);
+     data.fill.style.width = `${fraction * 100}%`;
+     data.fraction = fraction;
+   }
+   function mount(bar) {
+     if (bars.has(bar) || !root.contains(bar)) return;
+-    const kind = bar.id === 'testProgress' ? 'test' : bar.id === 'delayProgress' ? 'delay' : 'budget';
++    const kind = bar.id === 'testProgress' ? 'test' : 'delay';
+     const track = node('div', 'lt-progress');
+     track.dataset.kind = kind;
+     const fill = node('span', 'lt-progress-fill');
+@@ -38,14 +38,13 @@ function decorateProgress(root) {
+     fill.style.width = `${fraction * 100}%`;
+     bars.set(bar, {track, fill, kind, fraction});
+     if (!bar.hasAttribute('aria-label') && !bar.hasAttribute('aria-labelledby')) {
+-      bar.setAttribute('aria-label', kind === 'test' ? 'Прогрес тесту' : kind === 'delay' ? 'Час до показу відповіді' : 'Використано місць для відповідей');
++      bar.setAttribute('aria-label', kind === 'test' ? 'Прогрес тесту' : 'Час до показу відповіді');
+     }
+     bar.before(track);
+     track.append(bar, fill);
+   }
+   root.querySelectorAll(progressSelector).forEach(mount);
+-  // The legacy script changes native value/max attributes, including on newly
+-  // created question editors. One observer, no animation loops or timers.
++  // The legacy script changes native value/max attributes. One observer, no timers.
+   const observer = new MutationObserver(records => {
+     const changed = new Set();
+     for (const record of records) {
+diff --git a/tests/combined-questions.test.mjs b/tests/combined-questions.test.mjs
+index 76fbdd4..e6f33c3 100644
+--- a/tests/combined-questions.test.mjs
++++ b/tests/combined-questions.test.mjs
+@@ -31,11 +31,11 @@ function legacy(isEn = false) {
+   vm.runInContext([
+     "const hasType = (q, type) => questionComponents(q).includes(type)",
+     section('function validPhoto (', 'function importedCreationDate ('),
+-    section('function importedCreationDate (', 'function createAnswerFormEditor ('),
+-    section('function question (', 'async function compressPhoto ('),
++    section('function importedCreationDate (', 'function showAnswerFormHint ('),
++    section('function question (', 'function starterQuestions ('),
+     section('function cleanQuestion (', 'function upgrade ('),
+     section('function answersFor (', 'function duplicateTerm ('),
+-    section('function explicitType (', 'function fillTypes ('),
++    section('function explicitType (', 'let draftTags ='),
+     section('function normalize (', 'function check ('),
+     section('function prepareDictionaryImport (', 'const dictionaryImportButton')
+   ].join('\n'), ctx);
+@@ -70,7 +70,6 @@ for (const primary of Object.keys(prompts)) {
+       assert.equal(ctx.answerVerdict(q.answers, 'abzubauen', true, false, q.correctAlternatives, q), 'exact');
+       assert.equal(ctx.answerVerdict(q.answers, 'reduzieren', true, false, q.correctAlternatives, q), 'exact');
+       assert.equal(ctx.answerVerdict(q.answers, 'aufbauen', true, false, q.correctAlternatives, q), 'wrong');
+-      assert.deepEqual(types.changeQuestionTypes(primary, secondary, secondary, secondary), { type: secondary, secondaryType: primary });
+     });
+   }
+ }
+@@ -103,10 +102,6 @@ test('English plural without article remains one shared grading rule', () => {
+   assert.equal(en.answerVerdict(q.answers, 'windows', true, false, [], q), 'exact');
+   assert.equal(en.answerVerdict(q.answers, 'the windows', true, false, [], q), 'wrong');
+ });
+-test('disable combination and exclude duplicate selector value', () => {
+-  assert.deepEqual(types.changeQuestionTypes('gap','photo','gap',''), { type: 'gap', secondaryType: '' });
+-  assert.deepEqual(types.changeQuestionTypes('gap','','gap','gap'), { type: 'gap', secondaryType: '' });
+-});
+ 
+ const multi = {
+   ...record('gap'),
+diff --git a/tests/dictionary-simplification.test.mjs b/tests/dictionary-simplification.test.mjs
+new file mode 100644
+index 0000000..5c6bfb8
+--- /dev/null
++++ b/tests/dictionary-simplification.test.mjs
+@@ -0,0 +1,175 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import vm from 'node:vm';
++import { saveWordMetadata } from '../src/services/dictionaryWords.js';
++import { makeAIRequest, makeAIQueue } from '../src/services/aiTraining.js';
++import { validateBackup } from '../src/services/backup.js';
++import { createDictionaryExport } from '../src/services/dictionaryExport.js';
++import * as types from '../src/services/questionTypes.js';
++
++const date = '2026-12-10T12:00:00.000Z';
++const ids = { newId: () => 'new-word', now: () => date };
++const photo = 'data:image/png;base64,iVBORw0KGgo=';
++const legacyWord = {
++  id: 'legacy', term: 'abbauen', tags: ['old'], partOfSpeech: 'verb', createdAt: '2025-01-01T00:00:00.000Z',
++  extraInfo: 'abbauen – baute ab – abgebaut', customMetadata: { untouched: true },
++  questions: [{ type: 'gap', prompt: 'Wir wollen Stress ___.', answers: ['abbauen', 'reduzieren', 'verringern'],
++    correctAlternatives: ['reduzieren'], distractors: ['aufbauen'], note: 'Hinweis', enabled: false,
++    createdAt: null, answerFormPreset: 'custom', answerHint: 'Infinitiv',
++    components: [{ type: 'photo', prompt: '', photo }, { type: 'definition', prompt: 'Weniger machen.' }],
++    extraInfo: 'Legacy clue', futureField: { keep: true } }]
++};
++const source = readFileSync(new URL('../public/legacy/script.js', import.meta.url), 'utf8');
++const section = (start, end) => {
++  const a = source.indexOf(start), b = source.indexOf(end, a + start.length);
++  assert.ok(a >= 0 && b > a, start);
++  return source.slice(a, b);
++};
++const newWord = () => saveWordMetadata([], null, { term: 'Haus', tags: [], partOfSpeech: 'noun' }, ids)[0];
++
++test('new word needs no questions or obsolete editor fields', () => {
++  assert.deepEqual(newWord(), { id: 'new-word', term: 'Haus', tags: [], partOfSpeech: 'noun', createdAt: date, questions: [] });
++});
++test('editing metadata preserves word identity and every legacy context field, without mutation', () => {
++  const original = structuredClone(legacyWord);
++  const other = newWord();
++  const next = saveWordMetadata([legacyWord, other], legacyWord.id, {
++    term: 'Stress abbauen', tags: ['new'], partOfSpeech: 'phrase', questions: [], extraInfo: ''
++  }, { newId() { throw Error('unexpected'); }, now() { throw Error('unexpected'); } });
++  assert.deepEqual(next[0], { ...original, term: 'Stress abbauen', tags: ['new'], partOfSpeech: 'phrase' });
++  assert.strictEqual(next[0].questions, legacyWord.questions);
++  assert.strictEqual(next[1], other);
++  assert.deepEqual(legacyWord, original);
++});
++test('editing never recreates a missing word or overwrites other records', () => {
++  assert.throws(() => saveWordMetadata([legacyWord], 'missing', { term: 'a', tags: [], partOfSpeech: '' }, ids));
++});
++test('new questionless words and old context can be used together in AI generation and import', () => {
++  const words = [newWord(), legacyWord];
++  const request = makeAIRequest(words, { language: 'de', type: 'definition', parts: [], period: 'all', count: 2, requestId: 'r', answerMode: 'typed' }, new Date(date), () => 0.99);
++  assert.deepEqual(request.words.find(w => w.id === 'new-word').questions, []);
++  const context = request.words.find(w => w.id === 'legacy');
++  assert.equal(context.questions[0].note, 'Hinweis');
++  assert.deepEqual(context.questions[0].correctAlternatives, ['reduzieren']);
++  assert.equal(context.extraInfo, legacyWord.extraInfo);
++  const response = { format: 'language-trainer-ai-exercises', version: 2, requestId: 'r', language: 'de', type: 'definition', answerMode: 'typed', questions: request.words.map(w => ({ wordId: w.id, mechanic: 'typed', prompt: 'Eine Erklärung.', expectedAnswer: w.term, acceptedAlternatives: [], distractors: [], explanation: 'Ein Hinweis.' })) };
++  const queue = makeAIQueue(request, JSON.stringify(response));
++  assert.equal(queue.length, 2);
++  assert.equal(legacyWord.questions.length, 1);
++});
++test('backup validation and dictionary import retain questionless words and all existing context', () => {
++  const words = [newWord(), legacyWord];
++  const backup = { format: 'language-trainer-data', version: 1, exportedAt: date, languages: { de: { words, testHistory: [] }, en: { words: [], testHistory: [] } } };
++  assert.deepEqual(validateBackup(backup).languages.de.words, words);
++  const ctx = vm.createContext({ ...types, TYPES: types.getQuestionTypes(), optionKey: s => s.trim().toLowerCase(), hasType: (q, t) => types.questionComponents(q).includes(t), explicitType: () => false });
++  vm.runInContext(section('function validPhoto (', '// Grammatical instructions') + section('function prepareDictionaryImport (', 'const dictionaryImportButton'), ctx);
++  const result = ctx.prepareDictionaryImport({ format: 'language-trainer-dictionary', version: 1, language: 'de', words }, [], 'de');
++  assert.deepEqual(JSON.parse(JSON.stringify(result.next)), words);
++});
++function fixture(saveResult = true) {
++  const nodes = new Map(['term', 'wordPartOfSpeech', 'tagInput', 'formStatus', 'wordForm', 'cancelEdit', 'saveButton', 'termDuplicate', 'storageWarning'].map(id => [id, { value: '', hidden: true, textContent: '', handlers: {}, focus() {}, setAttribute() {}, addEventListener(name, fn) { this.handlers[name] = fn; } }]));
++  const writes = [], calls = { reset: 0, render: 0 };
++  const ctx = vm.createContext({ $: id => nodes.get(id) || null, window: { languageTrainerDictionary: { saveWordMetadata } },
++    addDraftTag() {}, resetForm() { calls.reset++; }, render() { calls.render++; },
++    save: async next => { writes.push(next); return saveResult; }, cleanPartOfSpeech: v => v, optionKey: s => s.trim().toLowerCase() });
++  vm.runInContext('let words = [], editing = null, draftTags = [], writeBusy = false;', ctx);
++  vm.runInContext(section('function duplicateTerm (', '// User-configurable training mechanics') + section("$('cancelEdit').addEventListener", 'function showTab (') + section('function hasDraft ()', 'async function switchLanguage ('), ctx);
++  const submit = () => nodes.get('wordForm').handlers.submit({ preventDefault() {} });
++  return { nodes, writes, calls, ctx, submit, run: s => vm.runInContext(s, ctx) };
++}
++test('real metadata form saves without any question-editor DOM, guards empty and duplicate terms', async () => {
++  const f = fixture();
++  await f.submit(); assert.equal(f.writes.length, 0);
++  f.nodes.get('term').value = 'Haus'; f.nodes.get('wordPartOfSpeech').value = 'noun';
++  assert.equal(f.run('hasDraft()'), true);
++  await f.submit(); assert.equal(f.writes.length, 1); assert.equal(f.writes[0][0].questions.length, 0);
++  await f.submit(); assert.equal(f.writes.length, 1); assert.equal(f.nodes.get('termDuplicate').hidden, false);
++});
++test('real metadata form retains stored context and keeps the draft on a failed write', async () => {
++  const f = fixture(false); f.ctx.original = legacyWord;
++  f.run("words = [original]; editing = original.id; draftTags = ['new'];");
++  f.nodes.get('term').value = 'Stress abbauen'; f.nodes.get('wordPartOfSpeech').value = 'phrase';
++  await f.submit();
++  assert.strictEqual(f.writes[0][0].questions, legacyWord.questions);
++  assert.strictEqual(f.run('words[0]'), legacyWord);
++  assert.equal(f.calls.reset, 0); assert.equal(f.calls.render, 0); assert.equal(f.run('hasDraft()'), true);
++});
++test('stored question renders as read-only, with photos, existing answers and no fake test link', () => {
++  const element = (tag, text = '', cls = '') => ({ tag, text, cls, children: [], append(...children) { this.children.push(...children); } });
++  const ctx = vm.createContext({ element, questionLabel: q => types.questionComponents(q).join(' + '), isHiddenQuestion: () => false,
++    combinedPrompt: types.combinedPrompt, questionPhotos: types.questionPhotos, photoPreview: q => ({ tag: 'img', photo: q.photo, children: [] }), answersFor: (w,q) => q.answers.length ? q.answers : [w.term], answerFormText: q => q.answerHint, markedAlternatives: (_, values) => values, normalize: s => s, creationDate: () => null, dateText: String });
++  vm.runInContext(section('function renderStoredQuestion (', 'function render ()'), ctx);
++  const view = ctx.renderStoredQuestion(legacyWord, legacyWord.questions[0], 0);
++  const all = n => [n, ...(n.children || []).flatMap(all)];
++  const nodes = all(view);
++  assert.ok(nodes.some(n => n.photo === photo));
++  assert.ok(nodes.some(n => n.text?.includes('verringern')));
++  assert.ok(nodes.some(n => n.text?.includes('Неактивне')));
++  assert.ok(nodes.every(n => !['button', 'input', 'textarea', 'select', 'a'].includes(n.tag)));
++});
++test('deleted editor controls and handlers are absent from the active code', () => {
++  const page = readFileSync(new URL('../src/pages/Dictionary.jsx', import.meta.url), 'utf8');
++  const main = readFileSync(new URL('../public/legacy/main.js', import.meta.url), 'utf8');
++  assert.doesNotMatch(page + source + main, /\b(?:addEditor|toggleQuestion|createAnswerFormEditor|mountWordExtraInfo|questionEditors|addQuestion|numberedQuestionField|compactAnswerPanel|compressPhoto)\b/);
++  for (const id of ['wordForm', 'term', 'tagInput', 'dictionarySearch', 'dictionaryTag', 'wordList']) assert.match(page, new RegExp(`id='${id}'`));
++});
++
++test('real dictionary render supports term search, tag filtering, empty context and retained open cards', () => {
++  const node = (tag, text = '', cls = '') => ({ tag, text, cls, value: '', dataset: {}, children: [], classList: { add() {} }, append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; }, querySelectorAll() { return this.children.flatMap(n => n.children).filter(n => n.tag === 'details' && n.open); } });
++  const nodes = new Map(['wordList', 'dictionaryTag', 'dictionarySearch', 'clearDictionarySearch', 'count', 'empty'].map(id => [id, node('div')]));
++  const context = vm.createContext({ $: id => nodes.get(id), words: [legacyWord, newWord()], element: node, document: { createElement: node },
++    renderDictionaryTags() {}, cleanPartOfSpeech: v => v, partOfSpeechOptions: () => [['verb','Verb'], ['noun','Nomen']], creationDate: v => v, dateText: String,
++    appendExtraInfo() {}, renderStoredQuestion: () => node('div'), iconButton: () => node('button'), updateDuplicate() {} });
++  vm.runInContext(section('function render ()', 'function clearWordSearch ()'), context);
++  context.render(); assert.equal(nodes.get('count').textContent, '(2)');
++  nodes.get('wordList').children[0].children[0].open = true;
++  nodes.get('dictionaryTag').value = 'old'; context.render();
++  assert.equal(nodes.get('count').textContent, '(1)');
++  assert.equal(nodes.get('wordList').children[0].children[0].open, true);
++  nodes.get('dictionaryTag').value = ''; nodes.get('dictionarySearch').value = 'HAUS'; context.render();
++  assert.equal(nodes.get('wordList').children[0].children[0].dataset.wordId, 'new-word');
++  assert.match(nodes.get('wordList').children[0].children[0].children[1].children[0].text, /ще немає/);
++  nodes.get('dictionarySearch').value = 'missing'; context.render(); assert.equal(nodes.get('empty').hidden, false);
++});
++
++test('language switching no longer requires question editors and protects metadata drafts in both languages', async () => {
++  for (const language of ['de', 'en']) {
++    const nodes = new Map(['term','tagInput','wordPartOfSpeech'].map(id => [id, {value:''}]));
++    const calls = []; let confirmed = false;
++    const ctx = vm.createContext({ $: id => nodes.get(id) || null, LANGUAGE: language, LANGUAGE_KEY: 'language-key',
++      confirm: () => confirmed, window: { ltNavigateLanguage: target => calls.push(['navigate',target]) },
++      localStorage: { setItem: (key,value) => calls.push([key,value]) }, sessionStorage: { setItem: () => {} },
++      saveWorkspace() {}, currentTab: () => 'dictionary' });
++    vm.runInContext('let editing=null, draftTags=[], switchingLanguage=false, writeBusy=false, startedAt=null;'+section('function hasDraft ()', "$('languageDE').addEventListener"), ctx);
++    const target = language === 'de' ? 'en' : 'de';
++    nodes.get('term').value = 'draft'; await ctx.switchLanguage(target); assert.deepEqual(calls, []);
++    confirmed = true; await ctx.switchLanguage(target);
++    assert.deepEqual(calls, [['language-key',target], ['navigate',target]]);
++  }
++});
++
++test('dictionary export reads both language databases without discarding context or questionless words', async () => {
++  const words = [newWord(), legacyWord];
++  const names = [], closed = [];
++  globalThis.indexedDB = { open(name) {
++    names.push(name);
++    const request = { result: {
++      close() { closed.push(name); },
++      transaction(store, mode) {
++        assert.equal(store, 'dictionary'); assert.equal(mode, 'readonly');
++        const tx = { objectStore() { return { get(key) { assert.equal(key, 'current'); return { result: { words } }; } }; } };
++        queueMicrotask(() => tx.oncomplete()); return tx;
++      }
++    } };
++    queueMicrotask(() => request.onsuccess()); return request;
++  } };
++  try {
++    for (const lang of ['de','en']) {
++      const output = await createDictionaryExport(lang);
++      assert.deepEqual(output.words, words); assert.equal(output.language, lang);
++    }
++    assert.deepEqual(names, ['LanguageTrainerDB','LanguageTrainerDB-EN']);
++    assert.deepEqual(closed, names);
++  } finally { delete globalThis.indexedDB; }
++});

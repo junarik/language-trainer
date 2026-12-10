@@ -2,7 +2,7 @@
 // the source of truth; never write storage or change the learning algorithm.
 import { installLanguageMotion } from "./language-motion.js";
 
-const progressSelector = 'progress.q-answer-progress, #testProgress, #delayProgress';
+const progressSelector = '#testProgress, #delayProgress';
 const installed = new WeakSet();
 const node = (tag, cls, text) => {
   const el = document.createElement(tag);
@@ -23,13 +23,13 @@ function decorateProgress(root) {
     const fraction = Math.max(0, Math.min(1, bar.value / bar.max || 0));
     if (fraction === data.fraction) return;
     // Reset new rounds/timers without showing stale progress from the last run.
-    data.track.toggleAttribute('data-reset', data.kind !== 'budget' && fraction < data.fraction);
+    data.track.toggleAttribute('data-reset', fraction < data.fraction);
     data.fill.style.width = `${fraction * 100}%`;
     data.fraction = fraction;
   }
   function mount(bar) {
     if (bars.has(bar) || !root.contains(bar)) return;
-    const kind = bar.id === 'testProgress' ? 'test' : bar.id === 'delayProgress' ? 'delay' : 'budget';
+    const kind = bar.id === 'testProgress' ? 'test' : 'delay';
     const track = node('div', 'lt-progress');
     track.dataset.kind = kind;
     const fill = node('span', 'lt-progress-fill');
@@ -38,14 +38,13 @@ function decorateProgress(root) {
     fill.style.width = `${fraction * 100}%`;
     bars.set(bar, {track, fill, kind, fraction});
     if (!bar.hasAttribute('aria-label') && !bar.hasAttribute('aria-labelledby')) {
-      bar.setAttribute('aria-label', kind === 'test' ? 'Прогрес тесту' : kind === 'delay' ? 'Час до показу відповіді' : 'Використано місць для відповідей');
+      bar.setAttribute('aria-label', kind === 'test' ? 'Прогрес тесту' : 'Час до показу відповіді');
     }
     bar.before(track);
     track.append(bar, fill);
   }
   root.querySelectorAll(progressSelector).forEach(mount);
-  // The legacy script changes native value/max attributes, including on newly
-  // created question editors. One observer, no animation loops or timers.
+  // The legacy script changes native value/max attributes. One observer, no timers.
   const observer = new MutationObserver(records => {
     const changed = new Set();
     for (const record of records) {
