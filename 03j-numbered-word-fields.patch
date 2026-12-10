@@ -1,0 +1,248 @@
+diff --git a/README.md b/README.md
+index bebb169..d648ef1 100644
+--- a/README.md
++++ b/README.md
+@@ -162,4 +162,4 @@ References: https://developers.openai.com/siwc/token-sharing-open-source/sign-in
+ 
+ ### Practice with a pasted word list
+ 
+-In AI Training, select **Enter new words** and paste one word or expression per line (1–100 unique terms). Then select any available training mode. The full explicit list is used instead of the mode's dictionary filters and word count; question type, answer mechanics and answer-option preferences still apply. The connected ChatGPT and manual JSON flows share the same validator and test runner. The pasted list is session-only and does not create or modify dictionary entries; the existing dictionary-based selection is unchanged.
++In AI Training, select **Enter new words** and enter one word or expression in each numbered field (1–100 unique terms). Press Enter to add and focus the next field, use × to remove a field, or paste a multiline list to fill separate fields. Then select any available training mode. The full explicit list is used instead of the mode's dictionary filters and word count; question type, answer mechanics and answer-option preferences still apply. The connected ChatGPT and manual JSON flows share the same validator and test runner. The pasted list is session-only and does not create or modify dictionary entries; the existing dictionary-based selection is unchanged.
+diff --git a/src/components/training/ManualWordRows.jsx b/src/components/training/ManualWordRows.jsx
+new file mode 100644
+index 0000000..cb15959
+--- /dev/null
++++ b/src/components/training/ManualWordRows.jsx
+@@ -0,0 +1,64 @@
++import React, { useLayoutEffect, useRef } from 'react';
++import { uiText } from '../../i18n/index.js';
++import { splitManualWordRows, insertManualWordRow, removeManualWordRow, pasteManualWordRows } from '../../services/manualWordRows.js';
++
++export default function ManualWordRows({ draft, onDraft, busy, language, error }) {
++  const rows = splitManualWordRows(draft);
++  const inputs = useRef([]);
++  const nextFocus = useRef(null);
++  const examples = language === 'de' ? ['berücksichtigen', 'die Voraussetzung', 'in Betracht ziehen'] : ['overcome', 'resilience', 'take into account'];
++
++  function focusRow(index) {
++    inputs.current[index]?.focus();
++  }
++  useLayoutEffect(() => {
++    if (nextFocus.current !== null) {
++      focusRow(nextFocus.current);
++      nextFocus.current = null;
++    }
++  }, [draft]);
++
++  function applyEdit(edit) {
++    if (edit.draft === draft) focusRow(edit.focus);
++    else {
++      nextFocus.current = edit.focus;
++      onDraft(edit.draft);
++    }
++  }
++  function updateRow(index, value) {
++    const updated = [...rows];
++    updated[index] = value;
++    onDraft(updated.join('\n'));
++  }
++  function onKeyDown(event, index) {
++    if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
++    event.preventDefault();
++    applyEdit(insertManualWordRow(draft, index));
++  }
++  function onPaste(event, index) {
++    const text = event.clipboardData.getData('text/plain');
++    if (!/[\r\n]/.test(text)) return;
++    event.preventDefault();
++    const { selectionStart, selectionEnd } = event.currentTarget;
++    applyEdit(pasteManualWordRows(draft, index, text, selectionStart, selectionEnd));
++  }
++
++  return <>
++    <div role="group" aria-labelledby="training-manual-words-label" className="training-manual-rows">
++      {rows.map((value, index) => <div className="training-manual-row" key={index}>
++        <span className="training-row-number" aria-hidden="true">{index + 1}</span>
++        <input type="text" ref={element => { inputs.current[index] = element; }}
++          aria-label={uiText('Word or expression {0}', index + 1)}
++          aria-describedby="training-word-source-hint training-word-source-status"
++          aria-invalid={!!error} value={value} disabled={busy} spellCheck={false}
++          autoComplete="off" placeholder={examples[index] || uiText('Enter a word or expression')}
++          onChange={event => updateRow(index, event.target.value)}
++          onKeyDown={event => onKeyDown(event, index)} onPaste={event => onPaste(event, index)} />
++        <button type="button" className="training-remove-row" disabled={busy || (rows.length === 1 && !value)}
++          aria-label={uiText('Remove word {0}', index + 1)} onClick={() => applyEdit(removeManualWordRow(draft, index))}>×</button>
++      </div>)}
++    </div>
++    <button type="button" className="training-add-row" disabled={busy}
++      onClick={() => applyEdit(insertManualWordRow(draft, rows.length - 1))}>+ {uiText('Add word or expression')}</button>
++  </>;
++}
+diff --git a/src/components/training/TrainingWordSource.jsx b/src/components/training/TrainingWordSource.jsx
+index 76d357b..0bce66c 100644
+--- a/src/components/training/TrainingWordSource.jsx
++++ b/src/components/training/TrainingWordSource.jsx
+@@ -1,4 +1,5 @@
+ import React from 'react';
++import ManualWordRows from './ManualWordRows.jsx';
+ import { uiText } from '../../i18n/index.js';
+ import { AI_MAX_WORDS } from '../../services/aiTraining.js';
+ 
+@@ -11,10 +12,10 @@ export default function TrainingWordSource({ mode, onMode, draft, onDraft, count
+       <button type="button" aria-pressed={manual} disabled={busy} onClick={() => onMode('manual')}>{uiText('Enter new words')}</button>
+     </div>
+     {manual && <div className="training-source-input">
+-      <label htmlFor="training-manual-words">{uiText('Words and expressions')}</label>
+-      <textarea id="training-manual-words" rows={5} value={draft} disabled={busy} spellCheck={false} aria-invalid={!!error} aria-describedby="training-word-source-hint training-word-source-status" placeholder={language === 'de' ? 'berücksichtigen\ndie Voraussetzung\nin Betracht ziehen' : 'overcome\nresilience\ntake into account'} onChange={event => onDraft(event.target.value)} />
++      <div id="training-manual-words-label" className="training-source-label">{uiText('Words and expressions')}</div>
++      <ManualWordRows draft={draft} onDraft={onDraft} busy={busy} language={language} error={error} />
+       <div id="training-word-source-status" className={error ? 'bad' : 'training-source-count'} aria-live="polite">{error || uiText('{0} / {1} unique words', count, AI_MAX_WORDS)}</div>
+-      <p className="hint" id="training-word-source-hint">{uiText('One word or expression per line. All entered words will be used, regardless of the dictionary filters or word count settings.')}</p>
++      <p className="hint" id="training-word-source-hint">{uiText('Press Enter to add a new field. Paste a list to fill multiple fields at once.')}</p>
+       <p className="hint">{uiText('This list is for the current test only. It does not change your dictionary.')}</p>
+     </div>}
+   </section>;
+diff --git a/src/components/training/training-presets.css b/src/components/training/training-presets.css
+index 60e29e6..92bd45a 100644
+--- a/src/components/training/training-presets.css
++++ b/src/components/training/training-presets.css
+@@ -49,7 +49,15 @@
+ .trainer-shell .training-source-switch button {min-height:40px;padding:8px 14px;}
+ .trainer-shell .training-source-switch button[aria-pressed=true] {background:var(--green-soft);border-color:#b5dcd5;color:var(--green-dark);}
+ .training-source-input {margin-top:14px;}
+-.training-source-input label {display:block;margin-bottom:6px;font-weight:650;}
+-#aiTraining .training-source-input textarea {font:inherit;font-size:14px;min-height:120px;}
++.training-source-label {margin-bottom:8px;font-weight:650;}
++.training-manual-rows {display:grid;gap:7px;}
++.training-manual-row {display:grid;grid-template-columns:30px minmax(0,1fr) 36px;gap:8px;align-items:center;}
++.training-row-number {display:grid;place-items:center;min-height:30px;border-radius:7px;background:#f0f3f5;color:var(--muted);font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;}
++#aiTraining .training-manual-row input {width:100%;min-width:0;min-height:40px;padding:8px 12px;font:inherit;}
++.trainer-shell .training-remove-row {width:36px;min-height:36px;padding:0;display:grid;place-items:center;font-size:19px;font-weight:400;color:var(--muted);background:#fff;}
++.trainer-shell .training-remove-row:not(:disabled):hover {color:var(--red);}
++.trainer-shell .training-remove-row:disabled {opacity:.4;}
++.trainer-shell .training-add-row {margin-top:8px;min-height:36px;padding:6px 12px;color:var(--green-dark);background:var(--green-soft);font-size:13px;}
++@media (max-width:520px) {.training-manual-row {grid-template-columns:25px minmax(0,1fr) 36px;gap:5px;}#aiTraining .training-manual-row input {font-size:16px;}}
+ .training-source-count {margin-top:6px;color:var(--green-dark);font-size:13px;font-weight:650;}
+ .training-source-input .bad {margin-top:6px;}
+diff --git a/src/i18n/de.js b/src/i18n/de.js
+index db630cc..dc69022 100644
+--- a/src/i18n/de.js
++++ b/src/i18n/de.js
+@@ -525,11 +525,15 @@ export default Object.freeze({
+   "Enter new words": "Neue Wörter eingeben",
+   "Words and expressions": "Wörter und Ausdrücke",
+   "{0} / {1} unique words": "{0} / {1} unterschiedliche Wörter",
+-  "One word or expression per line. All entered words will be used, regardless of the dictionary filters or word count settings.": "Ein Wort oder Ausdruck pro Zeile. Alle eingegebenen Wörter werden unabhängig von Wörterbuchfiltern und der eingestellten Wortanzahl verwendet.",
+   "This list is for the current test only. It does not change your dictionary.": "Diese Liste gilt nur für den aktuellen Test. Dein Wörterbuch bleibt unverändert.",
+   "Each word or expression must be plain text, up to 300 characters.": "Jedes Wort oder jeder Ausdruck muss Klartext mit höchstens 300 Zeichen sein.",
+   "Enter no more than {0} different words or expressions.": "Gib höchstens {0} verschiedene Wörter oder Ausdrücke ein.",
+   "Enter at least one word or expression.": "Gib mindestens ein Wort oder einen Ausdruck ein.",
+   "Practice the words you enter.": "Übe die Wörter, die du eingibst.",
+   "Enter words to begin.": "Gib Wörter ein, um zu beginnen.",
++  "Word or expression {0}": "Wort oder Ausdruck {0}",
++  "Remove word {0}": "Wort {0} entfernen",
++  "Add word or expression": "Wort oder Ausdruck hinzufügen",
++  "Enter a word or expression": "Wort oder Ausdruck eingeben",
++  "Press Enter to add a new field. Paste a list to fill multiple fields at once.": "Drücke die Eingabetaste für ein neues Feld. Füge eine Liste ein, um mehrere Felder auf einmal auszufüllen.",
+ });
+diff --git a/src/i18n/uk.js b/src/i18n/uk.js
+index acee788..7972bfa 100644
+--- a/src/i18n/uk.js
++++ b/src/i18n/uk.js
+@@ -525,11 +525,15 @@ export default Object.freeze({
+   "Enter new words": "Ввести нові слова",
+   "Words and expressions": "Слова та вирази",
+   "{0} / {1} unique words": "{0} / {1} унікальних слів",
+-  "One word or expression per line. All entered words will be used, regardless of the dictionary filters or word count settings.": "Одне слово або вираз на рядок. Усі введені слова буде використано незалежно від фільтрів словника та налаштувань кількості слів.",
+   "This list is for the current test only. It does not change your dictionary.": "Цей список лише для поточного тесту. Він не змінює словник.",
+   "Each word or expression must be plain text, up to 300 characters.": "Кожне слово або вираз має бути звичайним текстом довжиною до 300 символів.",
+   "Enter no more than {0} different words or expressions.": "Введи не більше {0} різних слів або виразів.",
+   "Enter at least one word or expression.": "Введи хоча б одне слово або вираз.",
+   "Practice the words you enter.": "Вивчай слова, які ти вводиш.",
+   "Enter words to begin.": "Введи слова, щоб почати.",
++  "Word or expression {0}": "Слово або вираз {0}",
++  "Remove word {0}": "Видалити слово {0}",
++  "Add word or expression": "Додати слово або вираз",
++  "Enter a word or expression": "Введи слово або вираз",
++  "Press Enter to add a new field. Paste a list to fill multiple fields at once.": "Натисни Enter, щоб додати нове поле. Встав список, щоб заповнити кілька полів одразу.",
+ });
+diff --git a/src/services/manualWordRows.js b/src/services/manualWordRows.js
+new file mode 100644
+index 0000000..139b1a9
+--- /dev/null
++++ b/src/services/manualWordRows.js
+@@ -0,0 +1,29 @@
++// The editor keeps its draft as newline-separated text so the existing
++// word parser and both generation paths continue to receive the same input.
++export function splitManualWordRows(draft) {
++  return draft.split(/\r\n|\n|\r/);
++}
++
++export function insertManualWordRow(draft, index) {
++  const rows = splitManualWordRows(draft);
++  // Avoid accumulating empty rows when Enter is pressed repeatedly.
++  if (!rows[index].trim()) return { draft, focus: Math.min(index + 1, rows.length - 1) };
++  if (index + 1 < rows.length && !rows[index + 1].trim()) return { draft, focus: index + 1 };
++  rows.splice(index + 1, 0, '');
++  return { draft: rows.join('\n'), focus: index + 1 };
++}
++
++export function removeManualWordRow(draft, index) {
++  const rows = splitManualWordRows(draft);
++  rows.splice(index, 1);
++  if (!rows.length) rows.push('');
++  return { draft: rows.join('\n'), focus: Math.min(index, rows.length - 1) };
++}
++
++export function pasteManualWordRows(draft, index, text, start, end) {
++  const rows = splitManualWordRows(draft);
++  const current = rows[index];
++  const pasted = splitManualWordRows(current.slice(0, start) + text + current.slice(end));
++  rows.splice(index, 1, ...pasted);
++  return { draft: rows.join('\n'), focus: index + pasted.length - 1 };
++}
+diff --git a/tests/manual-word-rows.test.mjs b/tests/manual-word-rows.test.mjs
+new file mode 100644
+index 0000000..e603b7b
+--- /dev/null
++++ b/tests/manual-word-rows.test.mjs
+@@ -0,0 +1,39 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { splitManualWordRows, insertManualWordRow, removeManualWordRow, pasteManualWordRows } from '../src/services/manualWordRows.js';
++import { parseManualTrainingWords } from '../src/services/manualTrainingWords.js';
++import { translate } from '../src/i18n/index.js';
++
++test('an empty draft renders one field; Enter on a filled field creates and focuses the next field', () => {
++  assert.deepEqual(splitManualWordRows(''), ['']);
++  assert.deepEqual(insertManualWordRow('in Betracht ziehen', 0), { draft: 'in Betracht ziehen\n', focus: 1 });
++  assert.deepEqual(insertManualWordRow('in Betracht ziehen\n', 1), { draft: 'in Betracht ziehen\n', focus: 1 });
++});
++test('Enter inserts after the current field without losing later words and reuses an empty next field', () => {
++  assert.deepEqual(insertManualWordRow('one\nthree', 0), { draft: 'one\n\nthree', focus: 1 });
++  assert.deepEqual(insertManualWordRow('one\n\nthree', 0), { draft: 'one\n\nthree', focus: 1 });
++});
++test('removing a field preserves the other words and leaves at least one editable field', () => {
++  assert.deepEqual(removeManualWordRow('one\ntwo\nthree', 1), { draft: 'one\nthree', focus: 1 });
++  assert.deepEqual(removeManualWordRow('one\ntwo', 1), { draft: 'one', focus: 0 });
++  assert.deepEqual(removeManualWordRow('one', 0), { draft: '', focus: 0 });
++});
++test('multiline paste creates separate fields and preserves multiword expressions and other rows', () => {
++  const result = pasteManualWordRows('old\nexisting', 0, 'die Voraussetzung\r\nin Betracht ziehen\nberücksichtigen', 0, 3);
++  assert.deepEqual(result, { draft: 'die Voraussetzung\nin Betracht ziehen\nberücksichtigen\nexisting', focus: 2 });
++  assert.deepEqual(parseManualTrainingWords(result.draft).map(w => w.term), ['die Voraussetzung', 'in Betracht ziehen', 'berücksichtigen', 'existing']);
++  assert.deepEqual(pasteManualWordRows('take account\nnext', 0, 'into\n', 5, 5), { draft: 'take into\naccount\nnext', focus: 1 });
++});
++test('the existing parser still controls duplicate and limit validation, not the editor', () => {
++  const draft = pasteManualWordRows('', 0, '1. overcome\n2. overcome\n3. take into account', 0, 0).draft;
++  assert.deepEqual(parseManualTrainingWords(draft).map(w => w.term), ['overcome', 'take into account']);
++  const long = pasteManualWordRows('', 0, Array.from({length:101}, (_, i) => `word-${i}`).join('\n'), 0, 0);
++  assert.equal(splitManualWordRows(long.draft).length, 101);
++  assert.throws(() => parseManualTrainingWords(long.draft), /no more than 100/);
++});
++test('numbered fields and buttons have labels in every interface language', () => {
++  assert.equal(translate('en', 'Word or expression {0}', 3), 'Word or expression 3');
++  assert.equal(translate('de', 'Word or expression {0}', 3), 'Wort oder Ausdruck 3');
++  assert.equal(translate('uk', 'Word or expression {0}', 3), 'Слово або вираз 3');
++  for (const locale of ['de', 'uk']) assert.notEqual(translate(locale, 'Add word or expression'), 'Add word or expression');
++});
