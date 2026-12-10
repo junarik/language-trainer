@@ -50,7 +50,7 @@
 .trainer-shell .training-source-switch button[aria-pressed=true] {background:var(--green-soft);border-color:#b5dcd5;color:var(--green-dark);}
 .training-source-input {margin-top:14px;}
 .training-source-label {margin-bottom:8px;font-weight:650;}
-.training-manual-rows {display:grid;gap:7px;}
+.training-manual-rows {display:grid;align-content:start;gap:7px;max-height:min(340px,42vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:2px 6px 2px 2px;}
 .training-manual-row {display:grid;grid-template-columns:30px minmax(0,1fr) 36px;gap:8px;align-items:center;}
 .training-row-number {display:grid;place-items:center;min-height:30px;border-radius:7px;background:#f0f3f5;color:var(--muted);font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;}
 #aiTraining .training-manual-row input {width:100%;min-width:0;min-height:40px;padding:8px 12px;font:inherit;}
@@ -61,3 +61,10 @@
 @media (max-width:520px) {.training-manual-row {grid-template-columns:25px minmax(0,1fr) 36px;gap:5px;}#aiTraining .training-manual-row input {font-size:16px;}}
 .training-source-count {margin-top:6px;color:var(--green-dark);font-size:13px;font-weight:650;}
 .training-source-input .bad {margin-top:6px;}
+
+.training-source-heading {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px;}
+.training-source-heading .training-source-label {margin:0;}
+.trainer-shell .training-image-import {display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:7px 12px;color:var(--green-dark);background:var(--green-soft);font-size:13px;font-weight:650;}
+.training-image-hint {margin:0 0 10px;}
+.training-image-status {margin:6px 0 10px;font-size:13px;color:var(--green-dark);}
+.training-image-status.bad {color:var(--red);}

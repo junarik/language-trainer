@@ -2,10 +2,11 @@ import { uiText } from "../i18n/index.js";
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AI_TYPES, AI_MODES, AI_MAX_IMPORT_BYTES, makeAIRequest, buildAIPrompt, parseAIExercises } from '../services/aiTraining.js';
 import './AITraining.css';
-import { chatgptStatus, watchConnection, generateWithChatGPT } from '../services/chatgptConnection.js';
+import { chatgptStatus, watchConnection, generateWithChatGPT, extractWordsWithChatGPT } from '../services/chatgptConnection.js';
 import TrainingPresetGrid from '../components/training/TrainingPresetGrid.jsx';
 import TrainingWordSource from '../components/training/TrainingWordSource.jsx';
 import { parseManualTrainingWords, makeManualTrainingRequest } from '../services/manualTrainingWords.js';
+import { readWordImage, mergeExtractedWords } from '../services/wordImageImport.js';
 import { readPresets, presetRequestOptions } from '../services/trainingPresets.js';
 import '../components/training/training-presets.css';
 
@@ -22,6 +23,9 @@ export default function AITraining() {
   const [configs, setConfigs] = useState(readPresets);
   const [wordSource, setWordSource] = useState('dictionary');
   const [manualDraft, setManualDraft] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const [photoNotice, setPhotoNotice] = useState('');
   const manual = wordSource === 'manual';
   const manualInput = useMemo(() => {
     try { return { words: parseManualTrainingWords(manualDraft), error: '' }; }
@@ -76,6 +80,22 @@ export default function AITraining() {
       }
     } catch (err) {setError(err.message);} finally {busyRef.current = false;setBusy(false);}
   }
+  async function importWordImage(file) {
+    if (!file || busyRef.current || !manual || !source) return;
+    busyRef.current = true;setPhotoBusy(true);setPhotoError('');setPhotoNotice('');
+    try {
+      const image = await readWordImage(file);
+      const state = await chatgptStatus();setConnection(state);
+      if (!state.connected) throw Error(uiText('Connect ChatGPT in Settings first.'));
+      if (state.activeId !== connection.activeId) throw Error(uiText('The ChatGPT account changed. Start the test again.'));
+      const text = await extractWordsWithChatGPT(image, source.language, state.activeId);
+      const result = mergeExtractedWords(manualDraft, text);
+      setManualDraft(result.draft);
+      setPhotoNotice(result.added ? uiText('Added {0} words from the image. Review and edit the list before starting.', result.added)
+        : uiText(result.found ? 'All recognized words are already in your list.' : 'No readable vocabulary found in the image.'));
+    } catch (err) {setPhotoError(err.message);}
+    finally {busyRef.current = false;setPhotoBusy(false);}
+  }
   async function copyPrompt() {
     try { await navigator.clipboard.writeText(prompt);setNotice(uiText("Prompt copied. Paste it into ChatGPT.")); }
     catch { if (promptDetailsRef.current) promptDetailsRef.current.open = true; promptRef.current?.focus();promptRef.current?.select();setNotice(uiText("Copy the selected prompt manually (Ctrl+C).")); }
@@ -96,6 +116,7 @@ export default function AITraining() {
     finally{busyRef.current = false;setBusy(false);}
   }
   function startRun() {
+    if (busyRef.current) return;
     try {window.languageTrainer.startAI(request, raw);setError('');}
     catch (err) {setError(err.message);}
   }
@@ -108,20 +129,22 @@ export default function AITraining() {
         {prompt.length > 80000 && <p className="hint">{uiText("The prompt is large. If ChatGPT cannot accept it, reduce the word count.")}</p>}
         <p className="hint">{uiText("Paste the prompt into your chat, send it and return here with the JSON. Settings changes apply after generating a new prompt. Do not reload before finishing the session.")}</p>
       </div>}
-      {request && !automatic && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Import exercises")}</h2>{questions && <button type="button" className="primary" disabled={busy} onClick={startRun}>{uiText("Start AI test ·") + " "}{questions.length}</button>}</div>
-        <div className="actions"><button type="button" onClick={()=>validate(raw)} disabled={busy || !raw.trim()}>{uiText("Validate and import")}</button><label className="ai-upload">{uiText("Upload JSON")}<input type="file" accept=".json,application/json,text/plain" disabled={busy} onChange={fileImport}/></label></div>
-        <label htmlFor="aiJSON">{uiText("Paste the JSON response")}</label><textarea id="aiJSON" rows={6} value={raw} disabled={busy} onChange={e=>{setRaw(e.target.value);setQuestions(null);setNotice('');setError('');}} spellCheck={false} placeholder="{ ... }" />
+      {request && !automatic && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Import exercises")}</h2>{questions && <button type="button" className="primary" disabled={busy || photoBusy} onClick={startRun}>{uiText("Start AI test ·") + " "}{questions.length}</button>}</div>
+        <div className="actions"><button type="button" onClick={()=>validate(raw)} disabled={busy || photoBusy || !raw.trim()}>{uiText("Validate and import")}</button><label className="ai-upload">{uiText("Upload JSON")}<input type="file" accept=".json,application/json,text/plain" disabled={busy || photoBusy} onChange={fileImport}/></label></div>
+        <label htmlFor="aiJSON">{uiText("Paste the JSON response")}</label><textarea id="aiJSON" rows={6} value={raw} disabled={busy || photoBusy} onChange={e=>{setRaw(e.target.value);setQuestions(null);setNotice('');setError('');}} spellCheck={false} placeholder="{ ... }" />
         <p className="hint">{uiText("Import does not add or modify words in the dictionary.")}</p>
       </div>}
-      {request && automatic && <div className="card ai-training"><p role="status">{uiText(busy?'Generating your test with ChatGPT…':questions?'Your test is ready.':'Automatic generation did not finish.')}</p><div className="actions">{questions&&<button className="primary" disabled={busy} onClick={startRun}>{uiText('Start AI test ·')} {questions.length}</button>}<button disabled={busy} onClick={()=>setAutomatic(false)}>{uiText('Use manual generation')}</button></div></div>}
+      {request && automatic && <div className="card ai-training"><p role="status">{uiText(busy?'Generating your test with ChatGPT…':questions?'Your test is ready.':'Automatic generation did not finish.')}</p><div className="actions">{questions&&<button className="primary" disabled={busy || photoBusy} onClick={startRun}>{uiText('Start AI test ·')} {questions.length}</button>}<button disabled={busy || photoBusy} onClick={()=>setAutomatic(false)}>{uiText('Use manual generation')}</button></div></div>}
       <div className="ai-training training-home">
         <TrainingPresetGrid manualCount={manual ? manualInput.words.length : null}
           connected={connection.connected} onConnect={()=>window.languageTrainer.showTab('settings')}
-          source={source} configs={configs} busy={busy} onGenerate={generate}
+          source={source} configs={configs} busy={busy || photoBusy} onGenerate={generate}
           onSettings={() => {window.languageTrainer.showTab('trainingSettings');document.getElementById('trainingSettings')?.scrollIntoView?.({block:'start'});}}>
           <TrainingWordSource mode={wordSource} onMode={setWordSource} draft={manualDraft}
             onDraft={setManualDraft} count={manualInput.words.length} error={manualInput.error}
-            busy={busy} language={source?.language} />
+            busy={busy || photoBusy} language={source?.language}
+            connected={connection.connected} photoBusy={photoBusy} photoError={photoError} photoNotice={photoNotice}
+            onImage={importWordImage} />
         </TrainingPresetGrid>
       </div>
     </>

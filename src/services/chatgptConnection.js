@@ -1,7 +1,7 @@
 import { uiText } from '../i18n/index.js';
 const EVENT='trainer:chatgpt-connection';
 export const MODEL_KEY='language-trainer-chatgpt-model';
-const messages={account_changed:'The ChatGPT account changed. Start the test again.',sign_in_pending:'A ChatGPT sign-in is already in progress.',not_connected:'Connect ChatGPT in Settings first.', permission_denied:'ChatGPT plan usage permission is missing.', reauthorize:'Sign in to ChatGPT again.', usage_limit:'ChatGPT usage limit reached. Manage your usage in ChatGPT.', network_error:'Could not reach OpenAI. Check your connection.', generation_failed:'ChatGPT did not finish generating the test.', sign_in_expired:'Sign-in expired. Try again.', consent_denied:'ChatGPT authorization was declined.', revocation_unconfirmed:'Signed out locally. Remote revocation was not confirmed; disconnect in ChatGPT settings.', no_models:'No eligible ChatGPT models are available.', invalid_model:'Select an available ChatGPT model.', invalid_identity:'ChatGPT identity verification failed.'};
+const messages={word_image_rejected:'ChatGPT could not process the image. Try another image or a model that supports images.',invalid_word_image:'Choose a JPEG, PNG or WebP image.',word_image_too_large:'Image too large: maximum 5 MB.',account_changed:'The ChatGPT account changed. Start the test again.',sign_in_pending:'A ChatGPT sign-in is already in progress.',not_connected:'Connect ChatGPT in Settings first.', permission_denied:'ChatGPT plan usage permission is missing.', reauthorize:'Sign in to ChatGPT again.', usage_limit:'ChatGPT usage limit reached. Manage your usage in ChatGPT.', network_error:'Could not reach OpenAI. Check your connection.', generation_failed:'ChatGPT did not finish generating the test.', sign_in_expired:'Sign-in expired. Try again.', consent_denied:'ChatGPT authorization was declined.', revocation_unconfirmed:'Signed out locally. Remote revocation was not confirmed; disconnect in ChatGPT settings.', no_models:'No eligible ChatGPT models are available.', invalid_model:'Select an available ChatGPT model.', invalid_identity:'ChatGPT identity verification failed.'};
 export const connectionMessage=code=>uiText(messages[code]||'ChatGPT connection failed. Try again.');
 export function isLocalChatGPT() { return ['127.0.0.1','localhost'].includes(globalThis.location?.hostname) && globalThis.location?.port==='5173'; }
 export async function chatgptCall(action, body) {
@@ -13,10 +13,16 @@ export async function chatgptCall(action, body) {
 export async function chatgptStatus() { try {return await chatgptCall('status');} catch{return {available:false,connected:false,profiles:[]};} }
 export function announceConnection() { window.dispatchEvent(new Event(EVENT)); }
 export function watchConnection(callback) { window.addEventListener(EVENT,callback);window.addEventListener('focus',callback);return ()=>{window.removeEventListener(EVENT,callback);window.removeEventListener('focus',callback);}; }
-export async function generateWithChatGPT(prompt, profileId) {
+async function selectedModel() {
   const models=await chatgptCall('models');
   const selected=localStorage.getItem(MODEL_KEY);
   const model=models.find(m=>m.slug===selected)||models[0];
   if(!model) throw Error(connectionMessage('no_models'));
-  return (await chatgptCall('generate',{prompt,model:model.slug,profileId})).text;
+  return model.slug;
+}
+export async function generateWithChatGPT(prompt, profileId) {
+  return (await chatgptCall('generate',{prompt,model:await selectedModel(),profileId})).text;
+}
+export async function extractWordsWithChatGPT(image, language, profileId) {
+  return (await chatgptCall('extract-words',{image,language,model:await selectedModel(),profileId})).text;
 }

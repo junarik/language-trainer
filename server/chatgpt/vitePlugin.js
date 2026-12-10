@@ -1,15 +1,16 @@
 import { createConnection } from './connection.js';
 import { CALLBACK, ConnectionError } from './protocol.js';
+import { MAX_IMAGE_REQUEST_BYTES } from './wordImage.js';
 
 const PREFIX='/api/chatgpt/';
 export function isLocalRequest(req, port) {
   const origin=`http://${req.headers.host}`;
   return [`127.0.0.1:${port}`,`localhost:${port}`].includes(req.headers.host) && (!req.headers.origin || req.headers.origin===origin) && (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site']==='same-origin') && req.headers['x-language-trainer']==='1';
 }
-async function readBody(req) {
+async function readBody(req, limit = 2*1024*1024) {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new ConnectionError('invalid_request');
   let length=0; const chunks=[];
-  for await (const chunk of req) { length+=chunk.length; if(length>2*1024*1024) throw new ConnectionError('invalid_request',413); chunks.push(chunk); }
+  for await (const chunk of req) { length+=chunk.length; if(length>limit) throw new ConnectionError('invalid_request',413); chunks.push(chunk); }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new ConnectionError('invalid_request'); }
 }
 function reply(res, status, value) { res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value)); }
@@ -34,12 +35,13 @@ export function chatgptLocalPlugin() {
         if(req.method==='GET' && action==='status') return reply(res,200,await connection.status());
         if(req.method==='GET' && action==='models') return reply(res,200,await connection.listModels());
         if(req.method!=='POST') return reply(res,405,{error:'invalid_request'});
-        const body=await readBody(req);
+        const body=await readBody(req, action==='extract-words' ? MAX_IMAGE_REQUEST_BYTES : undefined);
         if(action==='connect') return reply(res,200,await connection.begin(`http://127.0.0.1:${port}`,body.profileId));
         if(action==='select') await connection.select(body.profileId);
         else if(action==='disconnect') await connection.disconnect();
         else if(action==='cancel') await connection.cancel();
         else if(action==='generate') return reply(res,200,{text:await connection.generate(body.prompt,body.model,body.profileId)});
+        else if(action==='extract-words') return reply(res,200,{text:await connection.extractWords(body.image,body.language,body.model,body.profileId)});
         else return reply(res,404,{error:'invalid_request'});
         return reply(res,200,await connection.status());
       } catch(error) { return reply(res,error instanceof ConnectionError?error.status:500,{error:error instanceof ConnectionError?error.code:'local_error'}); }

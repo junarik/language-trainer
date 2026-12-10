@@ -163,3 +163,7 @@ References: https://developers.openai.com/siwc/token-sharing-open-source/sign-in
 ### Practice with a pasted word list
 
 In AI Training, select **Enter new words** and enter one word or expression in each numbered field (1–100 unique terms). Press Enter to add and focus the next field, use × to remove a field, or paste a multiline list to fill separate fields. Then select any available training mode. The full explicit list is used instead of the mode's dictionary filters and word count; question type, answer mechanics and answer-option preferences still apply. The connected ChatGPT and manual JSON flows share the same validator and test runner. The pasted list is session-only and does not create or modify dictionary entries; the existing dictionary-based selection is unchanged.
+
+### Import vocabulary from a photo
+
+In **AI Training → Enter new words**, choose **Import words from image** (JPEG, PNG or WebP, up to 5 MB). The photo is sent to the connected ChatGPT account with the selected study language, using the currently selected model. Review the recognized words in the numbered fields before starting a test; nothing is added to the dictionary and no test starts automatically. Imports append new terms without replacing existing entries or silently truncating the 100-word limit. The word list scrolls within its own bounded area. Image import requires a local ChatGPT connection and a model that accepts image input; if a model rejects an image, try a vision-capable model in Settings. Image data is not persisted by Language Trainer.

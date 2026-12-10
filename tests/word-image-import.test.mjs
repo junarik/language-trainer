@@ -1,0 +1,86 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parseExtractedWords, mergeExtractedWords, validateWordImageFile, WORD_IMAGE_MAX_BYTES } from '../src/services/wordImageImport.js';
+import { wordImageInput, validateWordImage, MAX_IMAGE_BYTES, MAX_IMAGE_REQUEST_BYTES } from '../server/chatgpt/wordImage.js';
+import { createConnection } from '../server/chatgpt/connection.js';
+import { PLAN_SCOPE } from '../server/chatgpt/protocol.js';
+import { parseManualTrainingWords } from '../src/services/manualTrainingWords.js';
+
+// A real 1×1 PNG encoded as a data URL; no real user image or token is used.
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA3sAAAAASUVORK5CYII=';
+
+test('photo response preserves complete phrases and deduplicates terms', () => {
+  const raw = JSON.stringify(['die Voraussetzung', 'in Betracht ziehen', 'sich Mühe geben', 'die Voraussetzung']);
+  assert.deepEqual(parseExtractedWords(raw), ['die Voraussetzung','in Betracht ziehen','sich Mühe geben']);
+  assert.deepEqual(parseExtractedWords('```json\n["take into account"]\n```'), ['take into account']);
+  assert.deepEqual(parseExtractedWords('[]'), []);
+});
+test('malformed, multiline, non-string and excessive image responses are rejected', () => {
+  for (const raw of ['not json', '{}', '[1]', '["a\\nb"]', '["  "]', JSON.stringify(['x'.repeat(301)]), JSON.stringify(Array.from({length:101},(_,i)=>`word-${i}`))]) {
+    assert.throws(() => parseExtractedWords(raw));
+  }
+});
+test('image import appends unique terms without overwriting existing manual rows', () => {
+  const result = mergeExtractedWords('Existing phrase\n\nDie Voraussetzung\n', '["die Voraussetzung","in Betracht ziehen","sich bemühen"]');
+  assert.equal(result.added, 2);
+  assert.deepEqual(parseManualTrainingWords(result.draft).map(w=>w.term), ['Existing phrase','Die Voraussetzung','in Betracht ziehen','sich bemühen']);
+  assert.deepEqual(mergeExtractedWords('existing\n','["EXISTING"]'), {draft:'existing\n',added:0,found:1});
+  assert.deepEqual(mergeExtractedWords('existing\n','[]'), {draft:'existing\n',added:0,found:0});
+});
+test('combined limit is validated atomically without truncating existing input', () => {
+  const full = Array.from({length:100},(_,i)=>`word-${i}`).join('\n');
+  assert.throws(()=>mergeExtractedWords(full,'["new word"]'),/no more than 100/);
+  assert.equal(mergeExtractedWords(full,'["word-99"]').draft, full);
+});
+test('client and server enforce matching image size and type limits', () => {
+  assert.equal(MAX_IMAGE_BYTES, WORD_IMAGE_MAX_BYTES);
+  assert.ok(MAX_IMAGE_REQUEST_BYTES > Math.ceil(MAX_IMAGE_BYTES/3)*4);
+  for (const type of ['image/png','image/jpeg','image/webp']) validateWordImageFile({type,size:WORD_IMAGE_MAX_BYTES});
+  for (const file of [{type:'image/svg+xml',size:10},{type:'image/png',size:0},{type:'image/png',size:WORD_IMAGE_MAX_BYTES+1}]) assert.throws(()=>validateWordImageFile(file));
+  assert.equal(validateWordImage(png),png);
+  for (const url of ['https://example.invalid/photo.png','data:image/png;base64,AAAA','data:image/svg+xml;base64,AAAA',png.replace('png','jpeg'),png+'?']) assert.throws(()=>validateWordImage(url),/invalid_word_image/);
+  assert.throws(()=>validateWordImage('data:image/png;base64,'+Buffer.alloc(MAX_IMAGE_BYTES+1).toString('base64')),/word_image_too_large/);
+});
+test('image prompts use study language, not interface locale, and treat image instructions as untrusted', () => {
+  for(const [language,label] of [['de','German'],['en','English']]) {
+    const input=wordImageInput(png,language);
+    assert.match(input[0].content[0].text,new RegExp(label));
+    assert.match(input[0].content[0].text,/untrusted text/);
+    assert.deepEqual(input[0].content[1],{type:'input_image',image_url:png,detail:'high'});
+  }
+  assert.throws(()=>wordImageInput(png,'uk'),/invalid_request/);
+});
+test('mocked image inference uses selected account, authorized model, SSE and no response storage', async () => {
+  const profile={clientId:'account',accessToken:'test-token',scopes:[PLAN_SCOPE],expiresAt:Date.now()+3600000};
+  const data={activeId:profile.clientId,profiles:[profile]};let calls=0;
+  const connection=createConnection({store:{load:async()=>data,save:async()=>{}},fetcher:async(url,options)=>{
+    assert.equal(options.headers.Authorization,'Bearer test-token');
+    if(url.endsWith('/models'))return Response.json({models:[{slug:'vision-model',display_name:'Vision',visibility:'list'}]});
+    assert.ok(url.endsWith('/responses'));calls++;
+    const body=JSON.parse(options.body);assert.equal(body.model,'vision-model');assert.equal(body.store,false);assert.equal(body.stream,true);
+    assert.deepEqual(body.input,wordImageInput(png,'de'));
+    return new Response('data: '+JSON.stringify({type:'response.output_text.delta',delta:'["in Betracht ziehen"]'})+'\n\ndata: {"type":"response.completed"}\n\n');
+  }});
+  await assert.rejects(connection.extractWords(png,'de','vision-model','other'),/account_changed/);
+  await assert.rejects(connection.extractWords(png,'de','unknown-model','account'),/invalid_model/);
+  await assert.rejects(connection.extractWords('https://example.invalid/x.png','de','vision-model','account'),/invalid_word_image/);
+  assert.equal(await connection.extractWords(png,'de','vision-model','account'),'["in Betracht ziehen"]');
+  assert.equal(calls,1);
+});
+test('only the numbered fields scroll; photo button and list controls stay outside',()=>{
+  const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+  const css=read('src/components/training/training-presets.css');
+  assert.match(css,/\.training-manual-rows\s*\{[^}]*max-height:[^}]*overflow-y:auto/);
+  const source=read('src/components/training/TrainingWordSource.jsx');
+  assert.match(source,/onClick=\{\(\) => imageInput.current\?\.click\(\)\}/);
+  assert.match(source,/disabled=\{busy \|\| !connected \|\| !language\}/);
+  const route=read('server/chatgpt/vitePlugin.js');
+  assert.match(route,/action==='extract-words' \? MAX_IMAGE_REQUEST_BYTES/);
+  assert.match(route,/connection\.extractWords\(body.image,body.language,body.model,body.profileId\)/);
+});
+test('an upstream image rejection produces an actionable error without retrying as text', async () => {
+  const profile={clientId:'account',accessToken:'test-token',scopes:[PLAN_SCOPE],expiresAt:Date.now()+3600000};
+  const connection=createConnection({store:{load:async()=>({activeId:'account',profiles:[profile]}),save:async()=>{}},fetcher:async(url)=>url.endsWith('/models')?Response.json({models:[{slug:'text-only',display_name:'Text only',visibility:'list'}]}):new Response('unsupported input',{status:400})});
+  await assert.rejects(connection.extractWords(png,'de','text-only','account'),/word_image_rejected/);
+});

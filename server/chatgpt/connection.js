@@ -1,5 +1,6 @@
 import { authorization, callbackGrant, verifyIdentity, tokenRecord, collectResponse, ISSUER, RESOURCE, PLAN_SCOPE, ConnectionError } from './protocol.js';
 import { createStore } from './store.js';
+import { wordImageInput } from './wordImage.js';
 
 export function createConnection({ store = createStore(), fetcher = globalThis.fetch } = {}) {
   let dataPromise, pending = null, completing = false, lastError = null, chain = Promise.resolve();
@@ -41,6 +42,14 @@ export function createConnection({ store = createStore(), fetcher = globalThis.f
     const list = result.models.filter(m => m.visibility === 'list' && typeof m.slug === 'string' && typeof m.display_name === 'string').map(m => ({ slug:m.slug, name:m.display_name }));
     if (!list.length) throw new ConnectionError('no_models', 502);
     return list;
+  }
+  async function infer(input, model, profileId) {
+    const d=await data();
+    if (!profileId || d.activeId!==profileId) throw new ConnectionError('account_changed',409);
+    const p=await access(d); const list=await models(p);
+    if (!list.some(m=>m.slug===model)) throw new ConnectionError('invalid_model');
+    const response=await upstream(RESOURCE+'/responses',{method:'POST',headers:{Authorization:`Bearer ${p.accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({model,input,store:false,stream:true})},300_000);
+    return collectResponse(response.body);
   }
   return {
     async status() {
@@ -97,12 +106,15 @@ export function createConnection({ store = createStore(), fetcher = globalThis.f
     listModels: () => serial(async () => models(await access(await data()))),
     generate: (prompt, model, profileId) => serial(async () => {
       if (typeof prompt !== 'string' || !prompt.trim() || Buffer.byteLength(prompt) > 1024 * 1024) throw new ConnectionError('invalid_prompt');
-      const d=await data();
-      if (!profileId || d.activeId!==profileId) throw new ConnectionError('account_changed',409);
-      const p=await access(d); const list=await models(p);
-      if (!list.some(m=>m.slug===model)) throw new ConnectionError('invalid_model');
-      const response=await upstream(RESOURCE+'/responses',{method:'POST',headers:{Authorization:`Bearer ${p.accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({model,input:[{role:'user',content:prompt}],store:false,stream:true})},300_000);
-      return collectResponse(response.body);
+      return infer([{role:'user',content:prompt}], model, profileId);
+    }),
+    extractWords: (image, language, model, profileId) => serial(async () => {
+      const input = wordImageInput(image, language);
+      try { return await infer(input, model, profileId); }
+      catch (error) {
+        if (error.code === 'upstream_error') throw new ConnectionError('word_image_rejected', 502);
+        throw error;
+      }
     })
   };
 }
