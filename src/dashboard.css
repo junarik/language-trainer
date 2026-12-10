@@ -180,9 +180,6 @@ main.trainer-shell {
 .trainer-shell .daily-emblem { border: 0; }
 .trainer-shell .daily-metric { border-width: 1px; border-radius: 10px; }
 .trainer-shell .lt-tag-panel { border: 1px solid var(--line); box-shadow: 0 8px 24px #20242c13; }
-.trainer-shell #aiTraining .ai-chips button[aria-pressed='true'],
-.trainer-shell #aiTraining .ai-availability { background: var(--green-soft); color: var(--green-dark); border-color: #b5dcd5; }
-.trainer-shell #aiTraining .ai-chips button,
 .trainer-shell #aiTraining .ai-link,
 .trainer-shell #aiTraining .ai-upload { border-width: 1px; }
 .trainer-shell #wordList .lt-pos-badge { background: var(--blue-soft); color: var(--accent); border: 0; }
@@ -190,8 +187,6 @@ main.trainer-shell {
 @media (max-width: 900px) {
   :root { --dashboard-rail: 205px; }
   .trainer-shell .daily-sidebar { grid-template-columns: minmax(0, 1fr); }
-  .trainer-shell #aiTraining .ai-settings { grid-template-columns: minmax(0, 1fr); }
-  .trainer-shell #aiTraining .ai-settings > :nth-child(3) { grid-column: auto; grid-row: auto; }
 }
 @media (max-width: 700px) {
   main.trainer-shell { display: block; }

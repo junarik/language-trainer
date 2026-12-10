@@ -116,3 +116,21 @@ IndexedDB: версія 1, сховища dictionary і testHistory. Перед 
   Existing saved content (including historical question hints) is not rewritten.
 - Run `node --test tests/*.test.mjs` to verify translation coverage, placeholder
   parity, stable storage keys, and all six interface/study-language combinations.
+
+### AI Training presets (03F)
+
+- The AI Training page presents illustrated mode cards. Each available mode
+  generates a prompt with the current dictionary and saved preferences. The
+  existing JSON validation and session engine are shared by all modes.
+- `src/services/trainingPresets.js` defines stable preset IDs, defaults,
+  validation, persistence and request parameters. Settings → Training
+  preferences edits a mode independently, with a shared form. Preset preferences
+  are global across study languages and stored in localStorage. The legacy
+  settings-backup format does not yet include them; each mode has its own reset.
+- `TrainingPresetGrid.jsx`, `TrainingArtwork.jsx` and `training-presets.css`
+  provide one responsive, localized interface and inline SVG illustrations.
+- Mixed Practice combines answer mechanics; the v2 AI exchange still uses one
+  question type per request. New Vocabulary defaults to the current month.
+  Review Mistakes is visibly unavailable until AI attempt persistence is added.
+- General multiple-choice settings are inherited unless overridden per mode.
+  The existing tile settings and other general settings remain for stage 04.

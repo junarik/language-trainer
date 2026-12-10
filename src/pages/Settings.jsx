@@ -2,11 +2,13 @@ import { uiText } from "../i18n/index.js";
 import React from 'react'
 import InterfaceLanguageSettings from '../components/InterfaceLanguageSettings.jsx'
 import DataManagement from '../components/DataManagement.jsx'
+import TrainingPresetSettings from '../components/training/TrainingPresetSettings.jsx'
 
 export default function Settings () {
   return (
     <section id='settings' role='tabpanel' aria-labelledby='settingsTab' hidden>
       <InterfaceLanguageSettings />
+      <TrainingPresetSettings />
       <div className='card' id='trainingMechanicsSettings'>
         <div className='list-head'>
           <h2>{uiText("Training settings")}</h2>
