@@ -1,0 +1,58 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+const legacy = read('public/legacy/script.js').replace(/\r\n/g, '\n');
+const session = read('src/components/TrainingSession.jsx');
+const css = read('src/dashboard.css');
+
+test('dashboard keeps all four tabs in the sidebar and mounts a single round', () => {
+  const app = read('src/App.jsx');
+  const nav = read('src/components/Navigation.jsx');
+  assert.match(app, /<aside className="app-rail"[^>]*>\s*<Header \/>\s*<Navigation \/>\s*<\/aside>/);
+  for (const id of ['dictionary', 'aiTraining', 'history', 'settings']) assert.match(nav, new RegExp(`\\["${id}",`));
+  assert.equal((app.match(/<TrainingSession\s*\/>/g) || []).length, 1);
+  assert.match(css, /:has\(#trainingSession:not\(\[hidden\]\) #testRound:not\(\[hidden\]\)\)/);
+});
+
+test('round layout retains submit, feedback, answer modes and the return to dictionary', () => {
+  for (const id of ['answerForm', 'answer', 'gapChoices', 'tilePanel', 'checkAnswer', 'skipAnswer', 'retryAlternative', 'acceptAlternative', 'nextAnswer', 'feedback', 'review', 'stopTest', 'ltAnswerFormHint']) {
+    assert.equal((session.match(new RegExp(`id="${id}"`, 'g')) || []).length, 1, id);
+  }
+  assert.match(session, /<form id="answerForm">[\s\S]*<footer className="session-feedback-bar">[\s\S]*id="checkAnswer"[^>]*type="submit"[\s\S]*<\/footer>\s*<\/form>/);
+  assert.match(session, /window\.languageTrainer\?\.showTab\("dictionary"\)/);
+  for (const verdict of ['good', 'bad', 'lt-alternative-feedback']) assert.ok(css.includes(`#feedback.${verdict}`));
+});
+
+test('numbered progress is a read-only snapshot of the engine including yellow alternatives', () => {
+  const from = legacy.indexOf('function publishRoundProgress () {');
+  const to = legacy.indexOf('function showQuestion () {', from);
+  assert.ok(from >= 0 && to > from);
+  const events = [];
+  const context = vm.createContext({
+    index: 2, queue: [{}, {}, {}, {}], roundAnswers: [{verdict:'exact'}, {verdict:'wrong'}, {verdict:'alternative'}],
+    CustomEvent: class { constructor(type, {detail}) {this.type=type; this.detail=detail;} },
+    window: {dispatchEvent: event => events.push(event)}
+  });
+  vm.runInContext(legacy.slice(from, to) + '\npublishRoundProgress()', context);
+  assert.deepEqual(JSON.parse(JSON.stringify(events[0])), {type:'trainer:round-progress', detail:{current:2,total:4,verdicts:['exact','wrong','alternative']}});
+  context.index = 0;
+  context.roundAnswers = [];
+  vm.runInContext('publishRoundProgress()', context);
+  assert.deepEqual(JSON.parse(JSON.stringify(events[1].detail)), {current:0,total:4,verdicts:[]});
+  assert.match(legacy, /\$\('testProgress'\)\.value = index\s+publishRoundProgress\(\)/);
+  assert.match(legacy, /\$\('testProgress'\)\.value = index \+ 1\s+publishRoundProgress\(\)/);
+});
+
+test('startup no longer accesses the removed dictionary term field', () => {
+  assert.doesNotMatch(legacy, /\$\('term'\)/);
+  const startup = legacy.slice(0, legacy.indexOf('const starterWords'));
+  for (const language of ['de', 'en']) {
+    const nodes = new Map(['languageDE','languageEN','languageName','answer'].map(id => [id, {setAttribute(){}}]));
+    const context = vm.createContext({ document:{getElementById:id=>nodes.get(id)||null}, location:{hash:'#'+language} });
+    vm.runInContext(startup, context);
+    assert.equal(nodes.get('answer').lang, language);
+  }
+});

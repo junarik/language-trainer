@@ -1,7 +1,7 @@
 /* Activity calendar — the same daily goal and saved-history metric as the ring. */
 .daily-sidebar .week-card.lt-month-card {
   display: block;
-  --lt-month-empty: #e8eee4;
+  --lt-month-empty: #e8edf0;
   --lt-month-radius: 6px;
   --lt-month-gap: 4px;
   min-width: 0;
@@ -33,7 +33,7 @@
 .lt-month-card .lt-month-cell,
 .lt-month-card .lt-month-swatch {
   --lt-cell-bg: var(--lt-month-empty);
-  --lt-cell-edge: #dce5d8;
+  --lt-cell-edge: #dce3e7;
   --lt-cell-shine: none;
   display: block;
   box-sizing: border-box;
@@ -42,14 +42,14 @@
   border-radius: var(--lt-month-radius);
   box-shadow: var(--lt-cell-shine);
 }
-.lt-month-card [data-level='1'] { --lt-cell-bg: #d9efbf; --lt-cell-edge: #c9e6aa; }
-.lt-month-card [data-level='2'] { --lt-cell-bg: #a9df75; --lt-cell-edge: #98d363; }
-.lt-month-card [data-level='3'] { --lt-cell-bg: #79ce34; --lt-cell-edge: #65bd24; }
-.lt-month-card [data-level='4'] { --lt-cell-bg: var(--green, #58cc02); --lt-cell-edge: #419a08; }
+.lt-month-card [data-level='1'] { --lt-cell-bg: #d7efea; --lt-cell-edge: #c1e3dc; }
+.lt-month-card [data-level='2'] { --lt-cell-bg: #a7dcd3; --lt-cell-edge: #92cdc3; }
+.lt-month-card [data-level='3'] { --lt-cell-bg: #58b8aa; --lt-cell-edge: #4ca89c; }
+.lt-month-card [data-level='4'] { --lt-cell-bg: var(--green, #0e887b); --lt-cell-edge: #08776b; }
 .lt-month-card [data-level='5'] {
-  --lt-cell-bg: linear-gradient(155deg, #e1ffae 0%, #96e846 22%, #58cc02 47%, #36a509 70%, #247d08 100%);
-  --lt-cell-edge: #348d0a;
-  --lt-cell-shine: inset 0 1px 2px #ffffffd0, inset 0 -2px 2px #18540035;
+  --lt-cell-bg: #096b61;
+  --lt-cell-edge: #07574e;
+  --lt-cell-shine: none;
 }
 .lt-month-card .lt-month-cell,
 .lt-month-card .lt-month-blank {
@@ -75,7 +75,7 @@
   outline: 1px solid var(--green-dark, #367d07);
   outline-offset: 1px;
 }
-.lt-month-card .lt-month-cell[aria-pressed='true'] { border-color: #376624; }
+.lt-month-card .lt-month-cell[aria-pressed='true'] { border-color: #096b61; }
 .lt-month-card .lt-month-cell:focus-visible { outline: 2px solid #1cb0f6; outline-offset: 1px; }
 .lt-month-card .lt-month-detail {
   min-height: 2.8em;
@@ -85,7 +85,7 @@
   padding: 7px 9px;
   border: 1px solid var(--line, #dce4da);
   border-radius: 9px;
-  background: #f7faf4;
+  background: #f8fafb;
   color: var(--muted, #66736d);
   font-size: 11px;
   font-weight: 700;
@@ -95,7 +95,7 @@
 .lt-month-card .lt-month-detail[data-level='4'],
 .lt-month-card .lt-month-detail[data-level='5'] {
   color: var(--green-dark, #367d07);
-  border-color: #b7df98;
+  border-color: #b5dcd5;
   background: var(--green-soft, #effbe3);
 }
 .lt-month-card .lt-month-legend {

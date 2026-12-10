@@ -27,20 +27,24 @@ export default class App extends React.Component {
   render() {
     return (
       <>
-        <main>
-          <Header />
-          <Navigation />
-          <p id="storageStatus" className="muted" role="status">Відкриваємо локальну базу даних…</p>
-          <p id="storageWarning" className="bad" role="alert" hidden></p>
-          <div className="dashboard-layout">
-            <div className="dashboard-panels">
-              <Dictionary />
-              <AITraining />
-              <TrainingSession />
-              <History />
-              <Settings />
+        <main className="trainer-shell">
+          <aside className="app-rail" aria-label="Навігація програми">
+            <Header />
+            <Navigation />
+          </aside>
+          <div className="app-workspace">
+            <p id="storageStatus" className="muted" role="status">Відкриваємо локальну базу даних…</p>
+            <p id="storageWarning" className="bad" role="alert" hidden></p>
+            <div className="dashboard-layout">
+              <div className="dashboard-panels">
+                <Dictionary />
+                <AITraining />
+                <TrainingSession />
+                <History />
+                <Settings />
+              </div>
+              <DailySidebar />
             </div>
-            <DailySidebar />
           </div>
         </main>
       </>

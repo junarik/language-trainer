@@ -5,6 +5,7 @@ import "./styles.css";
 import "./typed-answer.css";
 import "./learning-context.css";
 import "./unified-ui.css";
+import "./dashboard.css";
 import { mountUnifiedUIWhenReady } from "./unified-ui.js";
 
 // No StrictMode yet: old controllers register listeners once at startup.

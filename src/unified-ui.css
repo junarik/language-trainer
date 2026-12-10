@@ -2,81 +2,15 @@
 main.lt-ui {
   --lt-radius: 12px;
   --lt-gap: 10px;
-  --lt-track: #e8eee4;
+  --lt-track: #e7ebef;
   --lt-motion: 420ms;
   --lt-ease: cubic-bezier(.22, .78, .24, 1);
-  --lt-chip-bg: #f8faf6;
+  --lt-chip-bg: #f7f8fa;
   --lt-chip-border: var(--line, #dce4da);
   --lt-chip-active: var(--green-soft, #effbe3);
-  --lt-chip-active-border: #b7df98;
+  --lt-chip-active-border: #9accc7;
   --lt-chip-ink: var(--green-dark, #367d07);
-  --lt-rail: clamp(240px, 15vw, 292px);
-  --lt-rail-gap: 20px;
-  --lt-gutter: calc(var(--lt-rail) + var(--lt-rail-gap) + 20px);
   position: relative;
-}
-/* One viewport-centered content axis on every tab. Match the specificity of
-   the previous dictionary-only wide layout, including its active selector. */
-main.lt-ui,
-main.lt-ui:has(#dictionary:not([hidden])) {
-  width: min(100%, 1360px);
-  max-width: 1360px;
-  margin-inline: auto;
-  padding-inline: clamp(12px, 2vw, 24px);
-}
-main.lt-ui .dashboard-layout { grid-template-columns: minmax(0, 1fr); }
-main.lt-ui .daily-sidebar {
-  position: static;
-  inset: auto;
-  width: auto;
-  grid-row: auto;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  padding: 0;
-  z-index: auto;
-}
-main.lt-ui .daily-sidebar .card { margin-bottom: 0; }
-@media (min-width: 1560px) {
-  main.lt-ui,
-  main.lt-ui:has(#dictionary:not([hidden])) {
-    width: min(1360px, calc(100% - 2 * var(--lt-gutter)));
-  }
-  main.lt-ui .daily-sidebar {
-    position: absolute;
-    top: 0;
-    left: calc(100% + var(--lt-rail-gap));
-    right: auto;
-    width: var(--lt-rail);
-    display: block;
-    z-index: 5;
-  }
-  main.lt-ui .daily-sidebar .card { margin-bottom: 16px; }
-}
-@media (max-width: 650px) {
-  main.lt-ui .daily-sidebar { grid-template-columns: minmax(0, 1fr); gap: 9px; }
-}
-main.lt-ui .app-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--lt-gap);
-}
-main.lt-ui .app-brand { grid-column: 2; grid-row: 1; text-align: center; order: 0; }
-main.lt-ui .app-brand h1 { justify-content: center; }
-main.lt-ui .app-brand > p { padding-left: 0; }
-main.lt-ui .language-switch {
-  position: static;
-  grid-column: 3;
-  grid-row: 1;
-  justify-self: end;
-}
-main.lt-ui > nav { justify-content: center; }
-@media (max-width: 650px) {
-  main.lt-ui .app-header { grid-template-columns: minmax(0, 1fr); }
-  main.lt-ui .app-brand { grid-column: 1; }
-  main.lt-ui .language-switch { grid-column: 1; grid-row: 2; justify-self: center; }
-  main.lt-ui > nav button { flex: 1 1 44%; min-width: 0; }
 }
 /* The native progress remains accessible and writable; only its paint is replaced. Both fills use CSS transitions. */
 main.lt-ui .lt-progress {
@@ -85,11 +19,11 @@ main.lt-ui .lt-progress {
   height: 12px;
   border-radius: 999px;
   background: var(--lt-track);
-  box-shadow: inset 0 1px 2px #31462a12;
+  box-shadow: none;
   overflow: hidden;
   margin: 0 0 12px;
 }
-main.lt-ui .lt-progress[data-kind='test'] { height: 16px; margin-bottom: 23px; }
+main.lt-ui .lt-progress[data-kind='test'] { height: 7px; margin-bottom: 15px; }
 main.lt-ui .lt-progress[data-kind='delay'] { height: 10px; margin: 10px 0; }
 main.lt-ui .lt-progress > #testProgress,
 main.lt-ui .lt-progress > #delayProgress {
@@ -106,7 +40,7 @@ main.lt-ui .lt-progress-fill {
   height: 100%;
   border-radius: inherit;
   background: var(--green, #58cc02);
-  box-shadow: inset 0 3px 0 #ffffff36;
+  box-shadow: none;
   transition: width var(--lt-motion) var(--lt-ease), background-color 200ms ease;
 }
 main.lt-ui .lt-progress[data-kind='delay'] .lt-progress-fill {
@@ -130,7 +64,7 @@ main.lt-ui .lt-tag-trigger {
   padding: 6px 10px;
   font-size: 13px;
   border-radius: var(--lt-radius);
-  border-bottom-width: 3px;
+  border-bottom-width: 1px;
 }
 main.lt-ui .lt-tag-caption { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 main.lt-ui .lt-tag-icon {
@@ -163,7 +97,7 @@ main.lt-ui .lt-tag-choices { display: flex; flex-wrap: wrap; align-content: star
 main.lt-ui .lt-tag-chip {
   background: var(--lt-chip-bg);
   border: 2px solid var(--lt-chip-border);
-  border-bottom-width: 3px;
+  border-bottom-width: 1px;
   border-radius: var(--lt-radius);
   font-size: 13px;
   font-weight: 650;
@@ -174,10 +108,10 @@ main.lt-ui .lt-tag-chip[aria-pressed='true'], main.lt-ui .lt-tag-trigger[data-fi
   color: var(--lt-chip-ink);
   background: var(--lt-chip-active);
   border-color: var(--lt-chip-active-border);
-  border-bottom-color: #91c96b;
+  border-bottom-color: var(--lt-chip-active-border);
 }
 main.lt-ui .lt-tag-chip[aria-pressed='true']::before { content: '✓ '; }
-main.lt-ui .lt-tag-chip:not(:disabled):hover { border-color: #91c96b; }
+main.lt-ui .lt-tag-chip:not(:disabled):hover { border-color: var(--lt-chip-active-border); }
 main.lt-ui .lt-tag-empty { margin: 6px 0; color: var(--muted); font-size: 12px; }
 main.lt-ui .lt-tag-clear { width: 100%; margin-top: 8px; color: var(--accent); font-size: 12px; padding: 6px 9px; border-radius: var(--lt-radius); }
 @media (max-width: 540px) {
@@ -188,53 +122,6 @@ main.lt-ui .lt-tag-clear { width: 100%; margin-top: 8px; color: var(--accent); f
 @media (prefers-reduced-motion: reduce) {
   main.lt-ui .lt-progress-fill, main.lt-ui .goal-fill, main.lt-ui .lt-chevron, main.lt-ui .lt-tag-chip { transition: none; }
   main.lt-ui .lt-tag-panel { animation: none; }
-}
-
-/* Compact, centered masthead. The original h1 remains accessible. */
-main.lt-ui,
-main.lt-ui:has(#dictionary:not([hidden])) {
-  margin-top: 12px;
-}
-main.lt-ui .app-header {
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  gap: 6px;
-  min-height: 42px;
-  align-items: center;
-}
-main.lt-ui .app-brand {
-  grid-column: 2;
-  grid-row: 1;
-  justify-self: center;
-}
-main.lt-ui .app-brand h1 {
-  font-size: 0;
-  gap: 0;
-  margin: 0;
-  line-height: 1;
-}
-main.lt-ui .app-brand h1::before {
-  width: 70px;
-  height: 34px;
-  border-radius: 999px;
-  background-size: 28px;
-  box-shadow: inset 0 2px 0 #ffffff35, 0 3px 0 var(--green-edge, #469e08);
-}
-main.lt-ui .app-brand > p { display: none; }
-main.lt-ui .language-switch {
-  grid-column: 3;
-  grid-row: 1;
-  justify-self: end;
-  min-width: 0;
-}
-main.lt-ui > nav {
-  margin: 9px 0 16px;
-  padding-bottom: 12px;
-  gap: 8px;
-}
-main.lt-ui > nav button { min-height: 42px; }
-@media (max-width: 650px) {
-  main.lt-ui .app-brand h1::before { width: 58px; height: 32px; background-size: 25px; }
-  main.lt-ui > nav { flex-wrap: wrap; gap: 6px; }
 }
 
 /* A real sliding selection indicator, independent of the legacy language state. */
@@ -255,8 +142,7 @@ main.lt-ui .language-options::before {
   width: calc((100% - 6px) / 2);
   box-sizing: border-box;
   border-radius: 8px;
-  border: 2px solid #b7df98;
-  border-bottom: 3px solid #91c96b;
+  border: 1px solid #9accc7;
   background: var(--lt-chip-active);
   pointer-events: none;
   transform: translateX(0);

@@ -18,10 +18,6 @@ const KEY = 'language-trainer-words-v1'
 $('languageDE').setAttribute('aria-pressed', String(!IS_EN))
 $('languageEN').setAttribute('aria-pressed', String(IS_EN))
 $('languageName').textContent = IS_EN ? 'Англійська' : 'Німецька'
-$('term').placeholder = IS_EN
-  ? 'Наприклад, to overcome'
-  : 'Наприклад, sich bemühen'
-$('term').lang = LANGUAGE
 $('answer').lang = LANGUAGE
 document.title = 'Вивчення мов · ' + LANGUAGE.toUpperCase()
 const starterWords = [
@@ -716,7 +712,7 @@ function ensureMonthlyActivity (chart) {
     const link = document.createElement('link')
     link.id = 'ltMonthlyActivityStyles'
     link.rel = 'stylesheet'
-    link.href = new URL('legacy/monthly-activity.css', document.baseURI).href
+    link.href = new URL('legacy/monthly-activity.css?ui=dashboard-1', document.baseURI).href
     document.head.append(link)
   }
   let title = card.querySelector('.week-title') || card.querySelector('h3')
@@ -1546,6 +1542,12 @@ function appendAttemptDetails (parent, a) {
       parent.append(element('p', `${i + 1}. ${attempt.answer || '—'} · ${attempt.correctAlternative ? 'правильна альтернатива' : labels[attempt.verdict] || '—'} · ${modes[attempt.mechanic] || '—'}${attempt.choicesSeen ? ' · з підказками' : ''}`, attempt.correctAlternative ? 'good' : attempt.verdict === 'alternative' ? 'lt-alternative-text' : 'muted'))
   }
 }
+// Presentation-only snapshot: numbered steps never change the round order.
+function publishRoundProgress () {
+  window.dispatchEvent(new CustomEvent('trainer:round-progress', { detail: {
+    current: index, total: queue.length, verdicts: roundAnswers.map(answer => answer.verdict)
+  } }))
+}
 function showQuestion () {
   cancelDelay()
   checked = false
@@ -1566,6 +1568,7 @@ function showQuestion () {
   $('progress').textContent = `Запитання ${index + 1} з ${queue.length}`
   $('testProgress').max = queue.length
   $('testProgress').value = index
+  publishRoundProgress()
   $('questionType').textContent =
     questionLabel(q) +
     ' · ' +
@@ -1779,6 +1782,7 @@ function check (skip = false, acceptAlternative = false) {
   appendExtraInfo($('review'), w.extraInfo)
   $('review').hidden = false
   $('testProgress').value = index + 1
+  publishRoundProgress()
   $('answer').disabled = true
   for (const button of $('gapChoices').children) {
     button.disabled = true

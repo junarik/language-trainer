@@ -1,0 +1,1000 @@
+diff --git a/README.md b/README.md
+index c6f05d2..45e017e 100644
+--- a/README.md
++++ b/README.md
+@@ -62,6 +62,14 @@ npm run preview
+ - Нові AI-завдання залишаються у поточній сесії до реалізації збережених тестів. Зв’язки між запитаннями та тестами, редагування тестів і перехід зі словника до тесту — наступні етапи, не фіктивні посилання в поточній версії.
+ - Регресійні перевірки етапу: `node --test tests/*.test.mjs`. Після застосування перевірити пошук, фільтрацію, перегляд контексту, резервні копії, обидві мови й генерацію/проходження AI-тесту.
+ 
++## Мінімалістичний інтерфейс (етап 03C)
++
++- `App.jsx` розміщує навігацію ліворуч; усі чотири вкладки залишаються змонтованими. `dashboard.css` відповідає за розкладку, палітру та адаптивний інтерфейс. На вузьких екранах навігація переходить у верхню панель.
++- `TrainingSession.jsx` відображає запитання та відповіді у двох колонках (на мобільних — вертикально), а відгук і дії — у нижній панелі. Під час активного тесту звичайна навігація й статистика приховані; кнопка «До словника» залишає тест відкритим, не завершуючи його.
++- `SessionProgress.jsx` отримує лише стан запитань через подію `trainer:round-progress`. Індикатори не є кнопками: порядок проходження, перевірка, жовті альтернативи, повторення та підрахунок результатів залишаються під контролем існуючого рушія. Збережені тести, закладки та довільна навігація між запитаннями не додаються.
++- Схеми даних і формат AI JSON не змінено. Виправлено застаріле звернення до поля `term` на старті після видалення редактора словника.
++- Перевірки: `node --test tests/*.test.mjs`; перед публікацією також `npm run build` і `npm run dev`.
++
+ ## Як продовжити міграцію
+ 
+ 1. Виділити сховище IndexedDB і чисті алгоритми в ES-модулі з явними import/export.
+diff --git a/public/legacy/monthly-activity.css b/public/legacy/monthly-activity.css
+index a632089..a089728 100644
+--- a/public/legacy/monthly-activity.css
++++ b/public/legacy/monthly-activity.css
+@@ -1,7 +1,7 @@
+ /* Activity calendar — the same daily goal and saved-history metric as the ring. */
+ .daily-sidebar .week-card.lt-month-card {
+   display: block;
+-  --lt-month-empty: #e8eee4;
++  --lt-month-empty: #e8edf0;
+   --lt-month-radius: 6px;
+   --lt-month-gap: 4px;
+   min-width: 0;
+@@ -33,7 +33,7 @@
+ .lt-month-card .lt-month-cell,
+ .lt-month-card .lt-month-swatch {
+   --lt-cell-bg: var(--lt-month-empty);
+-  --lt-cell-edge: #dce5d8;
++  --lt-cell-edge: #dce3e7;
+   --lt-cell-shine: none;
+   display: block;
+   box-sizing: border-box;
+@@ -42,14 +42,14 @@
+   border-radius: var(--lt-month-radius);
+   box-shadow: var(--lt-cell-shine);
+ }
+-.lt-month-card [data-level='1'] { --lt-cell-bg: #d9efbf; --lt-cell-edge: #c9e6aa; }
+-.lt-month-card [data-level='2'] { --lt-cell-bg: #a9df75; --lt-cell-edge: #98d363; }
+-.lt-month-card [data-level='3'] { --lt-cell-bg: #79ce34; --lt-cell-edge: #65bd24; }
+-.lt-month-card [data-level='4'] { --lt-cell-bg: var(--green, #58cc02); --lt-cell-edge: #419a08; }
++.lt-month-card [data-level='1'] { --lt-cell-bg: #d7efea; --lt-cell-edge: #c1e3dc; }
++.lt-month-card [data-level='2'] { --lt-cell-bg: #a7dcd3; --lt-cell-edge: #92cdc3; }
++.lt-month-card [data-level='3'] { --lt-cell-bg: #58b8aa; --lt-cell-edge: #4ca89c; }
++.lt-month-card [data-level='4'] { --lt-cell-bg: var(--green, #0e887b); --lt-cell-edge: #08776b; }
+ .lt-month-card [data-level='5'] {
+-  --lt-cell-bg: linear-gradient(155deg, #e1ffae 0%, #96e846 22%, #58cc02 47%, #36a509 70%, #247d08 100%);
+-  --lt-cell-edge: #348d0a;
+-  --lt-cell-shine: inset 0 1px 2px #ffffffd0, inset 0 -2px 2px #18540035;
++  --lt-cell-bg: #096b61;
++  --lt-cell-edge: #07574e;
++  --lt-cell-shine: none;
+ }
+ .lt-month-card .lt-month-cell,
+ .lt-month-card .lt-month-blank {
+@@ -75,7 +75,7 @@
+   outline: 1px solid var(--green-dark, #367d07);
+   outline-offset: 1px;
+ }
+-.lt-month-card .lt-month-cell[aria-pressed='true'] { border-color: #376624; }
++.lt-month-card .lt-month-cell[aria-pressed='true'] { border-color: #096b61; }
+ .lt-month-card .lt-month-cell:focus-visible { outline: 2px solid #1cb0f6; outline-offset: 1px; }
+ .lt-month-card .lt-month-detail {
+   min-height: 2.8em;
+@@ -85,7 +85,7 @@
+   padding: 7px 9px;
+   border: 1px solid var(--line, #dce4da);
+   border-radius: 9px;
+-  background: #f7faf4;
++  background: #f8fafb;
+   color: var(--muted, #66736d);
+   font-size: 11px;
+   font-weight: 700;
+@@ -95,7 +95,7 @@
+ .lt-month-card .lt-month-detail[data-level='4'],
+ .lt-month-card .lt-month-detail[data-level='5'] {
+   color: var(--green-dark, #367d07);
+-  border-color: #b7df98;
++  border-color: #b5dcd5;
+   background: var(--green-soft, #effbe3);
+ }
+ .lt-month-card .lt-month-legend {
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index 5e5db0a..8e471e4 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -18,10 +18,6 @@ const KEY = 'language-trainer-words-v1'
+ $('languageDE').setAttribute('aria-pressed', String(!IS_EN))
+ $('languageEN').setAttribute('aria-pressed', String(IS_EN))
+ $('languageName').textContent = IS_EN ? 'Англійська' : 'Німецька'
+-$('term').placeholder = IS_EN
+-  ? 'Наприклад, to overcome'
+-  : 'Наприклад, sich bemühen'
+-$('term').lang = LANGUAGE
+ $('answer').lang = LANGUAGE
+ document.title = 'Вивчення мов · ' + LANGUAGE.toUpperCase()
+ const starterWords = [
+@@ -716,7 +712,7 @@ function ensureMonthlyActivity (chart) {
+     const link = document.createElement('link')
+     link.id = 'ltMonthlyActivityStyles'
+     link.rel = 'stylesheet'
+-    link.href = new URL('legacy/monthly-activity.css', document.baseURI).href
++    link.href = new URL('legacy/monthly-activity.css?ui=dashboard-1', document.baseURI).href
+     document.head.append(link)
+   }
+   let title = card.querySelector('.week-title') || card.querySelector('h3')
+@@ -1546,6 +1542,12 @@ function appendAttemptDetails (parent, a) {
+       parent.append(element('p', `${i + 1}. ${attempt.answer || '—'} · ${attempt.correctAlternative ? 'правильна альтернатива' : labels[attempt.verdict] || '—'} · ${modes[attempt.mechanic] || '—'}${attempt.choicesSeen ? ' · з підказками' : ''}`, attempt.correctAlternative ? 'good' : attempt.verdict === 'alternative' ? 'lt-alternative-text' : 'muted'))
+   }
+ }
++// Presentation-only snapshot: numbered steps never change the round order.
++function publishRoundProgress () {
++  window.dispatchEvent(new CustomEvent('trainer:round-progress', { detail: {
++    current: index, total: queue.length, verdicts: roundAnswers.map(answer => answer.verdict)
++  } }))
++}
+ function showQuestion () {
+   cancelDelay()
+   checked = false
+@@ -1566,6 +1568,7 @@ function showQuestion () {
+   $('progress').textContent = `Запитання ${index + 1} з ${queue.length}`
+   $('testProgress').max = queue.length
+   $('testProgress').value = index
++  publishRoundProgress()
+   $('questionType').textContent =
+     questionLabel(q) +
+     ' · ' +
+@@ -1779,6 +1782,7 @@ function check (skip = false, acceptAlternative = false) {
+   appendExtraInfo($('review'), w.extraInfo)
+   $('review').hidden = false
+   $('testProgress').value = index + 1
++  publishRoundProgress()
+   $('answer').disabled = true
+   for (const button of $('gapChoices').children) {
+     button.disabled = true
+diff --git a/src/App.jsx b/src/App.jsx
+index 15b240c..f11841f 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -27,20 +27,24 @@ export default class App extends React.Component {
+   render() {
+     return (
+       <>
+-        <main>
+-          <Header />
+-          <Navigation />
+-          <p id="storageStatus" className="muted" role="status">Відкриваємо локальну базу даних…</p>
+-          <p id="storageWarning" className="bad" role="alert" hidden></p>
+-          <div className="dashboard-layout">
+-            <div className="dashboard-panels">
+-              <Dictionary />
+-              <AITraining />
+-              <TrainingSession />
+-              <History />
+-              <Settings />
++        <main className="trainer-shell">
++          <aside className="app-rail" aria-label="Навігація програми">
++            <Header />
++            <Navigation />
++          </aside>
++          <div className="app-workspace">
++            <p id="storageStatus" className="muted" role="status">Відкриваємо локальну базу даних…</p>
++            <p id="storageWarning" className="bad" role="alert" hidden></p>
++            <div className="dashboard-layout">
++              <div className="dashboard-panels">
++                <Dictionary />
++                <AITraining />
++                <TrainingSession />
++                <History />
++                <Settings />
++              </div>
++              <DailySidebar />
+             </div>
+-            <DailySidebar />
+           </div>
+         </main>
+       </>
+diff --git a/src/components/Header.jsx b/src/components/Header.jsx
+index fbf11ef..871d647 100644
+--- a/src/components/Header.jsx
++++ b/src/components/Header.jsx
+@@ -3,6 +3,9 @@ import React from "react";
+ export default function Header() {
+   return (
+     <header className="app-header">
++      <div className="app-brand">
++        <h1>Language Trainer</h1>
++      </div>
+       <div className="language-switch">
+         <div className="language-options" role="group" aria-label="Мова навчання">
+           <button type="button" id="languageDE" aria-pressed="true" title="Німецька">DE</button>
+@@ -10,10 +13,6 @@ export default function Header() {
+         </div>
+         <span id="languageName">Німецька</span>
+       </div>
+-      <div className="app-brand">
+-        <h1>Вивчення мов</h1>
+-        <p className="muted">Власний словник і перевірка знань</p>
+-      </div>
+     </header>
+   );
+ }
+diff --git a/src/components/SessionProgress.jsx b/src/components/SessionProgress.jsx
+new file mode 100644
+index 0000000..10b2243
+--- /dev/null
++++ b/src/components/SessionProgress.jsx
+@@ -0,0 +1,27 @@
++import React, { useEffect, useState } from "react";
++
++const verdictLabels = {
++  exact: "Правильно",
++  alternative: "Допустима відповідь",
++  wrong: "Неправильно",
++};
++
++// A read-only view of the existing linear session. The engine is authoritative.
++export default function SessionProgress() {
++  const [progress, setProgress] = useState({ current: 0, total: 0, verdicts: [] });
++  useEffect(() => {
++    const update = event => setProgress(event.detail);
++    window.addEventListener("trainer:round-progress", update);
++    return () => window.removeEventListener("trainer:round-progress", update);
++  }, []);
++  const { current, total, verdicts } = progress;
++  return (
++    <ol className="session-steps" aria-label="Стан запитань тесту">
++      {Array.from({ length: total }, (_, i) => {
++        const verdict = verdicts[i] || "pending";
++        const label = `${i + 1}: ${verdictLabels[verdict] || "Без відповіді"}`;
++        return <li key={i} data-verdict={verdict} aria-current={i === current ? "step" : undefined} aria-label={label} title={label}>{i + 1}</li>;
++      })}
++    </ol>
++  );
++}
+diff --git a/src/components/TrainingSession.jsx b/src/components/TrainingSession.jsx
+index f598fa0..e410f73 100644
+--- a/src/components/TrainingSession.jsx
++++ b/src/components/TrainingSession.jsx
+@@ -1,49 +1,77 @@
+ import React from "react";
++import SessionProgress from "./SessionProgress.jsx";
+ 
+ // The legacy round engine owns these nodes. Mount exactly once, independently
+ // of AI setup. The imported session stays mounted while navigating.
+ export default function TrainingSession() {
+   return (
+     <section id="trainingSession" role="tabpanel" aria-labelledby="aiTrainingTab" hidden>
+-      <div className="card" id="testRound" hidden>
+-        <p id="progress" className="muted"></p>
+-        <progress id="testProgress" value="0" max="1"></progress>
+-        <p id="questionType" className="badge"></p>
+-        <p id="instruction" className="muted"></p>
+-        <p id="prompt"></p>
+-        <img id="questionPhoto" className="photo-question" alt="Зображення для запитання" hidden />
+-        <div className="lt-answer-mode-row">
+-          <button id="toggleAnswerMode" type="button" className="lt-answer-mode" aria-pressed="false" hidden>
+-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 10h.01M10 10h.01M14 10h.01M17 10h.01M7 14h10"/></svg>
+-            <span id="answerModeLabel">Вписати самостійно</span>
+-          </button>
+-        </div>
+-        <form id="answerForm">
+-          <div id="delayPanel" hidden>
+-            <p id="delayMessage" role="status">Спробуй пригадати відповідь</p>
+-            <progress id="delayProgress" value="0" max="5"></progress>
+-            <button id="revealChoices" type="button">Показати зараз</button>
++      <div id="testRound" hidden>
++        <header className="session-topbar">
++          <div className="session-heading">
++            <button id="stopTest" type="button" title="Завершити тест">
++              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
++              Завершити тест
++            </button>
++            <span className="session-name">AI Training</span>
+           </div>
+-          <label id="answerLabel" htmlFor="answer" hidden>Твоя відповідь</label>
+-          <input id="answer" type="text" autoComplete="off" autoCapitalize="off" spellCheck={false} hidden />
+-          <div id="tilePanel" hidden>
+-            <p className="hint">Натискай частини у правильному порядку. Натисни на вже вибрану частину, щоб повернути її. ␣ — пробіл.</p>
+-            <div id="tileBuilt" className="tile-built" aria-label="Складена відповідь"></div>
+-            <div id="tileBank" className="tile-bank" aria-label="Доступні частини"></div>
+-            <button id="clearTiles" type="button">Очистити</button>
+-          </div>
+-          <div id="gapChoices" className="gap-choices" role="group" aria-label="Варіанти відповіді" hidden></div>
+-          <div className="actions">
+-            <button id="checkAnswer" className="primary" type="submit">Перевірити</button>
+-            <button id="skipAnswer" type="button">Не знаю</button>
+-            <button id="retryAlternative" type="button" className="lt-alt-retry" hidden>Спробувати ще</button>
+-            <button id="acceptAlternative" type="button" className="lt-alt-accept" hidden>Зарахувати й показати слово</button>
+-            <button id="nextAnswer" type="button" className="primary" hidden>Далі</button>
++          <button type="button" className="session-leave" onClick={() => window.languageTrainer?.showTab("dictionary")} title="До словника без завершення тесту">До словника</button>
++        </header>
++        <form id="answerForm">
++          <div className="session-grid">
++            <div className="session-panel session-question">
++              <div className="session-progress">
++                <p id="progress" className="muted"></p>
++                <progress id="testProgress" value="0" max="1"></progress>
++                <SessionProgress />
++              </div>
++              <p id="questionType" className="badge"></p>
++              <p id="prompt"></p>
++              <img id="questionPhoto" className="photo-question" alt="Зображення для запитання" hidden />
++            </div>
++            <div className="session-panel session-answer">
++              <div className="session-answer-head">
++                <h2>Відповідь</h2>
++                <div className="lt-answer-mode-row">
++                  <button id="toggleAnswerMode" type="button" className="lt-answer-mode" aria-pressed="false" hidden>
++                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 10h.01M10 10h.01M14 10h.01M17 10h.01M7 14h10"/></svg>
++                    <span id="answerModeLabel">Вписати самостійно</span>
++                  </button>
++                </div>
++              </div>
++              <p id="instruction" className="muted"></p>
++              <p id="ltAnswerFormHint" className="badge lt-answer-form-hint" hidden></p>
++              <div id="delayPanel" hidden>
++                <p id="delayMessage" role="status">Спробуй пригадати відповідь</p>
++                <progress id="delayProgress" value="0" max="5"></progress>
++                <button id="revealChoices" type="button">Показати зараз</button>
++              </div>
++              <label id="answerLabel" htmlFor="answer" hidden>Твоя відповідь</label>
++              <input id="answer" type="text" autoComplete="off" autoCapitalize="off" spellCheck={false} hidden />
++              <div id="tilePanel" hidden>
++                <p className="hint">Натискай частини у правильному порядку. Натисни на вже вибрану частину, щоб повернути її. ␣ — пробіл.</p>
++                <div id="tileBuilt" className="tile-built" aria-label="Складена відповідь"></div>
++                <div id="tileBank" className="tile-bank" aria-label="Доступні частини"></div>
++                <button id="clearTiles" type="button">Очистити</button>
++              </div>
++              <div id="gapChoices" className="gap-choices" role="group" aria-label="Варіанти відповіді" hidden></div>
++              <div id="review" className="review" hidden></div>
++            </div>
+           </div>
++          <footer className="session-feedback-bar">
++            <div className="session-feedback-copy">
++              <div id="feedback" role="status"></div>
++              <p className="session-awaiting muted">Обери або введи відповідь, щоб продовжити.</p>
++            </div>
++            <div className="actions session-actions">
++              <button id="checkAnswer" className="primary" type="submit">Перевірити</button>
++              <button id="skipAnswer" type="button">Не знаю</button>
++              <button id="retryAlternative" type="button" className="lt-alt-retry" hidden>Спробувати ще</button>
++              <button id="acceptAlternative" type="button" className="lt-alt-accept" hidden>Зарахувати й показати слово</button>
++              <button id="nextAnswer" type="button" className="primary" hidden>Далі</button>
++            </div>
++          </footer>
+         </form>
+-        <div id="feedback" role="status"></div>
+-        <div id="review" className="review" hidden></div>
+-        <button id="stopTest" type="button">Завершити тест</button>
+       </div>
+       <div className="card" id="testResult" hidden>
+         <div id="perfectBanner" hidden>
+diff --git a/src/dashboard.css b/src/dashboard.css
+new file mode 100644
+index 0000000..85afebb
+--- /dev/null
++++ b/src/dashboard.css
+@@ -0,0 +1,315 @@
++/* Application shell + focused AI session. Presentation only: keep legacy DOM IDs
++   and the existing answer engine, storage and navigation bridge intact. */
++:root {
++  --bg: #f5f6f8;
++  --surface: #fff;
++  --ink: #20242c;
++  --muted: #656b76;
++  --line: #e3e6eb;
++  --accent: #176f75;
++  --green: #087e72;
++  --green-dark: #096b61;
++  --green-edge: #08766b;
++  --green-soft: #dff3ef;
++  --blue-soft: #e5f1f1;
++  --red: #b72536;
++  --red-soft: #fce8ec;
++  --lt-alternative-bg: #fff4d8;
++  --lt-alternative-border: #e3c274;
++  --lt-alternative-ink: #795300;
++  --dashboard-rail: 232px;
++  --dashboard-gap: clamp(16px, 2vw, 28px);
++  --dashboard-radius: 14px;
++}
++body {
++  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
++  font-size: 15px;
++  line-height: 1.55;
++}
++h1, h2, h3 { font-weight: 650; letter-spacing: -.025em; }
++h2 { font-size: 21px; }
++main.trainer-shell {
++  display: grid;
++  grid-template-columns: var(--dashboard-rail) minmax(0, 1fr);
++  align-items: start;
++  width: 100%;
++  max-width: none;
++  min-height: 100vh;
++  margin: 0;
++  padding: 0;
++}
++.trainer-shell .app-rail {
++  position: sticky;
++  top: 0;
++  height: 100vh;
++  height: 100dvh;
++  min-width: 0;
++  overflow: auto;
++  padding: 24px 16px;
++  border-right: 1px solid var(--line);
++  background: var(--surface);
++}
++.trainer-shell .app-header {
++  display: flex;
++  flex-direction: column;
++  align-items: stretch;
++  gap: 22px;
++  margin: 0 0 28px;
++  padding: 0 4px;
++}
++.trainer-shell .app-brand { order: 0; }
++.trainer-shell .app-brand h1 {
++  display: flex;
++  align-items: center;
++  gap: 9px;
++  color: var(--ink);
++  font-size: 16px;
++  line-height: 1.2;
++  font-weight: 750;
++  margin: 0;
++  white-space: normal;
++}
++.trainer-shell .app-brand h1::before {
++  flex: 0 0 32px;
++  width: 32px;
++  height: 32px;
++  border-radius: 9px;
++  box-shadow: none;
++  background-color: var(--green);
++  background-size: 25px;
++}
++.trainer-shell .language-switch { position: static; width: 100%; }
++.trainer-shell .language-options { width: 100%; border: 1px solid var(--line); background: #f8f9fa; }
++.trainer-shell .language-options button { min-height: 34px; font-size: 13px; }
++.trainer-shell .app-rail nav { display: grid; gap: 5px; margin: 0; padding: 0; border: 0; }
++.trainer-shell .app-rail nav button {
++  display: flex;
++  justify-content: flex-start;
++  width: 100%;
++  min-height: 44px;
++  padding: 9px 12px;
++  gap: 11px;
++  border: 1px solid transparent;
++  border-radius: 9px;
++  background: transparent;
++  color: #424953;
++  font-weight: 550;
++  letter-spacing: 0;
++  text-align: left;
++  box-shadow: none;
++}
++.trainer-shell .app-rail nav button::before { width: 19px; height: 19px; }
++.trainer-shell .app-rail nav button[aria-selected='true'] {
++  background: var(--blue-soft);
++  color: var(--green-dark);
++  font-weight: 700;
++}
++.trainer-shell .app-rail nav button:not([aria-selected='true']):hover { background: #f2f4f6; }
++.trainer-shell .app-rail nav button[aria-selected='true']:hover { background: #d8ecea; }
++.trainer-shell .app-workspace {
++  width: 100%;
++  max-width: 1540px;
++  min-width: 0;
++  margin: 0 auto;
++  padding: 32px var(--dashboard-gap) 40px;
++}
++.trainer-shell .dashboard-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--dashboard-gap); }
++.trainer-shell .dashboard-panels { min-width: 0; }
++.trainer-shell .daily-sidebar {
++  display: grid;
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++  gap: 14px;
++  position: static;
++  inset: auto;
++  grid-row: auto;
++  width: auto;
++  padding: 0;
++  z-index: auto;
++  min-width: 0;
++}
++.trainer-shell .daily-sidebar .card { margin: 0; }
++.trainer-shell .daily-sidebar .week-card { display: block; }
++@media (min-width: 1300px) {
++  .trainer-shell .dashboard-layout { grid-template-columns: minmax(0, 1fr) minmax(245px, 280px); }
++  .trainer-shell .daily-sidebar { grid-template-columns: minmax(0, 1fr); }
++}
++/* Flat cards, restrained borders, consistent form controls. */
++.trainer-shell .card {
++  background: var(--surface);
++  border: 1px solid var(--line);
++  border-radius: var(--dashboard-radius);
++  box-shadow: none;
++}
++.trainer-shell button,
++.trainer-shell input,
++.trainer-shell textarea,
++.trainer-shell select {
++  border-width: 1px;
++  border-color: var(--line);
++  box-shadow: none;
++}
++.trainer-shell button { font-weight: 600; color: var(--ink); border-radius: 9px; }
++.trainer-shell button:not(:disabled):hover { background: #f1f3f5; border-color: #cdd3da; }
++.trainer-shell button:not(:disabled):active { transform: none; }
++.trainer-shell button.primary { background: var(--green); color: white; border-color: var(--green); }
++.trainer-shell button.primary:not(:disabled):hover { background: var(--green-dark); border-color: var(--green-dark); }
++.trainer-shell :is(button,input,textarea,select,summary):focus-visible { outline: 2px solid #128c82; outline-offset: 3px; }
++.trainer-shell :is(input:not([type='checkbox']):not([type='range']),textarea,select) { background: #fff; border: 1px solid var(--line); }
++.trainer-shell :is(input:not([type='checkbox']):not([type='range']),textarea,select):focus { border-color: var(--accent); }
++.trainer-shell button.danger { color: var(--red); }
++.trainer-shell .tag { background: #f0f3f5; color: #4a535d; border-color: var(--line); }
++.trainer-shell .setting-block { border: 1px solid var(--line); border-radius: 12px; background: #fafbfc; box-shadow: none; }
++.trainer-shell .goal-fill { stroke: var(--green); }
++.trainer-shell .goal-track { stroke: #e9edf0; }
++.trainer-shell .goal-number strong { font-weight: 750; }
++.trainer-shell .daily-emblem { border: 0; }
++.trainer-shell .daily-metric { border-width: 1px; border-radius: 10px; }
++.trainer-shell .lt-tag-panel { border: 1px solid var(--line); box-shadow: 0 8px 24px #20242c13; }
++.trainer-shell #aiTraining .ai-chips button[aria-pressed='true'],
++.trainer-shell #aiTraining .ai-availability { background: var(--green-soft); color: var(--green-dark); border-color: #b5dcd5; }
++.trainer-shell #aiTraining .ai-chips button,
++.trainer-shell #aiTraining .ai-link,
++.trainer-shell #aiTraining .ai-upload { border-width: 1px; }
++.trainer-shell #wordList .lt-pos-badge { background: var(--blue-soft); color: var(--accent); border: 0; }
++.trainer-shell #dictionary .dictionary-compact-row .preview-answer { background: var(--green-soft); color: var(--green-dark); }
++@media (max-width: 900px) {
++  :root { --dashboard-rail: 205px; }
++  .trainer-shell .daily-sidebar { grid-template-columns: minmax(0, 1fr); }
++  .trainer-shell #aiTraining .ai-settings { grid-template-columns: minmax(0, 1fr); }
++  .trainer-shell #aiTraining .ai-settings > :nth-child(3) { grid-column: auto; grid-row: auto; }
++}
++@media (max-width: 700px) {
++  main.trainer-shell { display: block; }
++  .trainer-shell .app-rail { position: static; height: auto; padding: 12px 14px; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
++  .trainer-shell .app-brand h1 { font-size: 16px; }
++  .trainer-shell .app-header { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; padding: 0; }
++  .trainer-shell .language-switch { width: auto; }
++  .trainer-shell .app-rail nav { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
++  .trainer-shell .app-rail nav button { flex-direction: column; justify-content: center; gap: 4px; padding: 7px 3px; font-size: 11px; text-align: center; }
++  .trainer-shell .app-workspace { padding: 16px 12px 24px; }
++  .trainer-shell .card { padding: 16px; }
++}
++
++/* The active question is a distraction-free full-width view. Navigation and
++   statistics reappear when leaving the round or viewing its results. */
++main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) { display: block; }
++.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .app-rail,
++.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .daily-sidebar { display: none; }
++.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .app-workspace { max-width: none; padding: 0; }
++.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .dashboard-layout { display: block; }
++.trainer-shell #testRound { display: flex; flex-direction: column; max-width: none; margin: 0; padding: 0; min-height: 100vh; min-height: 100dvh; }
++.session-topbar {
++  display: flex;
++  flex-wrap: wrap;
++  justify-content: space-between;
++  align-items: center;
++  gap: 12px;
++  padding: 14px clamp(16px, 3vw, 40px);
++  background: var(--surface);
++  border-bottom: 1px solid var(--line);
++}
++.session-heading { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
++.session-name { color: var(--muted); font-weight: 650; }
++.trainer-shell #stopTest { display: inline-flex; align-items: center; gap: 7px; margin: 0; font-size: 13px; }
++.trainer-shell .session-leave { font-size: 13px; }
++.trainer-shell #answerForm { flex: 1; display: flex; flex-direction: column; min-width: 0; margin: 0; }
++.session-grid {
++  display: grid;
++  grid-template-columns: repeat(2, minmax(0, 1fr));
++  gap: clamp(16px, 2vw, 28px);
++  align-items: start;
++  width: 100%;
++  max-width: 1640px;
++  margin: 0 auto;
++  padding: clamp(16px, 3vw, 36px) clamp(16px, 3vw, 40px) 28px;
++}
++.session-panel { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: clamp(20px, 2.4vw, 32px); }
++.session-progress { border-bottom: 1px solid var(--line); padding-bottom: 20px; margin-bottom: 24px; }
++.trainer-shell #progress { font-size: 14px; font-weight: 650; color: var(--ink); margin: 0 0 9px; }
++
++.session-steps { display: flex; flex-wrap: wrap; gap: 7px; list-style: none; margin: 0; padding: 0; }
++.session-steps li {
++  display: grid;
++  place-items: center;
++  width: 33px;
++  height: 33px;
++  border-radius: 50%;
++  border: 1px solid var(--line);
++  background: #fff;
++  color: var(--ink);
++  font-size: 12px;
++  font-weight: 650;
++  font-variant-numeric: tabular-nums;
++}
++.session-steps li[data-verdict='exact'] { background: var(--green-soft); border-color: #a7d8d0; color: var(--green-dark); }
++.session-steps li[data-verdict='wrong'] { background: var(--red-soft); border-color: #edb4bf; color: var(--red); }
++.session-steps li[data-verdict='alternative'] { background: var(--lt-alternative-bg); border-color: var(--lt-alternative-border); color: var(--lt-alternative-ink); }
++.session-steps li[aria-current='step'] { outline: 2px solid #5b6870; outline-offset: 2px; }
++.trainer-shell #questionType { background: #f0f3f5; color: #49515b; font-size: 12px; font-weight: 600; }
++.trainer-shell #prompt { font-size: clamp(19px, 2vw, 26px); line-height: 1.55; font-weight: 550; margin: 16px 0 0; }
++.trainer-shell #prompt:empty { display: none; }
++.session-question .photo-question { max-width: 100%; max-height: 420px; object-fit: contain; margin: 16px auto 0; }
++.session-answer-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
++.session-answer-head h2 { font-size: 18px; margin: 0; }
++.session-answer-head .lt-answer-mode-row { margin: 0; }
++.trainer-shell #instruction { font-size: 14px; margin-bottom: 16px; }
++.trainer-shell #gapChoices { grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 0; }
++.trainer-shell .gap-choice { width: 100%; min-height: 57px; padding: 12px 14px; font-weight: 500; border-radius: 11px; }
++.trainer-shell .gap-choice > span:last-child { min-width: 0; overflow-wrap: anywhere; }
++.trainer-shell .gap-choice .choice-number { width: 30px; height: 30px; border-radius: 50%; background: #edf0f3; color: #454b54; font-weight: 650; }
++.trainer-shell .gap-choice[aria-pressed='true']:not(.is-correct):not(.is-wrong) { border-color: var(--accent); background: var(--blue-soft); color: var(--ink); }
++.trainer-shell .gap-choice.is-correct { border-color: var(--green); background: var(--green-soft); color: var(--green-dark); }
++.trainer-shell .gap-choice.is-wrong { border-color: var(--red); background: var(--red-soft); color: var(--red); }
++.trainer-shell .gap-choice.is-correct .choice-number { background: var(--green); color: #fff; }
++.trainer-shell .gap-choice.is-wrong .choice-number { background: var(--red); color: #fff; }
++.trainer-shell .gap-choice:is(.is-correct,.is-wrong) .choice-number { font-size: 0; }
++.trainer-shell .gap-choice.is-correct .choice-number::after { content: '✓' / ''; font-size: 18px; }
++.trainer-shell .gap-choice.is-wrong .choice-number::after { content: '×' / ''; font-size: 21px; }
++.trainer-shell .gap-choice:disabled { opacity: 1; }
++.trainer-shell #review { margin: 20px 0 0; padding: 16px 0 0; border-top: 1px solid var(--line); background: transparent; border-radius: 0; overflow-wrap: anywhere; }
++.trainer-shell #review > :last-child { margin-bottom: 0; }
++.trainer-shell #delayPanel { border: 1px solid var(--line); background: #f8fafb; }
++.trainer-shell #answer:not([hidden]) { scroll-margin-block: 16px 140px; }
++/* Feedback uses the existing verdict classes. The footer is anchored at the
++   bottom of short rounds and stays in the normal flow for long questions. */
++.session-feedback-bar {
++  margin-top: auto;
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  gap: 20px;
++  min-height: 106px;
++  padding: 20px clamp(16px, 5vw, 76px);
++  background: var(--surface);
++  border-top: 1px solid var(--line);
++}
++.session-feedback-bar:has(#feedback.good) { background: var(--green-soft); border-color: #b2ded6; color: var(--green-dark); }
++.session-feedback-bar:has(#feedback.bad) { background: var(--red-soft); border-color: #efbec6; color: var(--red); }
++.session-feedback-bar:has(#feedback.lt-alternative-feedback) { background: var(--lt-alternative-bg); border-color: var(--lt-alternative-border); color: var(--lt-alternative-ink); }
++.session-feedback-copy { min-width: 0; flex: 1; }
++.trainer-shell #feedback:not(:empty) { display: flex; align-items: center; gap: 15px; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font-size: clamp(15px, 1.6vw, 19px); line-height: 1.45; font-weight: 650; white-space: pre-line; }
++.trainer-shell #feedback:not(:empty)::before { display: grid; place-items: center; flex: 0 0 48px; height: 48px; border-radius: 50%; background: #fff; font-size: 29px; font-weight: 500; }
++.trainer-shell #feedback.good::before { content: '✓' / ''; }
++.trainer-shell #feedback.bad::before { content: '×' / ''; }
++.trainer-shell #feedback.lt-alternative-feedback::before { content: '≈' / ''; }
++.session-awaiting { margin: 0; }
++#feedback:not(:empty) + .session-awaiting { display: none; }
++.session-actions { flex: 0 0 auto; justify-content: flex-end; max-width: 52%; }
++.trainer-shell .session-actions button { min-height: 46px; border-radius: 999px; padding: 10px 24px; }
++.trainer-shell .session-actions #nextAnswer,
++.trainer-shell .session-actions #checkAnswer { min-width: 155px; }
++.trainer-shell .session-feedback-bar:has(#feedback.bad) #nextAnswer { background: var(--red); border-color: var(--red); }
++.trainer-shell .session-feedback-bar:has(#feedback.lt-alternative-feedback) #nextAnswer { background: var(--lt-alternative-ink); border-color: var(--lt-alternative-ink); }
++.trainer-shell .session-feedback-bar:has(#feedback.lt-alternative-feedback) #acceptAlternative { background: #ffe5a0; border-color: var(--lt-alternative-border); color: var(--lt-alternative-ink); }
++.trainer-shell #testResult { max-width: 900px; margin-inline: auto; }
++@media (max-width: 760px) {
++  .session-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px 12px 20px; }
++  .session-panel { padding: 18px; border-radius: 14px; }
++  .session-progress { padding-bottom: 15px; margin-bottom: 16px; }
++  .session-steps li { width: 30px; height: 30px; }
++  .session-feedback-bar { flex-direction: column; align-items: stretch; gap: 14px; padding: 16px; }
++  .session-actions { flex-wrap: wrap; max-width: none; }
++  .session-actions button { flex: 1 1 auto; }
++  .trainer-shell #feedback:not(:empty)::before { flex-basis: 38px; height: 38px; font-size: 23px; }
++  .session-heading { gap: 8px; }
++}
+diff --git a/src/learning-context.css b/src/learning-context.css
+index a6b795a..01825d9 100644
+--- a/src/learning-context.css
++++ b/src/learning-context.css
+@@ -17,16 +17,6 @@
+   white-space: pre-wrap;
+ }
+ 
+-/* Compact workspace: only the dictionary tab gets the wider desktop canvas.
+-   Keep the original 340px reservation for the daily statistics sidebar. */
+-@media (min-width: 1151px) {
+-  main:has(#dictionary:not([hidden])) {
+-    width: min(1360px, calc(100% - var(--stats-reserve, 340px)));
+-    max-width: 1360px;
+-    margin-left: max(0px, calc((100% - var(--stats-reserve, 340px) - 1360px) / 2));
+-    margin-right: auto;
+-  }
+-}
+ #testRound:has(#answer[hidden]) #ltAnswerFormHint[data-written-only] { display: none; }
+ #wordList .lt-pos-badge {
+   justify-self: start;
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+index a4a998d..ea67b37 100644
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -15,7 +15,7 @@ export function loadLegacy() {
+           const legacyUrl = new URL(`legacy/${file}`, document.baseURI);
+           if (file === 'script.js') legacyUrl.searchParams.set('ui', 'word-info-correct-alternatives-1');
+           if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'multi-question-components-2');
+-          legacyUrl.searchParams.set('trainingSession', '2');
++          legacyUrl.searchParams.set('trainingSession', '3');
+           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
+           script.src = legacyUrl.href;
+           script.async = false;
+diff --git a/src/main.jsx b/src/main.jsx
+index cdddefe..d98a067 100644
+--- a/src/main.jsx
++++ b/src/main.jsx
+@@ -5,6 +5,7 @@ import "./styles.css";
+ import "./typed-answer.css";
+ import "./learning-context.css";
+ import "./unified-ui.css";
++import "./dashboard.css";
+ import { mountUnifiedUIWhenReady } from "./unified-ui.js";
+ 
+ // No StrictMode yet: old controllers register listeners once at startup.
+diff --git a/src/unified-ui.css b/src/unified-ui.css
+index 30027b7..9416843 100644
+--- a/src/unified-ui.css
++++ b/src/unified-ui.css
+@@ -2,82 +2,16 @@
+ main.lt-ui {
+   --lt-radius: 12px;
+   --lt-gap: 10px;
+-  --lt-track: #e8eee4;
++  --lt-track: #e7ebef;
+   --lt-motion: 420ms;
+   --lt-ease: cubic-bezier(.22, .78, .24, 1);
+-  --lt-chip-bg: #f8faf6;
++  --lt-chip-bg: #f7f8fa;
+   --lt-chip-border: var(--line, #dce4da);
+   --lt-chip-active: var(--green-soft, #effbe3);
+-  --lt-chip-active-border: #b7df98;
++  --lt-chip-active-border: #9accc7;
+   --lt-chip-ink: var(--green-dark, #367d07);
+-  --lt-rail: clamp(240px, 15vw, 292px);
+-  --lt-rail-gap: 20px;
+-  --lt-gutter: calc(var(--lt-rail) + var(--lt-rail-gap) + 20px);
+   position: relative;
+ }
+-/* One viewport-centered content axis on every tab. Match the specificity of
+-   the previous dictionary-only wide layout, including its active selector. */
+-main.lt-ui,
+-main.lt-ui:has(#dictionary:not([hidden])) {
+-  width: min(100%, 1360px);
+-  max-width: 1360px;
+-  margin-inline: auto;
+-  padding-inline: clamp(12px, 2vw, 24px);
+-}
+-main.lt-ui .dashboard-layout { grid-template-columns: minmax(0, 1fr); }
+-main.lt-ui .daily-sidebar {
+-  position: static;
+-  inset: auto;
+-  width: auto;
+-  grid-row: auto;
+-  display: grid;
+-  grid-template-columns: repeat(2, minmax(0, 1fr));
+-  gap: 14px;
+-  padding: 0;
+-  z-index: auto;
+-}
+-main.lt-ui .daily-sidebar .card { margin-bottom: 0; }
+-@media (min-width: 1560px) {
+-  main.lt-ui,
+-  main.lt-ui:has(#dictionary:not([hidden])) {
+-    width: min(1360px, calc(100% - 2 * var(--lt-gutter)));
+-  }
+-  main.lt-ui .daily-sidebar {
+-    position: absolute;
+-    top: 0;
+-    left: calc(100% + var(--lt-rail-gap));
+-    right: auto;
+-    width: var(--lt-rail);
+-    display: block;
+-    z-index: 5;
+-  }
+-  main.lt-ui .daily-sidebar .card { margin-bottom: 16px; }
+-}
+-@media (max-width: 650px) {
+-  main.lt-ui .daily-sidebar { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+-}
+-main.lt-ui .app-header {
+-  display: grid;
+-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+-  align-items: center;
+-  gap: var(--lt-gap);
+-}
+-main.lt-ui .app-brand { grid-column: 2; grid-row: 1; text-align: center; order: 0; }
+-main.lt-ui .app-brand h1 { justify-content: center; }
+-main.lt-ui .app-brand > p { padding-left: 0; }
+-main.lt-ui .language-switch {
+-  position: static;
+-  grid-column: 3;
+-  grid-row: 1;
+-  justify-self: end;
+-}
+-main.lt-ui > nav { justify-content: center; }
+-@media (max-width: 650px) {
+-  main.lt-ui .app-header { grid-template-columns: minmax(0, 1fr); }
+-  main.lt-ui .app-brand { grid-column: 1; }
+-  main.lt-ui .language-switch { grid-column: 1; grid-row: 2; justify-self: center; }
+-  main.lt-ui > nav button { flex: 1 1 44%; min-width: 0; }
+-}
+ /* The native progress remains accessible and writable; only its paint is replaced. Both fills use CSS transitions. */
+ main.lt-ui .lt-progress {
+   position: relative;
+@@ -85,11 +19,11 @@ main.lt-ui .lt-progress {
+   height: 12px;
+   border-radius: 999px;
+   background: var(--lt-track);
+-  box-shadow: inset 0 1px 2px #31462a12;
++  box-shadow: none;
+   overflow: hidden;
+   margin: 0 0 12px;
+ }
+-main.lt-ui .lt-progress[data-kind='test'] { height: 16px; margin-bottom: 23px; }
++main.lt-ui .lt-progress[data-kind='test'] { height: 7px; margin-bottom: 15px; }
+ main.lt-ui .lt-progress[data-kind='delay'] { height: 10px; margin: 10px 0; }
+ main.lt-ui .lt-progress > #testProgress,
+ main.lt-ui .lt-progress > #delayProgress {
+@@ -106,7 +40,7 @@ main.lt-ui .lt-progress-fill {
+   height: 100%;
+   border-radius: inherit;
+   background: var(--green, #58cc02);
+-  box-shadow: inset 0 3px 0 #ffffff36;
++  box-shadow: none;
+   transition: width var(--lt-motion) var(--lt-ease), background-color 200ms ease;
+ }
+ main.lt-ui .lt-progress[data-kind='delay'] .lt-progress-fill {
+@@ -130,7 +64,7 @@ main.lt-ui .lt-tag-trigger {
+   padding: 6px 10px;
+   font-size: 13px;
+   border-radius: var(--lt-radius);
+-  border-bottom-width: 3px;
++  border-bottom-width: 1px;
+ }
+ main.lt-ui .lt-tag-caption { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+ main.lt-ui .lt-tag-icon {
+@@ -163,7 +97,7 @@ main.lt-ui .lt-tag-choices { display: flex; flex-wrap: wrap; align-content: star
+ main.lt-ui .lt-tag-chip {
+   background: var(--lt-chip-bg);
+   border: 2px solid var(--lt-chip-border);
+-  border-bottom-width: 3px;
++  border-bottom-width: 1px;
+   border-radius: var(--lt-radius);
+   font-size: 13px;
+   font-weight: 650;
+@@ -174,10 +108,10 @@ main.lt-ui .lt-tag-chip[aria-pressed='true'], main.lt-ui .lt-tag-trigger[data-fi
+   color: var(--lt-chip-ink);
+   background: var(--lt-chip-active);
+   border-color: var(--lt-chip-active-border);
+-  border-bottom-color: #91c96b;
++  border-bottom-color: var(--lt-chip-active-border);
+ }
+ main.lt-ui .lt-tag-chip[aria-pressed='true']::before { content: '✓ '; }
+-main.lt-ui .lt-tag-chip:not(:disabled):hover { border-color: #91c96b; }
++main.lt-ui .lt-tag-chip:not(:disabled):hover { border-color: var(--lt-chip-active-border); }
+ main.lt-ui .lt-tag-empty { margin: 6px 0; color: var(--muted); font-size: 12px; }
+ main.lt-ui .lt-tag-clear { width: 100%; margin-top: 8px; color: var(--accent); font-size: 12px; padding: 6px 9px; border-radius: var(--lt-radius); }
+ @media (max-width: 540px) {
+@@ -190,53 +124,6 @@ main.lt-ui .lt-tag-clear { width: 100%; margin-top: 8px; color: var(--accent); f
+   main.lt-ui .lt-tag-panel { animation: none; }
+ }
+ 
+-/* Compact, centered masthead. The original h1 remains accessible. */
+-main.lt-ui,
+-main.lt-ui:has(#dictionary:not([hidden])) {
+-  margin-top: 12px;
+-}
+-main.lt-ui .app-header {
+-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+-  gap: 6px;
+-  min-height: 42px;
+-  align-items: center;
+-}
+-main.lt-ui .app-brand {
+-  grid-column: 2;
+-  grid-row: 1;
+-  justify-self: center;
+-}
+-main.lt-ui .app-brand h1 {
+-  font-size: 0;
+-  gap: 0;
+-  margin: 0;
+-  line-height: 1;
+-}
+-main.lt-ui .app-brand h1::before {
+-  width: 70px;
+-  height: 34px;
+-  border-radius: 999px;
+-  background-size: 28px;
+-  box-shadow: inset 0 2px 0 #ffffff35, 0 3px 0 var(--green-edge, #469e08);
+-}
+-main.lt-ui .app-brand > p { display: none; }
+-main.lt-ui .language-switch {
+-  grid-column: 3;
+-  grid-row: 1;
+-  justify-self: end;
+-  min-width: 0;
+-}
+-main.lt-ui > nav {
+-  margin: 9px 0 16px;
+-  padding-bottom: 12px;
+-  gap: 8px;
+-}
+-main.lt-ui > nav button { min-height: 42px; }
+-@media (max-width: 650px) {
+-  main.lt-ui .app-brand h1::before { width: 58px; height: 32px; background-size: 25px; }
+-  main.lt-ui > nav { flex-wrap: wrap; gap: 6px; }
+-}
+-
+ /* A real sliding selection indicator, independent of the legacy language state. */
+ main.lt-ui .language-options {
+   position: relative;
+@@ -255,8 +142,7 @@ main.lt-ui .language-options::before {
+   width: calc((100% - 6px) / 2);
+   box-sizing: border-box;
+   border-radius: 8px;
+-  border: 2px solid #b7df98;
+-  border-bottom: 3px solid #91c96b;
++  border: 1px solid #9accc7;
+   background: var(--lt-chip-active);
+   pointer-events: none;
+   transform: translateX(0);
+diff --git a/tests/dashboard-layout.test.mjs b/tests/dashboard-layout.test.mjs
+new file mode 100644
+index 0000000..3716108
+--- /dev/null
++++ b/tests/dashboard-layout.test.mjs
+@@ -0,0 +1,58 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import vm from 'node:vm';
++
++const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
++const legacy = read('public/legacy/script.js').replace(/\r\n/g, '\n');
++const session = read('src/components/TrainingSession.jsx');
++const css = read('src/dashboard.css');
++
++test('dashboard keeps all four tabs in the sidebar and mounts a single round', () => {
++  const app = read('src/App.jsx');
++  const nav = read('src/components/Navigation.jsx');
++  assert.match(app, /<aside className="app-rail"[^>]*>\s*<Header \/>\s*<Navigation \/>\s*<\/aside>/);
++  for (const id of ['dictionary', 'aiTraining', 'history', 'settings']) assert.match(nav, new RegExp(`\\["${id}",`));
++  assert.equal((app.match(/<TrainingSession\s*\/>/g) || []).length, 1);
++  assert.match(css, /:has\(#trainingSession:not\(\[hidden\]\) #testRound:not\(\[hidden\]\)\)/);
++});
++
++test('round layout retains submit, feedback, answer modes and the return to dictionary', () => {
++  for (const id of ['answerForm', 'answer', 'gapChoices', 'tilePanel', 'checkAnswer', 'skipAnswer', 'retryAlternative', 'acceptAlternative', 'nextAnswer', 'feedback', 'review', 'stopTest', 'ltAnswerFormHint']) {
++    assert.equal((session.match(new RegExp(`id="${id}"`, 'g')) || []).length, 1, id);
++  }
++  assert.match(session, /<form id="answerForm">[\s\S]*<footer className="session-feedback-bar">[\s\S]*id="checkAnswer"[^>]*type="submit"[\s\S]*<\/footer>\s*<\/form>/);
++  assert.match(session, /window\.languageTrainer\?\.showTab\("dictionary"\)/);
++  for (const verdict of ['good', 'bad', 'lt-alternative-feedback']) assert.ok(css.includes(`#feedback.${verdict}`));
++});
++
++test('numbered progress is a read-only snapshot of the engine including yellow alternatives', () => {
++  const from = legacy.indexOf('function publishRoundProgress () {');
++  const to = legacy.indexOf('function showQuestion () {', from);
++  assert.ok(from >= 0 && to > from);
++  const events = [];
++  const context = vm.createContext({
++    index: 2, queue: [{}, {}, {}, {}], roundAnswers: [{verdict:'exact'}, {verdict:'wrong'}, {verdict:'alternative'}],
++    CustomEvent: class { constructor(type, {detail}) {this.type=type; this.detail=detail;} },
++    window: {dispatchEvent: event => events.push(event)}
++  });
++  vm.runInContext(legacy.slice(from, to) + '\npublishRoundProgress()', context);
++  assert.deepEqual(JSON.parse(JSON.stringify(events[0])), {type:'trainer:round-progress', detail:{current:2,total:4,verdicts:['exact','wrong','alternative']}});
++  context.index = 0;
++  context.roundAnswers = [];
++  vm.runInContext('publishRoundProgress()', context);
++  assert.deepEqual(JSON.parse(JSON.stringify(events[1].detail)), {current:0,total:4,verdicts:[]});
++  assert.match(legacy, /\$\('testProgress'\)\.value = index\s+publishRoundProgress\(\)/);
++  assert.match(legacy, /\$\('testProgress'\)\.value = index \+ 1\s+publishRoundProgress\(\)/);
++});
++
++test('startup no longer accesses the removed dictionary term field', () => {
++  assert.doesNotMatch(legacy, /\$\('term'\)/);
++  const startup = legacy.slice(0, legacy.indexOf('const starterWords'));
++  for (const language of ['de', 'en']) {
++    const nodes = new Map(['languageDE','languageEN','languageName','answer'].map(id => [id, {setAttribute(){}}]));
++    const context = vm.createContext({ document:{getElementById:id=>nodes.get(id)||null}, location:{hash:'#'+language} });
++    vm.runInContext(startup, context);
++    assert.equal(nodes.get('answer').lang, language);
++  }
++});

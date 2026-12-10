@@ -17,16 +17,6 @@
   white-space: pre-wrap;
 }
 
-/* Compact workspace: only the dictionary tab gets the wider desktop canvas.
-   Keep the original 340px reservation for the daily statistics sidebar. */
-@media (min-width: 1151px) {
-  main:has(#dictionary:not([hidden])) {
-    width: min(1360px, calc(100% - var(--stats-reserve, 340px)));
-    max-width: 1360px;
-    margin-left: max(0px, calc((100% - var(--stats-reserve, 340px) - 1360px) / 2));
-    margin-right: auto;
-  }
-}
 #testRound:has(#answer[hidden]) #ltAnswerFormHint[data-written-only] { display: none; }
 #wordList .lt-pos-badge {
   justify-self: start;
