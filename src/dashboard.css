@@ -98,6 +98,19 @@ main.trainer-shell {
   text-align: left;
   box-shadow: none;
 }
+/* Keep Settings at the foot of the desktop rail. Short viewports can scroll;
+   mobile retains the existing four-tab horizontal navigation. */
+@media (min-width: 701px) {
+  .trainer-shell .app-rail { display: flex; flex-direction: column; }
+  .trainer-shell .app-rail .app-header { flex: 0 0 auto; }
+  .trainer-shell .app-rail nav {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+  .trainer-shell .app-rail nav #settingsTab { margin-top: auto; }
+}
 .trainer-shell .app-rail nav button::before { width: 19px; height: 19px; }
 .trainer-shell .app-rail nav button[aria-selected='true'] {
   background: var(--blue-soft);

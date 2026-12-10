@@ -1,0 +1,41 @@
+diff --git a/src/dashboard.css b/src/dashboard.css
+index 85afebb..2f12553 100644
+--- a/src/dashboard.css
++++ b/src/dashboard.css
+@@ -98,6 +98,19 @@ main.trainer-shell {
+   text-align: left;
+   box-shadow: none;
+ }
++/* Keep Settings at the foot of the desktop rail. Short viewports can scroll;
++   mobile retains the existing four-tab horizontal navigation. */
++@media (min-width: 701px) {
++  .trainer-shell .app-rail { display: flex; flex-direction: column; }
++  .trainer-shell .app-rail .app-header { flex: 0 0 auto; }
++  .trainer-shell .app-rail nav {
++    display: flex;
++    flex: 1 0 auto;
++    flex-direction: column;
++    flex-wrap: nowrap;
++  }
++  .trainer-shell .app-rail nav #settingsTab { margin-top: auto; }
++}
+ .trainer-shell .app-rail nav button::before { width: 19px; height: 19px; }
+ .trainer-shell .app-rail nav button[aria-selected='true'] {
+   background: var(--blue-soft);
+diff --git a/tests/dashboard-layout.test.mjs b/tests/dashboard-layout.test.mjs
+index 3716108..9f5dd28 100644
+--- a/tests/dashboard-layout.test.mjs
++++ b/tests/dashboard-layout.test.mjs
+@@ -56,3 +56,12 @@ test('startup no longer accesses the removed dictionary term field', () => {
+     assert.equal(nodes.get('answer').lang, language);
+   }
+ });
++
++
++test('Settings sits at the bottom of the desktop sidebar without changing mobile tabs', () => {
++  const desktop = css.slice(css.indexOf('@media (min-width: 701px)'), css.indexOf('.trainer-shell .app-rail nav button::before'));
++  assert.match(desktop, /\.app-rail \{ display: flex; flex-direction: column; \}/);
++  assert.match(desktop, /\.app-rail nav \{[^}]*flex: 1 0 auto;[^}]*flex-direction: column;/);
++  assert.match(desktop, /#settingsTab \{ margin-top: auto; \}/);
++  assert.match(css, /@media \(max-width: 700px\) \{[\s\S]*?\.app-rail nav \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
++});

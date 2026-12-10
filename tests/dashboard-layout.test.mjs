@@ -56,3 +56,12 @@ test('startup no longer accesses the removed dictionary term field', () => {
     assert.equal(nodes.get('answer').lang, language);
   }
 });
+
+
+test('Settings sits at the bottom of the desktop sidebar without changing mobile tabs', () => {
+  const desktop = css.slice(css.indexOf('@media (min-width: 701px)'), css.indexOf('.trainer-shell .app-rail nav button::before'));
+  assert.match(desktop, /\.app-rail \{ display: flex; flex-direction: column; \}/);
+  assert.match(desktop, /\.app-rail nav \{[^}]*flex: 1 0 auto;[^}]*flex-direction: column;/);
+  assert.match(desktop, /#settingsTab \{ margin-top: auto; \}/);
+  assert.match(css, /@media \(max-width: 700px\) \{[\s\S]*?\.app-rail nav \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
+});
