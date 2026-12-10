@@ -19,6 +19,7 @@ export function validCheckpoint(value, language) {
   return value?.version === 1 && value.language === language && text(value.id) && !!value.id &&
     (value.testId === undefined || (text(value.testId) && !!value.testId)) &&
     (value.fullAttempt === undefined || typeof value.fullAttempt === 'boolean') &&
+    (value.reviewParentId === undefined || (value.fullAttempt === false && text(value.reviewParentId) && !!value.reviewParentId)) &&
     text(value.startedAt) && Number.isFinite(Date.parse(value.startedAt)) &&
     Number.isSafeInteger(value.durationMs) && value.durationMs >= 0 &&
     Array.isArray(value.originalQueue) && value.originalQueue.length > 0 && value.originalQueue.length <= 100 && value.originalQueue.every(validWord) &&
@@ -53,6 +54,7 @@ export function makeHistoryRecord(checkpoint, finishedAt = new Date().toISOStrin
   const fullAttempt = checkpoint.fullAttempt !== false && sameTestQueue(checkpoint.queue, checkpoint.originalQueue);
   return {
     ...(validSavedTest(savedTest, checkpoint.language) ? {savedTest, fullAttempt} : {}),
+    ...(!fullAttempt && checkpoint.reviewParentId ? {reviewParentId:checkpoint.reviewParentId} : {}),
     id: checkpoint.id, mode: 'ai-training', startedAt: checkpoint.startedAt, finishedAt,
     durationMs: checkpoint.durationMs, total: checkpoint.queue.length,
     answered: checkpoint.answers.length, correct: checkpoint.answers.filter(a => a.ok).length,

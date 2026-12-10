@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validSavedTest, replayable, masteredOnAttempt, mergeMasteredWords, commitSavedAttempt } from '../src/services/savedAITests.js';
+import { validSavedTest, replayable, masteredOnAttempt, mergeMasteredWords, commitSavedAttempt, historyHasRound, reviewRoundsFor } from '../src/services/savedAITests.js';
 import { makeHistoryRecord } from '../src/services/aiSessionProgress.js';
 import { validateBackup } from '../src/services/backup.js';
 const date='2026-12-10T12:00:00.000Z';
@@ -50,7 +50,7 @@ function database(history=[], words=[], fail=false){
     assert.deepEqual(stores,['testHistory','dictionary']); assert.equal(mode,'readwrite');
     const pending=structuredClone(state); let aborted=false;
     const tx={abort(){aborted=true;queueMicrotask(()=>tx.onabort());},objectStore(name){
-      if(name==='testHistory')return {getAll(){const req={result:pending.history.slice()};queueMicrotask(()=>req.onsuccess());return req;},put(r){pending.history.push(structuredClone(r));}};
+      if(name==='testHistory')return {getAll(){const req={result:pending.history.slice()};queueMicrotask(()=>req.onsuccess());return req;},put(r){const i=pending.history.findIndex(old=>old.id===r.id);if(i<0)pending.history.push(structuredClone(r));else pending.history[i]=structuredClone(r);}};
       return {get(key){assert.equal(key,'current');const req={result:pending.dictionary};queueMicrotask(()=>req.onsuccess());return req;},put(value,key){assert.equal(key,'current');if(fail)throw Error('quota');pending.dictionary=structuredClone(value);}};
     }};
     setTimeout(()=>{if(!aborted){Object.assign(state,pending);tx.oncomplete();}},0);
@@ -66,5 +66,32 @@ test('history and promoted dictionary words commit together and duplicate attemp
 test('dictionary write failure does not leave a committed attempt or partial vocabulary',async()=>{
   const db=database([record('1','wrong')],[],true);
   await assert.rejects(commitSavedAttempt(db,record('2'),'de'),/quota/);
+  assert.equal(db.state.history.length,1); assert.equal(db.state.dictionary.words.length,0);
+});
+
+test('review commits to its exact parent, preserves score and is idempotent',async()=>{
+  const first=record('1','wrong'); const second=record('2','wrong');
+  const db=database([first,second]);
+  const review=record('review','exact',{fullAttempt:false,reviewParentId:'1'});
+  const result=await commitSavedAttempt(db,review,'de');
+  assert.equal(result.reviewSaved,true); assert.equal(result.mastered,false);
+  assert.equal(db.state.history.length,2); assert.equal(db.state.dictionary.words.length,0);
+  const {reviewRounds,...original}=db.state.history[0];
+  assert.deepEqual(original,first); assert.deepEqual(db.state.history[1],second);
+  assert.equal(reviewRounds.length,1); assert.equal(reviewRounds[0].id,'review');
+  assert.equal(reviewRounds[0].savedTest,undefined);
+  assert.equal(historyHasRound(db.state.history,'review'),true);
+  await commitSavedAttempt(db,review,'de');
+  assert.equal(db.state.history[0].reviewRounds.length,1);
+  assert.deepEqual(reviewRoundsFor(db.state.history[0],db.state.history,'de'),reviewRounds);
+  const backup={format:'language-trainer-data',version:1,exportedAt:date,languages:{de:{words:[],testHistory:db.state.history},en:{words:[],testHistory:[]}}};
+  assert.deepEqual(validateBackup(backup).languages.de.testHistory,db.state.history);
+  const invalid=structuredClone(backup); invalid.languages.de.testHistory[0].reviewRounds[0].correct=2;
+  assert.throws(()=>validateBackup(invalid));
+});
+test('orphaned review cannot create a test or promote vocabulary',async()=>{
+  const db=database([record('1','wrong')]);
+  const result=await commitSavedAttempt(db,record('review','exact',{fullAttempt:false,reviewParentId:'missing'}),'de');
+  assert.equal(result.reviewSaved,false); assert.equal(result.mastered,false);
   assert.equal(db.state.history.length,1); assert.equal(db.state.dictionary.words.length,0);
 });

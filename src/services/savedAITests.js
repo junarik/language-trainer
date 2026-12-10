@@ -26,6 +26,37 @@ export function sameTestQueue(a, b) {
 export function replayable(record, language) {
   return record?.mode === 'ai-training' && validSavedTest(record.savedTest, language);
 }
+// A review is practice within a test attempt, not a new attempt. Older
+// versions wrote these rounds as standalone history records; keep their data.
+export function isMistakeReview(record) {
+  return record?.mode === 'ai-training' && record.fullAttempt === false;
+}
+export function isHistoryAttempt(record) {
+  return record?.mode !== 'ai-c1' && !isMistakeReview(record);
+}
+export function historyHasRound(history, id) {
+  return history.some(r => r.id === id || r.reviewRounds?.some(round => round.id === id));
+}
+function sameSavedTest(a, b, language) {
+  return replayable(a, language) && replayable(b, language) &&
+    a.savedTest.id === b.savedTest.id && sameTestQueue(a.savedTest.queue, b.savedTest.queue);
+}
+export function reviewParentFor(review, history, language) {
+  const candidates = history.filter(r => isHistoryAttempt(r) && sameSavedTest(r, review, language));
+  if (review.reviewParentId) return candidates.find(r => r.id === review.reviewParentId);
+  // Compatibility with old review checkpoints/records without a parent ID.
+  // Only link to a preceding attempt of the exact same saved test.
+  return candidates.filter(r => Date.parse(r.finishedAt) <= Date.parse(review.startedAt))
+    .sort((a,b) => Date.parse(b.finishedAt) - Date.parse(a.finishedAt))[0];
+}
+export function reviewRoundsFor(record, history, language) {
+  const rounds = [...(record.reviewRounds || [])];
+  for (const old of history) {
+    if (isMistakeReview(old) && reviewParentFor(old, history, language)?.id === record.id &&
+        !rounds.some(r => r.id === old.id)) rounds.push(old);
+  }
+  return rounds.sort((a,b) => Date.parse(a.finishedAt) - Date.parse(b.finishedAt));
+}
 export function fullCompletion(record) {
   return record?.fullAttempt === true && record.total === record.savedTest?.queue.length && record.answered === record.total &&
     Array.isArray(record.answers) && record.answers.length === record.total &&
@@ -67,6 +98,23 @@ export function mergeMasteredWords(words, record) {
   }
   return {words:changed ? next : words, added, changed};
 }
+// Calculate a single atomic write. The original attempt's score and answers
+// never change during mistake review, and review rounds cannot grant mastery.
+export function planSavedAttempt(history, words, record, language) {
+  const base = {history, words, added:0, mastered:false, changed:false, reviewSaved:false, recordToWrite:null};
+  if (historyHasRound(history, record.id)) return {...base, reviewSaved:isMistakeReview(record)};
+  if (isMistakeReview(record)) {
+    const parent = reviewParentFor(record, history, language);
+    if (!parent) return base; // Old/orphaned checkpoint: never create a fake test.
+    const {id, startedAt, finishedAt, durationMs, total, answered, correct, answers} = record;
+    const round = {id, startedAt, finishedAt, durationMs, total, answered, correct, answers};
+    const updated = {...parent, reviewRounds:[...(parent.reviewRounds || []), round]};
+    return {...base, history:history.map(r => r.id === parent.id ? updated : r), recordToWrite:updated, reviewSaved:true};
+  }
+  const mastered = masteredOnAttempt(record,history,language);
+  const merged = mastered ? mergeMasteredWords(words, record) : {words,added:0,changed:false};
+  return {...base, history:[...history,record], ...merged, mastered, recordToWrite:record};
+}
 // One transaction reads current history/dictionary and commits both together.
 // This also prevents lost dictionary updates when two tabs finish near each other.
 export function commitSavedAttempt(db, record, language) {
@@ -83,14 +131,10 @@ export function commitSavedAttempt(db, record, language) {
       try {
         const history = h.result, state = d.result || {words:[]};
         if (!Array.isArray(state.words)) throw new Error('Invalid dictionary');
-        // If a committed attempt is retried after an interrupted UI update,
-        // keep the original result, and do not promote vocabulary twice.
-        if (history.some(r => r.id === record.id)) { result = {history, words:state.words, added:0, mastered:false, changed:false}; return; }
-        const mastered = masteredOnAttempt(record,history,language);
-        const merged = mastered ? mergeMasteredWords(state.words, record) : {words:state.words,added:0,changed:false};
-        historyStore.put(record);
-        if (merged.changed) dictionaryStore.put({...state, words:merged.words},'current');
-        result = {history:[...history,record], ...merged, mastered};
+        const {recordToWrite, ...planned} = planSavedAttempt(history, state.words, record, language);
+        if (recordToWrite) historyStore.put(recordToWrite);
+        if (planned.changed) dictionaryStore.put({...state, words:planned.words},'current');
+        result = planned;
       } catch (error) { failure = error; tx.abort(); }
     };
     h.onsuccess = d.onsuccess = completeRead;

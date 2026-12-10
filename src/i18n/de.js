@@ -571,4 +571,8 @@ export default Object.freeze({
   "Words are added to the dictionary only after a perfect full retake.": "Wörter werden erst nach einer vollständigen Wiederholung mit 100 % richtigen Zielantworten zum Wörterbuch hinzugefügt.",
   "Saved to test history. {0} new words added to your dictionary.": "Im Testverlauf gespeichert. {0} neue Wörter zum Wörterbuch hinzugefügt.",
   "{0}: invalid saved AI test {1}.": "{0}: ungültiger gespeicherter KI-Test {1}.",
+  "Mistake review rounds ({0})": "Wiederholungsrunden für Fehler ({0})",
+  "Mistake review saved with the original attempt. No new test was created.": "Fehlerwiederholung beim ursprünglichen Versuch gespeichert. Kein neuer Test wurde erstellt.",
+  "Mistake review complete. No new test was created.": "Fehlerwiederholung abgeschlossen. Kein neuer Test wurde erstellt.",
+  "{0}: invalid mistake reviews for test {1}.": "{0}: ungültige Fehlerwiederholungen für Test {1}.",
 });

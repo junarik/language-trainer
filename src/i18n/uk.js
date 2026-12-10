@@ -571,4 +571,8 @@ export default Object.freeze({
   "Words are added to the dictionary only after a perfect full retake.": "Слова додаються до словника лише після повного повторного проходження зі 100% правильних цільових відповідей.",
   "Saved to test history. {0} new words added to your dictionary.": "Збережено в історії. Нових слів додано до словника: {0}.",
   "{0}: invalid saved AI test {1}.": "{0}: недійсний збережений AI-тест {1}.",
+  "Mistake review rounds ({0})": "Раунди повторення помилок ({0})",
+  "Mistake review saved with the original attempt. No new test was created.": "Повторення помилок збережено в початковій спробі. Новий тест не створено.",
+  "Mistake review complete. No new test was created.": "Повторення помилок завершено. Новий тест не створено.",
+  "{0}: invalid mistake reviews for test {1}.": "{0}: некоректні повторення помилок для тесту {1}.",
 });

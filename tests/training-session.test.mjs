@@ -42,11 +42,9 @@ function runtime(language = 'de', settings = {}) {
     window: { languageTrainerAIProgress: aiSessionProgress, languageTrainerSavedTests: {...savedAITests, async commitSavedAttempt(db,record,language) {
       calls.writes++; if (calls.fail) throw new Error('write failed');
       const history = JSON.parse(run('JSON.stringify(testHistory)')), words = JSON.parse(run('JSON.stringify(words)'));
-      if (history.some(r => r.id === record.id)) return {history,words,added:0,mastered:false,changed:false};
-      const mastered = savedAITests.masteredOnAttempt(record,history,language);
-      const merged = mastered ? savedAITests.mergeMasteredWords(words,record) : {words,added:0,changed:false};
-      calls.records.push(JSON.parse(JSON.stringify(record)));
-      return {history:[...history,record],...merged,mastered};
+      const {recordToWrite, ...result} = savedAITests.planSavedAttempt(history,words,record,language);
+      if (recordToWrite) calls.records.push(JSON.parse(JSON.stringify(recordToWrite)));
+      return result;
     }}, languageTrainerAI: { makeAIQueue }, dispatchEvent: event => events.push(event.detail) },
     CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
     localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: key => stored.delete(key) },
@@ -168,7 +166,7 @@ test('previously saved history remains available to vocabulary statistics', () =
     { term: 'alpha', ok: true }, { term: 'alpha', ok: false }, { term: 'beta', ok: true }
   ] }];
   const original = JSON.stringify(history);
-  const ctx = vm.createContext({ uiText, uiLocale,  testHistory: history, words: [{ term: 'alpha', tags: ['old-tag'] }], normalize: s => s.trim() });
+  const ctx = vm.createContext({ savedTests:savedAITests, uiText, uiLocale,  testHistory: history, words: [{ term: 'alpha', tags: ['old-tag'] }], normalize: s => s.trim() });
   vm.runInContext(section('function learningData ()', 'function renderLearnedList ('), ctx);
   const result = JSON.parse(JSON.stringify(vm.runInContext('learningData()', ctx)));
   assert.deepEqual(result.items.map(({term, total, right, tags}) => ({term, total, right, tags})), [
@@ -325,7 +323,7 @@ test('new AI history contributes to daily statistics without changing dictionary
   await r.run('finish()');
   const history = r.calls.records;
   const dictionary = [{term:'unrelated',tags:[]}];
-  const ctx = vm.createContext({ testHistory:history, words:dictionary, normalize: s => s.trim() });
+  const ctx = vm.createContext({ savedTests:savedAITests, testHistory:history, words:dictionary, normalize: s => s.trim() });
   vm.runInContext(section('function localDay (', 'function renderDaily (') + section('function learningData ()', 'function renderLearnedList ('), ctx);
   const stats = JSON.parse(JSON.stringify(vm.runInContext('dayStats(localDay(testHistory[0].finishedAt))',ctx)));
   assert.deepEqual(stats,{words:1,tests:1,right:1,total:2});
@@ -391,7 +389,10 @@ test('mistakes-only retry cannot promote words even if its queue contains every 
   recordAnswer(r.run,'wrong'); recordAnswer(r.run,'wrong'); await r.run('finish()');
   r.nodes.get('retryMistakes').click();
   recordAnswer(r.run,'exact'); recordAnswer(r.run,'exact'); await r.run('finish()');
-  assert.equal(r.calls.records[1].fullAttempt,false);
+  assert.equal(r.run('testHistory.length'),1);
+  assert.equal(r.run('testHistory[0].fullAttempt'),true);
+  assert.equal(r.run('testHistory[0].correct'),0);
+  assert.equal(r.run('testHistory[0].reviewRounds[0].correct'),2);
   assert.equal(r.run('words.length'),0);
 });
 
@@ -417,4 +418,75 @@ test('retake is blocked while another test is paused and old records cannot be r
   r.run('pauseAIRound()');
   assert.equal(r.run(`retakeSavedTest(${JSON.stringify(r.calls.records[0].id)})`),false);
   assert.ok(r.run('pausedAI'));
+});
+
+for (const language of ['de','en']) {
+  test(`mistake review preserves original attempt across pause, reload and repeated rounds (${language})`, async () => {
+    const r=runtime(language); const {request,raw}=fixture(language);
+    r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
+    recordAnswer(r.run,'wrong'); recordAnswer(r.run,'exact'); await r.run('finish()');
+    const original=r.calls.records[0];
+    r.nodes.get('retryMistakes').click();
+    assert.equal(r.run('queue.length'),1);
+    const reviewId=r.run('attemptId');
+    r.run('pauseAIRound()');
+    const resumed=reloadFrom(r,language);
+    resumed.run(`testHistory = ${JSON.stringify([original])}`);
+    resumed.run('loadPausedAI()'); await resumed.run('resumeAIRound()');
+    assert.equal(resumed.run('aiSession.reviewParentId'),original.id);
+    recordAnswer(resumed.run,'wrong');
+    await resumed.run('finish()');
+    assert.equal(resumed.run('testHistory.length'),1);
+    assert.equal(resumed.run('testHistory[0].reviewRounds[0].id'),reviewId);
+    resumed.nodes.get('retryMistakes').click();
+    recordAnswer(resumed.run,'exact'); await resumed.run('finish()');
+    const history=JSON.parse(resumed.run('JSON.stringify(testHistory)'));
+    const {reviewRounds,...unchanged}=history[0];
+    assert.deepEqual(unchanged,original);
+    assert.equal(reviewRounds.length,2);
+    assert.equal(reviewRounds[1].correct,1);
+    assert.equal(resumed.run('words.length'),0);
+    assert.match(resumed.nodes.get('resultSaveStatus').textContent,/No new test/);
+    resumed.nodes.get('restartTest').click();
+    recordAnswer(resumed.run,'exact'); recordAnswer(resumed.run,'exact'); await resumed.run('finish()');
+    assert.equal(resumed.run('testHistory.length'),2);
+    assert.equal(resumed.run('words.length'),2);
+  });
+}
+
+test('legacy review rows are excluded from statistics and still accessible as review details', async () => {
+  const r=runtime('en'); const {request,raw}=fixture('en');
+  r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
+  recordAnswer(r.run,'wrong'); recordAnswer(r.run,'exact'); await r.run('finish()');
+  const original=r.calls.records[0];
+  const review={...original,id:'old-review',fullAttempt:false,total:1,answered:1,correct:1,startedAt:original.finishedAt,answers:[{...original.answers[0],ok:true,verdict:'exact'}]};
+  const history=[original,review];
+  assert.deepEqual(history.filter(savedAITests.isHistoryAttempt),[original]);
+  assert.deepEqual(savedAITests.reviewRoundsFor(original,history,'en'),[review]);
+  const ctx=vm.createContext({savedTests:savedAITests,testHistory:history,words:[],normalize:s=>s.trim()});
+  vm.runInContext(section('function localDay (','function renderDaily (')+section('function learningData ()','function renderLearnedList ('),ctx);
+  assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('dayStats(localDay(testHistory[0].finishedAt))',ctx))),{words:1,tests:1,right:1,total:2});
+  assert.equal(vm.runInContext('learningData().items.reduce((sum,w)=>sum+w.total,0)',ctx),2);
+});
+
+test('review write failure retains progress and committed review checkpoint cannot replay twice', async () => {
+  const r=runtime('en'); const {request,raw}=fixture('en');
+  r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
+  recordAnswer(r.run,'wrong'); recordAnswer(r.run,'exact'); await r.run('finish()');
+  r.nodes.get('retryMistakes').click();
+  recordAnswer(r.run,'exact');
+  const savedCheckpoint = reloadFrom(r,'en');
+  r.calls.fail=true;
+  assert.equal(await r.run('finish()'),false);
+  assert.equal(r.run('testHistory.length'),1);
+  assert.equal(r.run('testHistory[0].reviewRounds'),undefined);
+  assert.ok(r.stored.has('language-trainer-ai-checkpoint-v1-en'));
+  r.calls.fail=false;
+  assert.equal(await r.run('finish()'),true);
+  assert.equal(r.run('testHistory[0].reviewRounds.length'),1);
+  savedCheckpoint.run(`testHistory = ${r.run('JSON.stringify(testHistory)')}`);
+  savedCheckpoint.run('loadPausedAI()');
+  assert.equal(savedCheckpoint.run('pausedAI'),null);
+  assert.equal(savedCheckpoint.stored.has('language-trainer-ai-checkpoint-v1-en'),false);
+  assert.equal(savedCheckpoint.calls.writes,0);
 });

@@ -582,7 +582,7 @@ function localDay (value) {
 }
 function dayStats (day) {
   const sessions = testHistory.filter(
-    r => r.mode !== 'ai-c1' && localDay(r.finishedAt) === day
+    r => savedTests.isHistoryAttempt(r) && localDay(r.finishedAt) === day
   )
   const unique = new Set()
   let right = 0,
@@ -761,7 +761,7 @@ function renderHistory () {
   renderDaily()
   if (!$('history').hidden) renderLearnedList()
   const list = testHistory
-    .filter(r => r.mode !== 'ai-c1')
+    .filter(savedTests.isHistoryAttempt)
     .sort((a, b) => b.finishedAt.localeCompare(a.finishedAt))
   const total = list.reduce((n, r) => n + r.answered, 0),
     right = list.reduce((n, r) => n + r.correct, 0)
@@ -808,6 +808,21 @@ function renderHistory () {
       if (a.note) item.append(element('p', a.note, 'muted'))
       appendExtraInfo(item, a.extraInfo)
       details.append(item)
+    }
+    const reviews = savedTests.reviewRoundsFor(r, testHistory, LANGUAGE)
+    if (reviews.length) {
+      const reviewDetails = element('details')
+      reviewDetails.append(element('summary', uiText("Mistake review rounds ({0})", reviews.length)))
+      for (const round of reviews) {
+        const detail = element('details', '', 'history-answer')
+        detail.append(element('summary', dateText(round.finishedAt) + ' · ' + round.correct + ' / ' + round.total))
+        for (const a of round.answers) {
+          detail.append(element('p', a.term + ' · ' + uiText("Your answer:") + ' ' + (a.answer || '—'), a.verdict === 'alternative' ? 'lt-alternative-text' : a.ok ? 'good' : 'bad'))
+          detail.append(element('p', uiText("Expected:") + ' ' + (a.accepted[0] || '—')))
+        }
+        reviewDetails.append(detail)
+      }
+      details.append(reviewDetails)
     }
     cell.append(details)
     tr.append(cell)
@@ -1065,7 +1080,7 @@ function renderStoredQuestion (w, q, questionIndex) {
   if (q.note) content.append(element('div', uiText("Explanation:") + " " + q.note, 'preview-note'))
   content.append(element('div', uiText("Created:") + " " + (creationDate(q.createdAt) ? dateText(q.createdAt) : uiText("unknown")), 'hint'))
   if (q.sourceTestId) {
-    const record = testHistory.find(r => r.savedTest?.id === q.sourceTestId && savedTests.replayable(r, LANGUAGE))
+    const record = testHistory.find(r => savedTests.isHistoryAttempt(r) && r.savedTest?.id === q.sourceTestId && savedTests.replayable(r, LANGUAGE))
     if (record) content.append(makeButton(uiText("Retake test"), () => retakeSavedTest(record.id), 'history-retake'))
   }
   preview.append(content)
@@ -1281,6 +1296,7 @@ function snapshotAIRound () {
     version: 1, language: LANGUAGE, id: attemptId, startedAt,
     durationMs: elapsedBeforeRound + Math.max(0, Math.round(performance.now() - startedTick)),
     testId: aiSession.testId, fullAttempt,
+    ...(!fullAttempt && aiSession.reviewParentId ? {reviewParentId:aiSession.reviewParentId} : {}),
     originalQueue: aiSession.queue, queue, answers: roundAnswers, delaySeconds: roundDelaySeconds
   }
 }
@@ -1303,7 +1319,7 @@ function loadPausedAI () {
   try {
     pausedAI = aiProgress.readCheckpoint(localStorage, LANGUAGE)
     // A committed history record wins if the browser closed before cleanup.
-    if (pausedAI && testHistory.some(record => record.id === pausedAI.id)) {
+    if (pausedAI && savedTests.historyHasRound(testHistory, pausedAI.id)) {
       removeRoundCheckpoint(pausedAI.id)
       pausedAI = null
     }
@@ -1339,6 +1355,10 @@ async function resumeAIRound () {
   pausedAI = null
   aiSession = { queue: draft.originalQueue, testId: draft.testId || draft.id }
   fullAttempt = draft.fullAttempt !== false && savedTests.sameTestQueue(draft.queue, draft.originalQueue)
+  if (!fullAttempt) {
+    const parent = savedTests.reviewParentFor(aiProgress.makeHistoryRecord(draft), testHistory, LANGUAGE)
+    aiSession.reviewParentId = draft.reviewParentId || parent?.id
+  }
   queue = draft.queue
   roundAnswers = draft.answers
   const progress = aiProgress.restoreProgress(draft)
@@ -1407,6 +1427,7 @@ function clearAISession () {
 }
 function beginAIRound (next, isFullAttempt = true) {
   fullAttempt = isFullAttempt
+  if (fullAttempt) delete aiSession.reviewParentId
   roundDelaySeconds = savedRoundPreferences.delay ? savedRoundPreferences.seconds : 0
   $('restartTest').disabled = false
   primeCelebrationAudio()
@@ -1920,6 +1941,7 @@ async function finish () {
     saved = await savedTests.commitSavedAttempt(db, record, LANGUAGE)
     testHistory = saved.history
     words = saved.words
+    if (fullAttempt) aiSession.reviewParentId = record.id
   } catch (err) {
     storageFailure(err)
     alert(uiText("Could not save the test. Try finishing again."))
@@ -1937,8 +1959,9 @@ async function finish () {
     durationText(durationMs) +
     ' · ' +
     accuracy(correct, answered)
-  $('resultSaveStatus').textContent = saved.mastered
-    ? uiText("Saved to test history. {0} new words added to your dictionary.", saved.added)
+  $('resultSaveStatus').textContent = !fullAttempt
+    ? saved.reviewSaved ? uiText("Mistake review saved with the original attempt. No new test was created.") : uiText("Mistake review complete. No new test was created.")
+    : saved.mastered ? uiText("Saved to test history. {0} new words added to your dictionary.", saved.added)
     : uiText("Saved to test history.")
   $('testRound').hidden = true
   $('testResult').hidden = false
@@ -1977,7 +2000,7 @@ $('restartTest').addEventListener('click', () => {
 $('retryMistakes').addEventListener('click', () => {
   if (!aiSession) return
   const next = errors.map(({answer, ...word}) => word)
-  if (next.length) beginAIRound(next, false)
+  if (next.length && startedAt === null && !writeBusy) beginAIRound(next, false)
 })
 $('backToSetup').addEventListener('click', () => {
   clearAISession()
@@ -2010,7 +2033,7 @@ function learningData () {
   }
   const records = testHistory
     .filter(
-      r => r.mode !== 'ai-c1' && Number.isFinite(Date.parse(r.finishedAt))
+      r => savedTests.isHistoryAttempt(r) && Number.isFinite(Date.parse(r.finishedAt))
     )
     .sort((a, b) => Date.parse(a.finishedAt) - Date.parse(b.finishedAt))
   for (const r of records) {

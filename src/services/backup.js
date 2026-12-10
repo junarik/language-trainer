@@ -29,6 +29,11 @@ function uniqueIds(items, label) {
   }
   return ids;
 }
+function validateAttemptResult(r, lang) {
+  assert(date(r.startedAt) && date(r.finishedAt) && integer(r.durationMs) && integer(r.total) && integer(r.answered) && integer(r.correct) && r.correct <= r.answered && r.answered <= r.total && Array.isArray(r.answers) && r.answers.length === r.answered, uiText("{0}: corrupted test {1}.", lang, r.id));
+  for (const a of r.answers) assert(obj(a) && text(a.term) && str(a.type) && str(a.prompt) && str(a.answer) && strings(a.accepted) && typeof a.ok === 'boolean' && (!a.photo || photo(a.photo)) && (a.photos === undefined || (Array.isArray(a.photos) && a.photos.length <= 6 && a.photos.every(photo))), uiText("{0}: corrupted answer in test {1}.", lang, r.id));
+  assert(r.answers.filter(a=>a.ok).length === r.correct, uiText("{0}: correct answer count mismatch in test {1}.", lang, r.id));
+}
 function validateLanguage(d, lang) {
   assert(obj(d) && Array.isArray(d.words) && Array.isArray(d.testHistory), uiText("Missing data for {0}.", lang));
   uniqueIds(d.words, uiText("{0}: words", lang));
@@ -47,17 +52,23 @@ function validateLanguage(d, lang) {
       assert(!q.photo || photo(q.photo), uiText("{0}: invalid photo for “{1}”.", lang, w.term));
     }
   }
-  uniqueIds(d.testHistory, uiText("{0}: tests", lang));
+  const attemptIds = uniqueIds(d.testHistory, uiText("{0}: tests", lang));
   for (const r of d.testHistory) {
     // Historical AI records are not consumed by the ordinary statistics UI.
     if (r.mode === 'ai-c1') continue;
-    assert(date(r.startedAt) && date(r.finishedAt) && integer(r.durationMs) && integer(r.total) && integer(r.answered) && integer(r.correct) && r.correct <= r.answered && r.answered <= r.total && Array.isArray(r.answers) && r.answers.length === r.answered, uiText("{0}: corrupted test {1}.", lang, r.id));
+    validateAttemptResult(r, lang);
     if (r.savedTest !== undefined) {
       assert(r.mode === 'ai-training' && validSavedTest(r.savedTest, lang.toLowerCase()) && typeof r.fullAttempt === 'boolean' &&
         (!r.fullAttempt || (r.total === r.savedTest.queue.length && r.answers.every((a,i) => a?.term === r.savedTest.queue[i].term))), uiText("{0}: invalid saved AI test {1}.", lang, r.id));
     }
-    for (const a of r.answers) assert(obj(a) && text(a.term) && str(a.type) && str(a.prompt) && str(a.answer) && strings(a.accepted) && typeof a.ok === 'boolean' && (!a.photo || photo(a.photo)) && (a.photos === undefined || (Array.isArray(a.photos) && a.photos.length <= 6 && a.photos.every(photo))), uiText("{0}: corrupted answer in test {1}.", lang, r.id));
-    assert(r.answers.filter(a=>a.ok).length === r.correct, uiText("{0}: correct answer count mismatch in test {1}.", lang, r.id));
+    if (r.reviewRounds !== undefined) {
+      assert(r.mode === 'ai-training' && r.fullAttempt === true && validSavedTest(r.savedTest, lang.toLowerCase()) && Array.isArray(r.reviewRounds), uiText("{0}: invalid mistake reviews for test {1}.", lang, r.id));
+      for (const round of r.reviewRounds) {
+        assert(obj(round) && text(round.id) && !attemptIds.has(round.id) && round.total > 0 && round.total <= r.total && round.reviewRounds === undefined, uiText("{0}: invalid mistake reviews for test {1}.", lang, r.id));
+        attemptIds.add(round.id);
+        validateAttemptResult(round, lang);
+      }
+    }
   }
   for (const w of d.words) {
     assert(Array.isArray(w.questions), uiText("{0}: missing questions for {1}.", lang, w.term));
