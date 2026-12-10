@@ -4,6 +4,8 @@ import { AI_TYPES, AI_MODES, AI_MAX_IMPORT_BYTES, makeAIRequest, buildAIPrompt, 
 import './AITraining.css';
 import { chatgptStatus, watchConnection, generateWithChatGPT } from '../services/chatgptConnection.js';
 import TrainingPresetGrid from '../components/training/TrainingPresetGrid.jsx';
+import TrainingWordSource from '../components/training/TrainingWordSource.jsx';
+import { parseManualTrainingWords, makeManualTrainingRequest } from '../services/manualTrainingWords.js';
 import { readPresets, presetRequestOptions } from '../services/trainingPresets.js';
 import '../components/training/training-presets.css';
 
@@ -18,6 +20,13 @@ export default function AITraining() {
   const [active, setActive] = useState(false);
   const [source, setSource] = useState(null);
   const [configs, setConfigs] = useState(readPresets);
+  const [wordSource, setWordSource] = useState('dictionary');
+  const [manualDraft, setManualDraft] = useState('');
+  const manual = wordSource === 'manual';
+  const manualInput = useMemo(() => {
+    try { return { words: parseManualTrainingWords(manualDraft), error: '' }; }
+    catch (err) { return { words: [], error: err.message }; }
+  }, [manualDraft]);
   const [request, setRequest] = useState(null);
   const [raw, setRaw] = useState('');
   const [questions, setQuestions] = useState(null);
@@ -45,14 +54,15 @@ export default function AITraining() {
   useEffect(() => { if (request) document.getElementById('aiTraining')?.scrollIntoView?.({ block: 'start' }); }, [request]);
   function resetImport() { setRaw('');setQuestions(null);setNotice('');setError(''); }
   async function generate(presetId) {
-    if (busyRef.current || !source) return;
+    if (busyRef.current || !source || (manual && (manualInput.error || !manualInput.words.length))) return;
     if (request && !confirm(uiText("Create a new selection? The current prompt and imported exercises will be replaced."))) return;
     busyRef.current = true;setBusy(true);setError('');
     try {
       const data = await window.languageTrainer.aiTrainingSource();setSource(metadata(data));
       const latest = readPresets();setConfigs(latest);
       const config = presetRequestOptions(presetId, latest[presetId], data.mechanics);
-      const next = makeAIRequest(data.words, {...config,language:data.language,requestId:globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`});
+      const options = {...config,language:data.language,requestId:globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`};
+      const next = manual ? makeManualTrainingRequest(manualInput.words, options) : makeAIRequest(data.words, options);
       requestRef.current = next;setRequest(next);resetImport();
       const state=await chatgptStatus();setConnection(state);setAutomatic(state.connected);
       if(state.connected){
@@ -104,7 +114,16 @@ export default function AITraining() {
         <p className="hint">{uiText("Import does not add or modify words in the dictionary.")}</p>
       </div>}
       {request && automatic && <div className="card ai-training"><p role="status">{uiText(busy?'Generating your test with ChatGPT…':questions?'Your test is ready.':'Automatic generation did not finish.')}</p><div className="actions">{questions&&<button className="primary" disabled={busy} onClick={startRun}>{uiText('Start AI test ·')} {questions.length}</button>}<button disabled={busy} onClick={()=>setAutomatic(false)}>{uiText('Use manual generation')}</button></div></div>}
-      <div className="ai-training training-home"><TrainingPresetGrid connected={connection.connected} onConnect={()=>window.languageTrainer.showTab('settings')} source={source} configs={configs} busy={busy} onGenerate={generate} onSettings={() => {window.languageTrainer.showTab('trainingSettings');document.getElementById('trainingSettings')?.scrollIntoView?.({block:'start'});}} /></div>
+      <div className="ai-training training-home">
+        <TrainingPresetGrid manualCount={manual ? manualInput.words.length : null}
+          connected={connection.connected} onConnect={()=>window.languageTrainer.showTab('settings')}
+          source={source} configs={configs} busy={busy} onGenerate={generate}
+          onSettings={() => {window.languageTrainer.showTab('trainingSettings');document.getElementById('trainingSettings')?.scrollIntoView?.({block:'start'});}}>
+          <TrainingWordSource mode={wordSource} onMode={setWordSource} draft={manualDraft}
+            onDraft={setManualDraft} count={manualInput.words.length} error={manualInput.error}
+            busy={busy} language={source?.language} />
+        </TrainingPresetGrid>
+      </div>
     </>
   </section>;
 }

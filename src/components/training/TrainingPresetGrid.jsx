@@ -3,7 +3,7 @@ import { uiText } from '../../i18n/index.js';
 import { TRAINING_PRESETS, presetAvailability } from '../../services/trainingPresets.js';
 import TrainingArtwork from './TrainingArtwork.jsx';
 
-export default function TrainingPresetGrid({ source, configs, busy, onGenerate, onSettings, connected, onConnect }) {
+export default function TrainingPresetGrid({ source, configs, busy, onGenerate, onSettings, connected, onConnect, manualCount = null, children }) {
   return <>
     <header className="training-hero">
       <div><div className="training-eyebrow"><span aria-hidden="true">✧</span><h2>{uiText('AI Training')}</h2>{source && <span className="badge">{source.language.toUpperCase()}</span>}</div>
@@ -13,15 +13,16 @@ export default function TrainingPresetGrid({ source, configs, busy, onGenerate, 
       </div>
       <TrainingArtwork kind="hero" className="training-hero-art" />
     </header>
+    {children}
     <div className="training-preset-grid">
       {TRAINING_PRESETS.map(p => {
         const config = configs[p.id];
-        const available = source ? presetAvailability(p.id, config, source.words) : 0;
-        const count = Math.min(config.count, available);
+        const available = source ? (manualCount ?? presetAvailability(p.id, config, source.words)) : 0;
+        const count = manualCount === null ? Math.min(config.count, available) : available;
         const disabled = busy || !source || !p.available || !available;
         return <article className={`training-mode-card training-mode-${p.id}`} key={p.id}>
-          <div className="training-mode-copy"><h3 id={`training-mode-${p.id}-title`}>{uiText(p.name)}</h3><p>{uiText(p.description)}</p></div>
-          <div className="training-mode-detail"><span>{!p.available ? uiText('Available when AI results are saved.') : !source ? uiText('Loading dictionary…') : available ? uiText('{0} words', count) : uiText('No matching words.')}</span>
+          <div className="training-mode-copy"><h3 id={`training-mode-${p.id}-title`}>{uiText(p.name)}</h3><p>{uiText(p.id === 'new' && manualCount !== null ? 'Practice the words you enter.' : p.description)}</p></div>
+          <div className="training-mode-detail"><span>{!p.available ? uiText('Available when AI results are saved.') : !source ? uiText('Loading dictionary…') : available ? uiText('{0} words', count) : uiText(manualCount === null ? 'No matching words.' : 'Enter words to begin.')}</span>
             <TrainingArtwork kind={p.id} className="training-mode-art" />
           </div>
           <button type="button" aria-describedby={`training-mode-${p.id}-title`} disabled={disabled} onClick={() => onGenerate(p.id)}>{p.available ? uiText(connected?'Start practice':'Generate prompt') : uiText('Coming later')} <span aria-hidden="true">→</span></button>

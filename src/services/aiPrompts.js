@@ -34,7 +34,7 @@ Give preference to existing questions, definitions, examples, answers and explan
 
 Preserve the intended meaning of the word or expression. Correct linguistic errors, improve unclear formulations and supplement incomplete information when appropriate.
 
-If insufficient contextual information is available, use your own linguistic knowledge. If no meaningful context is provided, focus on the most common meaning of the word or expression.
+If insufficient contextual information is available, use your own linguistic knowledge. If a target is supplied without dictionary context or a part of speech, infer its part of speech and grammatical properties from the word or expression itself. If no meaningful context is provided, focus on the most common meaning of the word or expression.
 
 Generate new content when necessary, but do not replace suitable existing content merely for the sake of novelty.
 
@@ -49,7 +49,7 @@ function answerRequirements(request) {
     ? 'For a definition, use definitionAnswer as a suggested dictionary-form answer, not an absolute requirement. Prefer it when correct; reuse a suitable existing answer for the same target or correct its spelling or grammatical form when necessary. Use the dictionary form unless a different form is explicitly required by the definition. Keep the selected dictionary term as the expected answer.'
     : '';
   const languageSpecific = request.language === 'en' && request.type === 'definition'
-    ? 'For English definition verbs with a stored “to ” prefix, the bare infinitive may be an accepted alternative. English definition nouns are answered without articles.'
+    ? 'For English definition verbs with a stored “to ” prefix, the bare infinitive may be an accepted alternative. English definition nouns are answered without articles, even when the input has no part-of-speech metadata.'
     : request.language === 'de'
       ? 'Respect German noun capitalization and articles as required by the selected exercise.'
       : '';

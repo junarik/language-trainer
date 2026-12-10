@@ -42,3 +42,14 @@
 #aiTraining .ai-flow-heading .actions {margin:0;}
 @media (max-width:1500px) and (min-width:1300px), (max-width:1050px) {.training-preset-grid {grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:520px){.training-preset-grid,.preset-form-grid {grid-template-columns:minmax(0,1fr);}.training-hero-art {width:88px;}.training-mode-card {min-height:180px;}.training-mode-art {width:76px;}.training-hero {gap:6px;}.training-hero p {font-size:13px;}}
+
+.training-word-source {background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 16px;}
+#aiTraining .training-word-source h3 {margin:0 0 10px;font-size:15px;}
+.training-source-switch {display:flex;flex-wrap:wrap;gap:8px;}
+.trainer-shell .training-source-switch button {min-height:40px;padding:8px 14px;}
+.trainer-shell .training-source-switch button[aria-pressed=true] {background:var(--green-soft);border-color:#b5dcd5;color:var(--green-dark);}
+.training-source-input {margin-top:14px;}
+.training-source-input label {display:block;margin-bottom:6px;font-weight:650;}
+#aiTraining .training-source-input textarea {font:inherit;font-size:14px;min-height:120px;}
+.training-source-count {margin-top:6px;color:var(--green-dark);font-size:13px;font-weight:650;}
+.training-source-input .bad {margin-top:6px;}
