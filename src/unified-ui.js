@@ -1,3 +1,4 @@
+import { uiText } from "./i18n/index.js";
 // Presentation bridge for the legacy DOM controllers. Native controls remain
 // the source of truth; never write storage or change the learning algorithm.
 import { installLanguageMotion } from "./language-motion.js";
@@ -38,7 +39,7 @@ function decorateProgress(root) {
     fill.style.width = `${fraction * 100}%`;
     bars.set(bar, {track, fill, kind, fraction});
     if (!bar.hasAttribute('aria-label') && !bar.hasAttribute('aria-labelledby')) {
-      bar.setAttribute('aria-label', kind === 'test' ? 'Прогрес тесту' : 'Час до показу відповіді');
+      bar.setAttribute('aria-label', kind === 'test' ? uiText("Test progress") : uiText("Time until answer reveal"));
     }
     bar.before(track);
     track.append(bar, fill);
@@ -68,7 +69,7 @@ function decorateDictionaryTags(select) {
   const trigger = button('lt-tag-trigger');
   const icon = node('span', 'lt-tag-icon');
   icon.setAttribute('aria-hidden', 'true');
-  const caption = node('span', 'lt-tag-caption', 'Усі теги');
+  const caption = node('span', 'lt-tag-caption', uiText("All tags"));
   const arrow = node('span', 'lt-chevron');
   arrow.setAttribute('aria-hidden', 'true');
   trigger.append(icon, caption, arrow);
@@ -78,21 +79,21 @@ function decorateDictionaryTags(select) {
   panel.id = 'ltDictionaryTagPanel';
   panel.hidden = true;
   const head = node('div', 'lt-tag-head');
-  const title = node('strong', '', 'Фільтр за тегом');
+  const title = node('strong', '', uiText("Filter by tag"));
   const count = node('span', 'lt-tag-count');
   head.append(title, count);
   const search = node('input', 'lt-tag-search');
   search.type = 'search';
-  search.placeholder = 'Знайти тег…';
+  search.placeholder = uiText("Find tag…");
   search.autocomplete = 'off';
-  search.setAttribute('aria-label', 'Пошук тегів словника');
+  search.setAttribute('aria-label', uiText("Search dictionary tags"));
   const choices = node('div', 'lt-tag-choices');
   choices.setAttribute('role', 'group');
-  choices.setAttribute('aria-label', 'Доступні теги');
-  const empty = node('p', 'lt-tag-empty', 'Нічого не знайдено');
+  choices.setAttribute('aria-label', uiText("Available tags"));
+  const empty = node('p', 'lt-tag-empty', uiText("No results"));
   empty.setAttribute('role', 'status');
   empty.hidden = true;
-  const clear = button('lt-tag-clear', 'Скинути фільтр');
+  const clear = button('lt-tag-clear', uiText("Reset filter"));
   panel.append(head, search, choices, empty, clear);
   picker.append(trigger, panel);
   select.after(picker);
@@ -144,9 +145,9 @@ function decorateDictionaryTags(select) {
       }
     }
     const selected = select.selectedOptions[0];
-    caption.textContent = selected?.label || 'Усі теги';
+    caption.textContent = selected?.label || uiText("All tags");
     trigger.title = caption.textContent;
-    trigger.setAttribute('aria-label', `Фільтр словника: ${caption.textContent}`);
+    trigger.setAttribute('aria-label', uiText("Dictionary filter: {0}", caption.textContent));
     trigger.toggleAttribute('data-filtered', Boolean(select.value));
     entries.forEach(({option, chip}) => chip.setAttribute('aria-pressed', String(option.value === select.value)));
     count.textContent = String(options.filter(o => o.value !== '').length);

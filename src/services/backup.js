@@ -1,8 +1,9 @@
+import { STUDY_DATABASES as DATABASES, studyStorageKey as key } from "./studyLanguage.js";
+import { uiText } from "../i18n/index.js";
 import { isQuestionType, migrateStoredWords, combinationError } from './questionTypes.js';
 // Separate learning data and application settings backups, both v1.
 export const BACKUP_VERSION = 1;
 const FORMAT = 'language-trainer-data';
-const DATABASES = { de: 'LanguageTrainerDB', en: 'LanguageTrainerDB-EN' };
 const STORES = ['dictionary', 'testHistory'];
 const own = (o,k) => Object.hasOwn(o,k);
 const obj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -13,57 +14,56 @@ const date = v => str(v) && Number.isFinite(Date.parse(v));
 const optionalDate = v => v == null || date(v);
 const integer = v => Number.isSafeInteger(v) && v >= 0;
 const photo = v => str(v) && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v);
-const key = (base, lang) => base + (lang === 'en' ? '-en' : '');
 function fail(message) { throw new Error(message); }
 function assert(condition, message) { if (!condition) fail(message); }
 function languages(selection) {
-  assert(['all','de','en'].includes(selection), 'Некоректний вибір мови.');
+  assert(['all','de','en'].includes(selection), uiText("Invalid language selection."));
   return selection === 'all' ? ['de','en'] : [selection];
 }
 function uniqueIds(items, label) {
   const ids = new Set();
   for (const item of items) {
-    assert(obj(item) && text(item.id) && !ids.has(item.id), `${label}: відсутній або повторний ID.`);
+    assert(obj(item) && text(item.id) && !ids.has(item.id), uiText("{0}: missing or duplicate ID.", label));
     ids.add(item.id);
   }
   return ids;
 }
 function validateLanguage(d, lang) {
-  assert(obj(d) && Array.isArray(d.words) && Array.isArray(d.testHistory), `Відсутні дані ${lang}.`);
-  uniqueIds(d.words, `${lang}: слова`);
+  assert(obj(d) && Array.isArray(d.words) && Array.isArray(d.testHistory), uiText("Missing data for {0}.", lang));
+  uniqueIds(d.words, uiText("{0}: words", lang));
   const terms = new Set();
   for (const w of d.words) {
-    assert(text(w.term) && strings(w.tags) && Array.isArray(w.questions) && optionalDate(w.createdAt), `${lang}: некоректне слово ${w.id}.`);
-    assert(w.extraInfo === undefined || str(w.extraInfo), `${lang}: некоректні форми слова ${w.term}.`);
+    assert(text(w.term) && strings(w.tags) && Array.isArray(w.questions) && optionalDate(w.createdAt), uiText("{0}: invalid word {1}.", lang, w.id));
+    assert(w.extraInfo === undefined || str(w.extraInfo), uiText("{0}: invalid word forms for {1}.", lang, w.term));
     const term = w.term.trim().replace(/\s+/g,' ').toLowerCase();
-    assert(!terms.has(term), `${lang}: повторне слово ${w.term}.`);
+    assert(!terms.has(term), uiText("{0}: duplicate word {1}.", lang, w.term));
     terms.add(term);
     for (const q of w.questions) {
-      assert(obj(q) && text(q.type) && str(q.prompt) && strings(q.answers) && str(q.note) && (q.enabled === undefined || typeof q.enabled === 'boolean') && (q.distractors === undefined || strings(q.distractors)) && optionalDate(q.createdAt), `${lang}: некоректне запитання «${w.term}».`);
-      assert(q.correctAlternatives === undefined || strings(q.correctAlternatives), `${lang}: некоректні правильні альтернативи «${w.term}».`);
-      assert(q.type === 'photo' ? photo(q.photo) : !!q.prompt.trim(), `${lang}: відсутній текст або фото «${w.term}».`);
-      assert(!combinationError(q), `${lang}: некоректна комбінація «${w.term}»: ${combinationError(q)}`);
-      assert(!q.photo || photo(q.photo), `${lang}: некоректне фото «${w.term}».`);
+      assert(obj(q) && text(q.type) && str(q.prompt) && strings(q.answers) && str(q.note) && (q.enabled === undefined || typeof q.enabled === 'boolean') && (q.distractors === undefined || strings(q.distractors)) && optionalDate(q.createdAt), uiText("{0}: invalid question for “{1}”.", lang, w.term));
+      assert(q.correctAlternatives === undefined || strings(q.correctAlternatives), uiText("{0}: invalid correct alternatives for “{1}”.", lang, w.term));
+      assert(q.type === 'photo' ? photo(q.photo) : !!q.prompt.trim(), uiText("{0}: missing text or photo for “{1}”.", lang, w.term));
+      assert(!combinationError(q), uiText("{0}: invalid combination for “{1}”: {2}", lang, w.term, combinationError(q)));
+      assert(!q.photo || photo(q.photo), uiText("{0}: invalid photo for “{1}”.", lang, w.term));
     }
   }
-  uniqueIds(d.testHistory, `${lang}: тести`);
+  uniqueIds(d.testHistory, uiText("{0}: tests", lang));
   for (const r of d.testHistory) {
     // Historical AI records are not consumed by the ordinary statistics UI.
     if (r.mode === 'ai-c1') continue;
-    assert(date(r.startedAt) && date(r.finishedAt) && integer(r.durationMs) && integer(r.total) && integer(r.answered) && integer(r.correct) && r.correct <= r.answered && r.answered <= r.total && Array.isArray(r.answers) && r.answers.length === r.answered, `${lang}: пошкоджений тест ${r.id}.`);
-    for (const a of r.answers) assert(obj(a) && text(a.term) && str(a.type) && str(a.prompt) && str(a.answer) && strings(a.accepted) && typeof a.ok === 'boolean' && (!a.photo || photo(a.photo)) && (a.photos === undefined || (Array.isArray(a.photos) && a.photos.length <= 6 && a.photos.every(photo))), `${lang}: пошкоджена відповідь у тесті ${r.id}.`);
-    assert(r.answers.filter(a=>a.ok).length === r.correct, `${lang}: не збігається кількість правильних відповідей у тесті ${r.id}.`);
+    assert(date(r.startedAt) && date(r.finishedAt) && integer(r.durationMs) && integer(r.total) && integer(r.answered) && integer(r.correct) && r.correct <= r.answered && r.answered <= r.total && Array.isArray(r.answers) && r.answers.length === r.answered, uiText("{0}: corrupted test {1}.", lang, r.id));
+    for (const a of r.answers) assert(obj(a) && text(a.term) && str(a.type) && str(a.prompt) && str(a.answer) && strings(a.accepted) && typeof a.ok === 'boolean' && (!a.photo || photo(a.photo)) && (a.photos === undefined || (Array.isArray(a.photos) && a.photos.length <= 6 && a.photos.every(photo))), uiText("{0}: corrupted answer in test {1}.", lang, r.id));
+    assert(r.answers.filter(a=>a.ok).length === r.correct, uiText("{0}: correct answer count mismatch in test {1}.", lang, r.id));
   }
   for (const w of d.words) {
-    assert(Array.isArray(w.questions), `${lang}: відсутні запитання слова ${w.term}.`);
+    assert(Array.isArray(w.questions), uiText("{0}: missing questions for {1}.", lang, w.term));
     for (const q of w.questions) {
-      assert(q && isQuestionType(q.type), `${lang}: непідтримуваний тип ${q?.type} у слові ${w.term}.`);
+      assert(q && isQuestionType(q.type), uiText("{0}: unsupported type {1} for {2}.", lang, q?.type, w.term));
     }
   }
 }
 export function validateBackup(data) {
   const legacy = data?.format === 'language-trainer-backup' && [1,2,3].includes(data.version);
-  assert(obj(data) && (legacy || (data.format === FORMAT && data.version === 1)) && date(data.exportedAt) && obj(data.languages), 'Потрібен файл навчальних даних, а не налаштувань.');
+  assert(obj(data) && (legacy || (data.format === FORMAT && data.version === 1)) && date(data.exportedAt) && obj(data.languages), uiText("A learning data file is required, not settings."));
   noSpecialKeys(data);
   const result = {};
   for (const lang of ['de','en']) {
@@ -88,13 +88,13 @@ function openDatabase(name, createVersion = null) {
       db.createObjectStore('testHistory',{keyPath:'id'}).createIndex('finishedAt','finishedAt');
     };
     request.onsuccess = () => { if (blocked) request.result.close(); else resolve(request.result); };
-    request.onerror = () => { if (missing && request.error?.name === 'AbortError') resolve(null); else reject(request.error || new Error(`Не вдалося відкрити ${name}.`)); };
-    request.onblocked = () => { blocked = true; reject(new Error(`Закрий інші вкладки тренажера (${name}).`)); };
+    request.onerror = () => { if (missing && request.error?.name === 'AbortError') resolve(null); else reject(request.error || new Error(uiText("Could not open {0}.", name))); };
+    request.onblocked = () => { blocked = true; reject(new Error(uiText("Close other trainer tabs ({0}).", name))); };
   });
 }
 function checkSchema(db) {
   const names = Array.from(db.objectStoreNames);
-  assert([1, 3].includes(db.version) && STORES.every(n=>names.includes(n)) && names.every(n=>STORES.includes(n)), `Непідтримувана структура ${db.name}.`);
+  assert([1, 3].includes(db.version) && STORES.every(n=>names.includes(n)) && names.every(n=>STORES.includes(n)), uiText("Unsupported structure of {0}.", db.name));
 }
 function readDatabase(db) {
   if (!db) return Promise.resolve({dictionary:undefined,testHistory:[]});
@@ -104,7 +104,7 @@ function readDatabase(db) {
     const dictionary = tx.objectStore('dictionary').get('current');
     const history = tx.objectStore('testHistory').getAll();
     tx.oncomplete = () => resolve({dictionary:dictionary.result,testHistory:history.result});
-    tx.onabort = () => reject(tx.error || new Error(`Не вдалося прочитати ${db.name}.`));
+    tx.onabort = () => reject(tx.error || new Error(uiText("Could not read {0}.", db.name)));
   });
 }
 function replaceDatabase(db, dictionary, records) {
@@ -112,7 +112,7 @@ function replaceDatabase(db, dictionary, records) {
   return new Promise((resolve,reject) => {
     const tx = db.transaction(STORES,'readwrite');
     tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error || new Error(`Запис у ${db.name} скасовано.`));
+    tx.onabort = () => reject(tx.error || new Error(uiText("Write to {0} cancelled.", db.name)));
     try {
       const d = tx.objectStore('dictionary'), h = tx.objectStore('testHistory');
       if (dictionary === undefined) d.delete('current'); else d.put(dictionary,'current');
@@ -122,7 +122,7 @@ function replaceDatabase(db, dictionary, records) {
   });
 }
 function snapshotLanguage(lang, state) {
-  if (state.dictionary !== undefined) assert(obj(state.dictionary) && Array.isArray(state.dictionary.words), `Некоректний словник ${lang}.`);
+  if (state.dictionary !== undefined) assert(obj(state.dictionary) && Array.isArray(state.dictionary.words), uiText("Invalid dictionary {0}.", lang));
   return { words: migrateStoredWords(state.dictionary?.words ?? []).words, testHistory: state.testHistory };
 }
 async function readLanguage(lang) {
@@ -147,7 +147,7 @@ export function downloadBackup(backup, prefix = backup.format) {
 export async function restoreBackup(data, selection, schemaVersion, beforeWrite = downloadBackup) {
   data = validateBackup(data);
   const selected = languages(selection);
-  assert([1, 3].includes(schemaVersion), 'Невідома версія схеми програми.');
+  assert([1, 3].includes(schemaVersion), uiText("Unknown app schema version."));
   const handles = new Map(), previous = new Map(), committed = [];
   try {
     const snapshot = {};
@@ -173,7 +173,7 @@ export async function restoreBackup(data, selection, schemaVersion, beforeWrite 
       catch { failures.push(lang); }
     }
     if (failures.length) {
-      const e = new Error(`Не вдалося відкотити зміни ${failures.join(', ')}. Використай копію data-before-import.`);
+      const e = new Error(uiText("Could not roll back changes for {0}. Use the data-before-import backup.", failures.join(', ')));
       e.rollbackFailed = true; throw e;
     }
     throw error;
@@ -194,14 +194,14 @@ function noSpecialKeys(value) {
     const item = stack.pop();
     if (!item || typeof item !== 'object') continue;
     for (const k of Object.keys(item)) {
-      assert(!['__proto__', 'constructor', 'prototype'].includes(k), 'Небезпечний ключ у файлі.');
+      assert(!['__proto__', 'constructor', 'prototype'].includes(k), uiText("Unsafe key in file."));
       if (item[k] && typeof item[k] === 'object') stack.push(item[k]);
     }
   }
 }
 function validateSettingGroup(group, value) {
   if (value === null) return;
-  assert(obj(value), `Некоректна група ${group}.`);
+  assert(obj(value), uiText("Invalid group {0}.", group));
   const bool = x => typeof x === 'boolean';
   const range = (x, a, b) => Number.isFinite(x) && x >= a && x <= b;
   const intRange = (x,a,b) => Number.isInteger(x) && range(x,a,b);
@@ -212,16 +212,16 @@ function validateSettingGroup(group, value) {
     workspace: { creationDefaultsVersion: x=>x===2, count: x=>str(x) && (x==='' || (/^\d+$/.test(x) && range(Number(x),1,100))), creationPeriod: x=>['all','today','week','month'].includes(x), includeNewQuestions: bool, includeOldQuestions: bool, tags: strings, dictionaryTag: str, dictionarySearch: str, wordRankingSort: str, learnedSearch: str }
   };
   for (const [k,v] of Object.entries(value)) {
-    assert(own(schemas[group], k) && schemas[group][k](v), `Некоректне налаштування ${group}.${k}.`);
+    assert(own(schemas[group], k) && schemas[group][k](v), uiText("Invalid setting {0}.{1}.", group, k));
   }
   if (group === 'mechanics') {
-    assert((value.choiceMin ?? 5) <= (value.choiceMax ?? 8) && (value.tileMin ?? 2) <= (value.tileMax ?? 3), 'Мінімум не може перевищувати максимум.');
+    assert((value.choiceMin ?? 5) <= (value.choiceMax ?? 8) && (value.tileMin ?? 2) <= (value.tileMax ?? 3), uiText("Minimum cannot exceed maximum."));
   }
 }
 function parseStored(raw, label) {
   if (raw === null) return null;
-  assert(str(raw), `Некоректне значення ${label}.`);
-  try { return JSON.parse(raw); } catch { fail(`Пошкоджені налаштування ${label}.`); }
+  assert(str(raw), uiText("Invalid value {0}.", label));
+  try { return JSON.parse(raw); } catch { fail(uiText("Corrupted settings {0}.", label)); }
 }
 function readRawSettings(lang) {
   return Object.fromEntries(Object.entries(SETTINGS_KEYS).map(([group,base])=>[group,localStorage.getItem(key(base,lang))]));
@@ -240,23 +240,23 @@ export function createSettingsBackup() {
   return envelope(SETTINGS_FORMAT,decodeSettings(readRawSettings('de')),decodeSettings(readRawSettings('en')));
 }
 export function validateSettingsBackup(data) {
-  assert(obj(data) && obj(data.languages) && date(data.exportedAt), 'Некоректний JSON налаштувань.');
+  assert(obj(data) && obj(data.languages) && date(data.exportedAt), uiText("Invalid settings JSON."));
   const legacy = data.format === 'language-trainer-backup' && [1,2,3].includes(data.version);
-  assert(legacy || (data.format === SETTINGS_FORMAT && data.version === 1), 'Потрібен файл налаштувань, а не навчальних даних.');
+  assert(legacy || (data.format === SETTINGS_FORMAT && data.version === 1), uiText("A settings file is required, not learning data."));
   noSpecialKeys(data);
   const result = {};
   for (const lang of ['de','en']) {
     const d = data.languages[lang];
-    assert(obj(d), `Відсутні налаштування ${lang.toUpperCase()}.`);
+    assert(obj(d), uiText("Missing settings for {0}.", lang.toUpperCase()));
     let groups = d;
     if (legacy) {
-      assert(obj(d.settings), `У старій копії немає налаштувань ${lang.toUpperCase()}.`);
+      assert(obj(d.settings), uiText("Old backup has no settings for {0}.", lang.toUpperCase()));
       groups = Object.fromEntries(Object.entries(SETTINGS_KEYS).filter(([,base])=>own(d.settings,base)).map(([group,base])=>[group,parseStored(d.settings[base],group)]));
     }
     noSpecialKeys(groups);
-    assert(Object.keys(groups).length > 0, `Немає груп налаштувань ${lang.toUpperCase()}.`);
+    assert(Object.keys(groups).length > 0, uiText("No settings groups for {0}.", lang.toUpperCase()));
     for (const [group,value] of Object.entries(groups)) {
-      assert(own(SETTINGS_KEYS,group), `Невідома група ${group}.`);
+      assert(own(SETTINGS_KEYS,group), uiText("Unknown group {0}.", group));
       validateSettingGroup(group,value);
     }
     result[lang] = groups;
@@ -280,7 +280,7 @@ export async function restoreSettingsBackup(data, selection, beforeWrite = downl
       try { writeRawSettings(lang,previous[lang]); } catch { failures.push(lang); }
     }
     if (failures.length) {
-      const e = new Error(`Не вдалося відкотити налаштування ${failures.join(', ')}. Використай копію settings-before-import.`);
+      const e = new Error(uiText("Could not roll back settings for {0}. Use the settings-before-import backup.", failures.join(', ')));
       e.rollbackFailed=true; throw e;
     }
     throw error;

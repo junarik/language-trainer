@@ -1,39 +1,42 @@
+import { uiText } from "../i18n/index.js";
 import React from 'react'
+import InterfaceLanguageSettings from '../components/InterfaceLanguageSettings.jsx'
 import DataManagement from '../components/DataManagement.jsx'
 
 export default function Settings () {
   return (
     <section id='settings' role='tabpanel' aria-labelledby='settingsTab' hidden>
+      <InterfaceLanguageSettings />
       <div className='card' id='trainingMechanicsSettings'>
         <div className='list-head'>
-          <h2>Налаштування тестування</h2>
-          <button type='button' id='resetTrainingSettings'>Скинути налаштування (Reset)</button>
+          <h2>{uiText("Training settings")}</h2>
+          <button type='button' id='resetTrainingSettings'>{uiText("Reset settings")}</button>
         </div>
-        <p className='hint'>Reset повертає стандартні параметри тестування, механіки й звуку для поточної мови. Словник, історія та Events не видаляються.</p>
+        <p className='hint'>{uiText("Reset restores default training and sound settings for the selected study language. Dictionary and history are kept.")}</p>
         <div className='audio-settings-grid'>
           <div className='setting-block'>
-            <h3 className='setting-title'>Вибір відповіді</h3>
-            <label htmlFor='trainingChoiceMin'>Мінімум варіантів (4–10)</label>
+            <h3 className='setting-title'>{uiText("Multiple choice")}</h3>
+            <label htmlFor='trainingChoiceMin'>{uiText("Minimum options (4–10)")}</label>
             <input id='trainingChoiceMin' type='number' min='4' max='10' step='1' defaultValue='5' />
-            <label htmlFor='trainingChoiceMax'>Максимум варіантів (4–10)</label>
+            <label htmlFor='trainingChoiceMax'>{uiText("Maximum options (4–10)")}</label>
             <input id='trainingChoiceMax' type='number' min='4' max='10' step='1' defaultValue='8' />
-            <p className='hint'>Одна правильна відповідь, решта неправильні. Кількість випадкова в межах діапазону; якщо бракує слів, може бути менше. Власні неправильні варіанти мають пріоритет.</p>
+            <p className='hint'>{uiText("One expected answer and incorrect options. The number is selected within the range.")}</p>
           </div>
           <div className='setting-block'>
-            <h3 className='setting-title'>Складання з частин</h3>
-            <label htmlFor='trainingTileMin'>Мінімум літер у частині (1–3)</label>
+            <h3 className='setting-title'>{uiText("Answer tiles")}</h3>
+            <label htmlFor='trainingTileMin'>{uiText("Minimum letters per tile (1–3)")}</label>
             <input id='trainingTileMin' type='number' min='1' max='3' step='1' defaultValue='2' />
-            <label htmlFor='trainingTileMax'>Максимум літер у частині (1–3)</label>
+            <label htmlFor='trainingTileMax'>{uiText("Maximum letters per tile (1–3)")}</label>
             <input id='trainingTileMax' type='number' min='1' max='3' step='1' defaultValue='3' />
-            <label htmlFor='trainingTileExtras'>Кількість зайвих частин (0–15)</label>
+            <label htmlFor='trainingTileExtras'>{uiText("Extra tiles (0–15)")}</label>
             <input id='trainingTileExtras' type='number' min='0' max='15' step='1' defaultValue='3' />
-            <p className='hint'>Усі необхідні частини зберігаються; зайві додаються окремо. Кінцева частина слова може бути коротшою.</p>
+            <p className='hint'>{uiText("All required tiles are kept; extras are added separately. The last fragment may be shorter.")}</p>
           </div>
         </div>
         <div className='setting-block' style={{ marginTop: 12 }}>
-          <h3 className='setting-title'>Типи запитань</h3>
-          <p className='hint'>Зніми галочку, щоб приховати тип у редакторі нових запитань. Збережені запитання залишаються у словнику.</p>
-          <div id='questionTypeVisibility' role='group' aria-label='Видимі типи запитань'></div>
+          <h3 className='setting-title'>{uiText("Question types")}</h3>
+          <p className='hint'>{uiText("Uncheck a type to hide it. Saved questions remain in the dictionary.")}</p>
+          <div id='questionTypeVisibility' role='group' aria-label={uiText("Visible question types")}></div>
           <p id='questionTypeVisibilityStatus' className='hint' role='status'></p>
         </div>
         <p id='trainingSettingsStatus' className='hint' role='status'></p>
@@ -41,25 +44,25 @@ export default function Settings () {
 
       <div className='card'>
         <div className='list-head'>
-          <h2>Налаштування</h2>
-          <span className='badge'>Локально</span>
+          <h2>{uiText("Settings")}</h2>
+          <span className='badge'>{uiText("Local")}</span>
         </div>
         <p className='muted'>
-          Налаштуй звук для навчання. Вибір зберігається у цьому браузері.
+          {uiText("Adjust training sounds. Your choice is saved in this browser.")}
         </p>
         <div className='audio-settings-grid'>
           <div className='setting-block'>
-            <h3 className='setting-title'>Звукові ефекти</h3>
+            <h3 className='setting-title'>{uiText("Sound effects")}</h3>
             <label className='sound-toggle'>
               <input id='answerSound' type='checkbox' defaultChecked />
-              {' Звуки правильних і неправильних відповідей'}
+              {" " + uiText("Sounds for correct and incorrect answers")}
             </label>
             <label className='sound-toggle'>
               <input id='celebrationSound' type='checkbox' defaultChecked />
-              {' Мелодія за ідеальний результат'}
+              {" " + uiText("Perfect score melody")}
             </label>
             <div className='audio-volume'>
-              <label htmlFor='effectVolume'>Гучність ефектів</label>
+              <label htmlFor='effectVolume'>{uiText("Effects volume")}</label>
               <output id='effectVolumeValue' htmlFor='effectVolume'>
                 70%
               </output>
@@ -73,13 +76,13 @@ export default function Settings () {
             </div>
             <div className='actions audio-preview'>
               <button id='previewCorrect' type='button'>
-                Правильна відповідь
+                {uiText("Correct answer")}
               </button>
               <button id='previewWrong' type='button'>
-                Неправильна відповідь
+                {uiText("Incorrect answer")}
               </button>
               <button id='previewCelebration' type='button'>
-                Ідеальний результат
+                {uiText("Perfect score")}
               </button>
             </div>
           </div>

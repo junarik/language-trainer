@@ -1,3 +1,4 @@
+import { uiText } from "../i18n/index.js";
 import React from "react";
 import SessionProgress from "./SessionProgress.jsx";
 
@@ -9,13 +10,13 @@ export default function TrainingSession() {
       <div id="testRound" hidden>
         <header className="session-topbar">
           <div className="session-heading">
-            <button id="stopTest" type="button" title="Завершити тест">
+            <button id="stopTest" type="button" title={uiText("End test")}>
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-              Завершити тест
+              {uiText("End test")}
             </button>
-            <span className="session-name">AI Training</span>
+            <span className="session-name">{uiText("AI Training")}</span>
           </div>
-          <button type="button" className="session-leave" onClick={() => window.languageTrainer?.showTab("dictionary")} title="До словника без завершення тесту">До словника</button>
+          <button type="button" className="session-leave" onClick={() => window.languageTrainer?.showTab("dictionary")} title={uiText("Return to dictionary without ending the test")}>{uiText("Back to dictionary")}</button>
         </header>
         <form id="answerForm">
           <div className="session-grid">
@@ -27,48 +28,48 @@ export default function TrainingSession() {
               </div>
               <p id="questionType" className="badge"></p>
               <p id="prompt"></p>
-              <img id="questionPhoto" className="photo-question" alt="Зображення для запитання" hidden />
+              <img id="questionPhoto" className="photo-question" alt={uiText("Question image")} hidden />
             </div>
             <div className="session-panel session-answer">
               <div className="session-answer-head">
-                <h2>Відповідь</h2>
+                <h2>{uiText("Answer")}</h2>
                 <div className="lt-answer-mode-row">
                   <button id="toggleAnswerMode" type="button" className="lt-answer-mode" aria-pressed="false" hidden>
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 10h.01M10 10h.01M14 10h.01M17 10h.01M7 14h10"/></svg>
-                    <span id="answerModeLabel">Вписати самостійно</span>
+                    <span id="answerModeLabel">{uiText("Type answer")}</span>
                   </button>
                 </div>
               </div>
               <p id="instruction" className="muted"></p>
               <p id="ltAnswerFormHint" className="badge lt-answer-form-hint" hidden></p>
               <div id="delayPanel" hidden>
-                <p id="delayMessage" role="status">Спробуй пригадати відповідь</p>
+                <p id="delayMessage" role="status">{uiText("Try to recall the answer")}</p>
                 <progress id="delayProgress" value="0" max="5"></progress>
-                <button id="revealChoices" type="button">Показати зараз</button>
+                <button id="revealChoices" type="button">{uiText("Show now")}</button>
               </div>
-              <label id="answerLabel" htmlFor="answer" hidden>Твоя відповідь</label>
+              <label id="answerLabel" htmlFor="answer" hidden>{uiText("Your answer")}</label>
               <input id="answer" type="text" autoComplete="off" autoCapitalize="off" spellCheck={false} hidden />
               <div id="tilePanel" hidden>
-                <p className="hint">Натискай частини у правильному порядку. Натисни на вже вибрану частину, щоб повернути її. ␣ — пробіл.</p>
-                <div id="tileBuilt" className="tile-built" aria-label="Складена відповідь"></div>
-                <div id="tileBank" className="tile-bank" aria-label="Доступні частини"></div>
-                <button id="clearTiles" type="button">Очистити</button>
+                <p className="hint">{uiText("Select tiles in the correct order. Select a placed tile to return it. ␣ means space.")}</p>
+                <div id="tileBuilt" className="tile-built" aria-label={uiText("Assembled answer")}></div>
+                <div id="tileBank" className="tile-bank" aria-label={uiText("Available tiles")}></div>
+                <button id="clearTiles" type="button">{uiText("Clear")}</button>
               </div>
-              <div id="gapChoices" className="gap-choices" role="group" aria-label="Варіанти відповіді" hidden></div>
+              <div id="gapChoices" className="gap-choices" role="group" aria-label={uiText("Answer options")} hidden></div>
               <div id="review" className="review" hidden></div>
             </div>
           </div>
           <footer className="session-feedback-bar">
             <div className="session-feedback-copy">
               <div id="feedback" role="status"></div>
-              <p className="session-awaiting muted">Обери або введи відповідь, щоб продовжити.</p>
+              <p className="session-awaiting muted">{uiText("Select or enter an answer to continue.")}</p>
             </div>
             <div className="actions session-actions">
-              <button id="checkAnswer" className="primary" type="submit">Перевірити</button>
-              <button id="skipAnswer" type="button">Не знаю</button>
-              <button id="retryAlternative" type="button" className="lt-alt-retry" hidden>Спробувати ще</button>
-              <button id="acceptAlternative" type="button" className="lt-alt-accept" hidden>Зарахувати й показати слово</button>
-              <button id="nextAnswer" type="button" className="primary" hidden>Далі</button>
+              <button id="checkAnswer" className="primary" type="submit">{uiText("Check")}</button>
+              <button id="skipAnswer" type="button">{uiText("I don't know")}</button>
+              <button id="retryAlternative" type="button" className="lt-alt-retry" hidden>{uiText("Try again")}</button>
+              <button id="acceptAlternative" type="button" className="lt-alt-accept" hidden>{uiText("Accept and show word")}</button>
+              <button id="nextAnswer" type="button" className="primary" hidden>{uiText("Continue")}</button>
             </div>
           </footer>
         </form>
@@ -82,18 +83,18 @@ export default function TrainingSession() {
               <path d="m16 8 1.3 2.5 2.7.4-2 2 .5 2.8-2.5-1.3-2.5 1.3.5-2.8-2-2 2.7-.4z" fill="currentColor" stroke="none"></path>
             </svg>
           </div>
-          <strong>100% — ідеально!</strong>
-          <p>Усі відповіді правильні.</p>
+          <strong>{uiText("100% — perfect!")}</strong>
+          <p>{uiText("All answers are correct.")}</p>
         </div>
-        <h2>Результат AI Training</h2>
+        <h2>{uiText("AI Training results")}</h2>
         <p id="score"></p>
         <p id="resultMeta" className="muted"></p>
         <p id="resultSaveStatus" role="status" className="muted"></p>
         <div id="mistakes"></div>
         <div className="actions">
-          <button id="restartTest" className="primary">Пройти ще раз</button>
-          <button id="retryMistakes">Повторити помилки</button>
-          <button id="backToSetup">Налаштування тесту</button>
+          <button id="restartTest" className="primary">{uiText("Retake test")}</button>
+          <button id="retryMistakes">{uiText("Review mistakes")}</button>
+          <button id="backToSetup">{uiText("Test setup")}</button>
         </div>
       </div>
     </section>

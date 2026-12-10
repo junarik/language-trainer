@@ -1,3 +1,4 @@
+import { uiText, uiLocale, partOfSpeechOptions } from "../src/i18n/index.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -88,7 +89,7 @@ function tileRuntime(language, extraCount) {
   const script=readFileSync(new URL('../public/legacy/script.js',import.meta.url),'utf8');
   const functions=script.slice(script.indexOf('function splitParts ('),script.indexOf("$('clearTiles').addEventListener"));
   const controls=Object.fromEntries(['tileBuilt','tileBank','answer','checkAnswer','clearTiles'].map(id=>[id,{value:'',children:[],replaceChildren(){this.children=[];},append(x){this.children.push(x);}}]));
-  const sandbox={IS_EN:language==='en',trainingMechanics:{tileMin:2,tileMax:3,tileExtras:extraCount},words:[],randomTrainingCount:()=>2,shuffled:a=>[...a].reverse(),
+  const sandbox={uiText, IS_EN:language==='en',trainingMechanics:{tileMin:2,tileMax:3,tileExtras:extraCount},words:[],randomTrainingCount:()=>2,shuffled:a=>[...a].reverse(),
     normalize:normalizeAI, optionKey:s=>normalizeAI(s).toLowerCase(),answersFor:(w,q)=>q.answers,choiceOptions:w=>w.q.answers,
     $:id=>controls[id],element:()=>({}),makeButton:(label,onClick)=>({label,onClick}),checked:false,tileSelected:[],tileParts:[],tileWordMode:false};
   function normalizeAI(s){return s.normalize('NFC').trim().replace(/\s+/gu,' ');}
@@ -177,7 +178,7 @@ test('definition can correct a dictionary typo without changing saved data or lo
   assert.equal(original.term, 'accomodation');
   assert.equal(r.words[0].definitionAnswer, 'accomodation');
   result.questions[0].expectedAnswer = 'an accommodation';
-  assert.throws(() => parse(r,result), /без артикля/);
+  assert.throws(() => parse(r,result), /without an article/);
 });
 
 

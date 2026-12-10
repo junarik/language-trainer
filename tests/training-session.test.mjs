@@ -1,3 +1,4 @@
+import { uiText, uiLocale, partOfSpeechOptions } from "../src/i18n/index.js";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
@@ -33,7 +34,7 @@ function runtime(language = 'de', settings = {}) {
   for (const id of ['dictionaryTag', 'learnedSort']) nodes.get(id).options = [];
   const stored = new Map(Object.entries(settings).map(([k, v]) => [k, JSON.stringify(v)]));
   const events = [], calls = { questions: 0, history: 0, writes: 0 };
-  const context = vm.createContext({
+  const context = vm.createContext({ uiText, uiLocale,
     $: id => nodes.get(id) || null, LANGUAGE: language, TYPES: getQuestionTypes(language === 'en'),
     window: { languageTrainerAI: { makeAIQueue }, dispatchEvent: event => events.push(event.detail) },
     CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
@@ -90,7 +91,7 @@ for (const language of ['de', 'en']) {
       run("correct = 1; roundAnswers = [{verdict:'alternative'}]");
       await run('finish()');
       assert.equal(nodes.get('testResult').hidden, false);
-      assert.match(nodes.get('score').textContent, /Допустимих: 1/);
+      assert.match(nodes.get('score').textContent, /Acceptable: 1/);
       assert.equal(calls.writes, 0);
       nodes.get('restartTest').click();
       assert.equal(run('queue.length'), 2);
@@ -153,7 +154,7 @@ test('previously saved history remains available to vocabulary statistics', () =
     { term: 'alpha', ok: true }, { term: 'alpha', ok: false }, { term: 'beta', ok: true }
   ] }];
   const original = JSON.stringify(history);
-  const ctx = vm.createContext({ testHistory: history, words: [{ term: 'alpha', tags: ['old-tag'] }], normalize: s => s.trim() });
+  const ctx = vm.createContext({ uiText, uiLocale,  testHistory: history, words: [{ term: 'alpha', tags: ['old-tag'] }], normalize: s => s.trim() });
   vm.runInContext(section('function learningData ()', 'function renderLearnedList ('), ctx);
   const result = JSON.parse(JSON.stringify(vm.runInContext('learningData()', ctx)));
   assert.deepEqual(result.items.map(({term, total, right, tags}) => ({term, total, right, tags})), [

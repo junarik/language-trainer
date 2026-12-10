@@ -1,3 +1,4 @@
+import { uiText } from "../i18n/index.js";
 import React from "react";
 
 export default function History() {
@@ -5,77 +6,77 @@ export default function History() {
     <section id="history" role="tabpanel" aria-labelledby="historyTab" hidden>
       <div className="card">
         <div className="list-head">
-          <h2>Історія тестів</h2>
-          <span className="badge">IndexedDB · локально</span>
+          <h2>{uiText("Test history")}</h2>
+          <span className="badge">{uiText("IndexedDB · local")}</span>
         </div>
-        <p className="muted">Раніше збережені результати. Нові AI-тести поки не додаються до історії. Найновіші спроби — першими.</p>
+        <p className="muted">{uiText("Previously saved results. New AI tests are not yet added to history. Newest attempts first.")}</p>
         <div className="history-summary">
           <div className="history-stat">
             <strong id="historyCount">0</strong>
-            <span>Спроб</span>
+            <span>{uiText("Attempts")}</span>
           </div>
           <div className="history-stat">
             <strong id="historyWords">0</strong>
-            <span>Перевірено слів</span>
+            <span>{uiText("Words tested")}</span>
           </div>
           <div className="history-stat">
             <strong id="historyAccuracy">—</strong>
-            <span>Загальна точність</span>
+            <span>{uiText("Overall accuracy")}</span>
           </div>
         </div>
-        <p id="historyEmpty" className="muted">Поки що немає збережених тестів.</p>
+        <p id="historyEmpty" className="muted">{uiText("No saved tests yet.")}</p>
         <div id="historyTableWrap" className="history-scroll" hidden>
           <table className="history-table">
             <thead>
               <tr>
-                <th>Дата й час початку</th>
-                <th>Тривалість</th>
-                <th>Слова</th>
-                <th>Правильно</th>
-                <th>Помилки</th>
-                <th>Результат</th>
-                <th>Деталі</th>
-                <th className="history-actions" scope="col" aria-label="Дії"></th>
+                <th>{uiText("Start date and time")}</th>
+                <th>{uiText("Duration")}</th>
+                <th>{uiText("Words")}</th>
+                <th>{uiText("Correct")}</th>
+                <th>{uiText("Mistakes")}</th>
+                <th>{uiText("Result")}</th>
+                <th>{uiText("Details")}</th>
+                <th className="history-actions" scope="col" aria-label={uiText("Actions")}></th>
               </tr>
             </thead>
             <tbody id="historyRows"></tbody>
           </table>
         </div>
-        <p className="hint">Тривалість — від початку до завершення тесту, включно з паузами. Слова — кількість перевірених / запланованих. Історія може містити достроково завершені спроби.</p>
+        <p className="hint">{uiText("Duration includes breaks. Words shows tested / planned words. History may include unfinished attempts.")}</p>
       </div>
       <div className="card">
         <div className="list-head learned-list-head">
           <h2>
-            {"Рейтинг слів "}
+            {uiText("Word ranking") + " "}
             <span id="learnedCount" className="muted"></span>
           </h2>
           <div className="learned-tools">
-            <input id="learnedSearch" type="search" placeholder="Пошук слова або тегу…" aria-label="Пошук слів у рейтингу" />
-            <select id="learnedSort" aria-label="Сортування рейтингу слів" defaultValue="attempts">
-              <option value="attempts">Найбільше відповідей</option>
-              <option value="correct">Найбільше правильних</option>
-              <option value="errors">Найбільше помилок</option>
-              <option value="recent">Остання перевірка</option>
-              <option value="first">Перша перевірка (найновіші)</option>
+            <input id="learnedSearch" type="search" placeholder={uiText("Search word or tag…")} aria-label={uiText("Search ranked words")} />
+            <select id="learnedSort" aria-label={uiText("Sort word ranking")} defaultValue="attempts">
+              <option value="attempts">{uiText("Most answers")}</option>
+              <option value="correct">{uiText("Most correct answers")}</option>
+              <option value="errors">{uiText("Most mistakes")}</option>
+              <option value="recent">{uiText("Last tested")}</option>
+              <option value="first">{uiText("First tested (newest)")}</option>
               <option value="az">A → Z</option>
-              <option value="accuracy">Найнижча точність</option>
+              <option value="accuracy">{uiText("Lowest accuracy")}</option>
             </select>
           </div>
         </div>
-        <p className="muted">Рейтинг за кількістю спроб, включно з правильними, неправильними та пропущеними відповідями. Номер біля слова — його місце за кількістю спроб.</p>
-        <p id="learnedEmpty" className="muted">Поки що немає відповідей.</p>
+        <p className="muted">{uiText("Ranked by attempts, including correct, incorrect and skipped answers. The number is the word’s rank.")}</p>
+        <p id="learnedEmpty" className="muted">{uiText("No answers yet.")}</p>
         <div id="learnedTableWrap" className="history-scroll" hidden>
           <table className="history-table learned-table">
             <thead>
               <tr>
-                <th>Місце · Слово / теги</th>
-                <th>Перша спроба</th>
-                <th>Остання перевірка</th>
-                <th>Спроби</th>
-                <th>Правильно</th>
-                <th>Помилки / пропуски</th>
-                <th>Точність</th>
-                <th>Деталі</th>
+                <th>{uiText("Rank · Word / tags")}</th>
+                <th>{uiText("First attempt")}</th>
+                <th>{uiText("Last tested")}</th>
+                <th>{uiText("Attempts")}</th>
+                <th>{uiText("Correct")}</th>
+                <th>{uiText("Mistakes / skips")}</th>
+                <th>{uiText("Accuracy")}</th>
+                <th>{uiText("Details")}</th>
               </tr>
             </thead>
             <tbody id="learnedRows"></tbody>

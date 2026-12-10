@@ -1,9 +1,9 @@
 'use strict';
 // Bridge for the React navigation. The old engine still owns the page contents.
 window.languageTrainer = Object.freeze({ showTab, startAI, aiRunActive: () => !!aiSession, async aiTrainingSource() {
-  if (!db) throw new Error('Словник ще не завантажено.');
+  if (!db) throw new Error(uiText("Dictionary is not loaded yet."));
   const state = await dbOperation('dictionary', 'readonly', store => store.get('current'));
-  if (!Array.isArray(state?.words)) throw new Error('Не вдалося прочитати словник.');
+  if (!Array.isArray(state?.words)) throw new Error(uiText("Could not read the dictionary."));
   return { language: LANGUAGE, words: state.words, parts: partOfSpeechOptions(), mechanics: { ...trainingMechanics } };
 } });
 // Запуск програми після завантаження script.js, audio.js.
@@ -26,7 +26,7 @@ initializeStorage().then(() => {
   document.querySelector('main').inert = false;
   window.addEventListener('pagehide', saveWorkspace);
 }).catch(err => {
-  $('storageStatus').textContent = 'База даних недоступна';
-  $('storageWarning').textContent = 'Не вдалося відкрити або перенести дані. Онови сторінку або перевір налаштування сховища браузера. ' + err.message;
+  $('storageStatus').textContent = uiText("Database unavailable");
+  $('storageWarning').textContent = uiText("Could not open or migrate data. Reload the page or check browser storage settings.") + " " + err.message;
   $('storageWarning').hidden = false;
 });

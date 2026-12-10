@@ -1,3 +1,4 @@
+import { uiText } from "./i18n/index.js";
 import React from "react";
 import Header from "./components/Header.jsx";
 import Navigation from "./components/Navigation.jsx";
@@ -17,7 +18,7 @@ export default class App extends React.Component {
   componentDidMount() {
     document.querySelector("main").inert = true;
     loadLegacy().catch((error) => {
-      document.getElementById("storageStatus").textContent = "Помилка запуску";
+      document.getElementById("storageStatus").textContent = uiText("Startup error");
       const warning = document.getElementById("storageWarning");
       warning.textContent = error.message;
       warning.hidden = false;
@@ -28,12 +29,12 @@ export default class App extends React.Component {
     return (
       <>
         <main className="trainer-shell">
-          <aside className="app-rail" aria-label="Навігація програми">
+          <aside className="app-rail" aria-label={uiText("App navigation")}>
             <Header />
             <Navigation />
           </aside>
           <div className="app-workspace">
-            <p id="storageStatus" className="muted" role="status">Відкриваємо локальну базу даних…</p>
+            <p id="storageStatus" className="muted" role="status">{uiText("Opening local database…")}</p>
             <p id="storageWarning" className="bad" role="alert" hidden></p>
             <div className="dashboard-layout">
               <div className="dashboard-panels">

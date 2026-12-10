@@ -1,3 +1,5 @@
+import * as studyLanguage from "./services/studyLanguage.js";
+import { uiText, uiLocale, partOfSpeechOptions } from "./i18n/index.js";
 import { makeAIQueue } from './services/aiTraining.js';
 import { getQuestionTypes, migrateStoredWords, questionComponents, combinedPrompt, questionParts, questionPhotos } from './services/questionTypes.js';
 // Temporary compatibility layer. Execute classic scripts in their original order.
@@ -5,6 +7,8 @@ import { getQuestionTypes, migrateStoredWords, questionComponents, combinedPromp
 let loading;
 
 export function loadLegacy() {
+  window.languageTrainerStudy = studyLanguage;
+  window.languageTrainerI18n = Object.freeze({ uiText, uiLocale, partOfSpeechOptions });
   window.languageTrainerAI = Object.freeze({ makeAIQueue });
   window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords, questionComponents, combinedPrompt, questionParts, questionPhotos });
   if (!loading) {
@@ -17,10 +21,11 @@ export function loadLegacy() {
           if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'multi-question-components-2');
           legacyUrl.searchParams.set('trainingSession', '3');
           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
+          legacyUrl.searchParams.set('i18n', '1');
           script.src = legacyUrl.href;
           script.async = false;
           script.onload = resolve;
-          script.onerror = () => reject(new Error(`Не вдалося завантажити ${file}`));
+          script.onerror = () => reject(new Error(uiText("Could not load {0}", file)));
           document.body.append(script);
         });
       }

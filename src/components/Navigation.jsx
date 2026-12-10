@@ -1,10 +1,11 @@
+import { uiText } from "../i18n/index.js";
 import React from "react";
 
 const tabs = [
-  ["dictionary", "Словник"],
-  ["aiTraining", "AI Training"],
-  ["history", "Історія"],
-  ["settings", "Налаштування"],
+  ["dictionary", uiText("Dictionary")],
+  ["aiTraining", uiText("AI Training")],
+  ["history", uiText("History")],
+  ["settings", uiText("Settings")],
 ];
 
 // React owns the selection state. The compatibility layer owns page visibility.
@@ -28,7 +29,7 @@ export default class Navigation extends React.Component {
 
   render() {
     return (
-      <nav role="tablist" aria-label="Розділи">
+      <nav role="tablist" aria-label={uiText("Sections")}>
         {tabs.map(([id, label]) => (
           <button
             key={id}

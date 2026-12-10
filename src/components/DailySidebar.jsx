@@ -1,8 +1,9 @@
+import { uiText } from "../i18n/index.js";
 import React from "react";
 
 export default function DailySidebar() {
   return (
-    <aside className="daily-sidebar" aria-label="Статистика навчання">
+    <aside className="daily-sidebar" aria-label={uiText("Learning statistics")}>
       <div className="card daily-card">
         <div className="daily-title">
           <div className="daily-emblem" aria-hidden="true">
@@ -13,7 +14,7 @@ export default function DailySidebar() {
             </svg>
           </div>
           <div>
-            <h2>Щоденна ціль</h2>
+            <h2>{uiText("Daily goal")}</h2>
             <p id="dailyDate" className="daily-date"></p>
           </div>
         </div>
@@ -24,26 +25,26 @@ export default function DailySidebar() {
           </svg>
           <div className="goal-number">
             <strong id="dailyWords" aria-live="polite">0/10</strong>
-            <small>слів сьогодні</small>
+            <small>{uiText("words today")}</small>
           </div>
         </div>
-        <p id="dailyMessage" className="goal-message">Залишилось 10 слів</p>
+        <p id="dailyMessage" className="goal-message">{uiText("10 words remaining")}</p>
         <div className="daily-metrics">
           <div className="daily-metric">
             <strong id="dailyTests">0</strong>
-            <span>Тестів сьогодні</span>
+            <span>{uiText("Tests today")}</span>
           </div>
           <div className="daily-metric">
             <strong id="dailyAccuracy">—</strong>
-            <span>Точність</span>
+            <span>{uiText("Accuracy")}</span>
           </div>
         </div>
-        <p className="goal-foot">Зараховуються різні слова, на які ти правильно відповів сьогодні у збережених тестах. Повтор одного слова не збільшує лічильник.</p>
+        <p className="goal-foot">{uiText("Counts distinct words answered correctly today in saved tests. Repeating a word does not increase the count.")}</p>
       </div>
       <div className="card week-card">
-        <h3 className="week-title">Останні 7 днів</h3>
-        <div id="weekChart" className="week-chart" aria-label="Правильні унікальні слова за днями"></div>
-        <p className="goal-foot">Правильно відгадані різні слова за день.</p>
+        <h3 className="week-title">{uiText("Last 7 days")}</h3>
+        <div id="weekChart" className="week-chart" aria-label={uiText("Distinct correct words by day")}></div>
+        <p className="goal-foot">{uiText("Distinct words answered correctly per day.")}</p>
       </div>
     </aside>
   );

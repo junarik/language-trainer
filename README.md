@@ -93,3 +93,26 @@ IndexedDB: версія 1, сховища dictionary і testHistory. Перед 
 
 Перед публікацією перевір: додавання/редагування/видалення слів, збереження після оновлення сторінки, DE/EN, тест і запис результату, статистику, звук і музику. Особливо перевір, що зміни у формах не скидаються при переходах між вкладками.
 
+
+### Interface language vs. study language
+
+- **Interface language:** Settings → Interface language (English by default,
+  Deutsch, Українська). Stored globally in `language-trainer-interface-language-v1`.
+- **Study language:** DE / EN in the sidebar selects the vocabulary, exercise
+  language and existing learning-history database. Its identifier and storage
+  mapping live in `src/services/studyLanguage.js`. Existing database names and
+  per-study-language preference keys are unchanged.
+- Every study language uses the same React pages, navigation and stylesheet.
+  Settings has one desktop sidebar placement rule, independent of both languages.
+- `src/i18n/index.js` exposes `uiText()` and a shared part-of-speech list;
+  English messages are canonical keys, and `de.js` / `uk.js` contain translations.
+  When adding visible interface text, call `uiText('English message')` and add
+  both translations. Use `{0}`, `{1}` for dynamic values. Do not translate stable
+  IDs, dictionary data, AI prompt templates or user-provided text.
+- The legacy controller receives the shared localization and study-language
+  modules through `loadLegacy.js`. Locale changes reload the page for now and
+  preserve the selected study language; unfinished AI work requires confirmation.
+  The existing study switch also reloads the shared app to open its own database.
+  Existing saved content (including historical question hints) is not rewritten.
+- Run `node --test tests/*.test.mjs` to verify translation coverage, placeholder
+  parity, stable storage keys, and all six interface/study-language combinations.

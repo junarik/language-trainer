@@ -1,3 +1,5 @@
+import * as studyLanguage from "../src/services/studyLanguage.js";
+import { uiText, uiLocale, partOfSpeechOptions } from "../src/i18n/index.js";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -31,7 +33,7 @@ test('numbered progress is a read-only snapshot of the engine including yellow a
   const to = legacy.indexOf('function showQuestion () {', from);
   assert.ok(from >= 0 && to > from);
   const events = [];
-  const context = vm.createContext({
+  const context = vm.createContext({ uiText, uiLocale,
     index: 2, queue: [{}, {}, {}, {}], roundAnswers: [{verdict:'exact'}, {verdict:'wrong'}, {verdict:'alternative'}],
     CustomEvent: class { constructor(type, {detail}) {this.type=type; this.detail=detail;} },
     window: {dispatchEvent: event => events.push(event)}
@@ -51,7 +53,7 @@ test('startup no longer accesses the removed dictionary term field', () => {
   const startup = legacy.slice(0, legacy.indexOf('const starterWords'));
   for (const language of ['de', 'en']) {
     const nodes = new Map(['languageDE','languageEN','languageName','answer'].map(id => [id, {setAttribute(){}}]));
-    const context = vm.createContext({ document:{getElementById:id=>nodes.get(id)||null}, location:{hash:'#'+language} });
+    const context = vm.createContext({ window:{languageTrainerStudy:studyLanguage,languageTrainerI18n:{uiText,uiLocale,partOfSpeechOptions}}, document:{getElementById:id=>nodes.get(id)||null}, location:{hash:'#'+language} });
     vm.runInContext(startup, context);
     assert.equal(nodes.get('answer').lang, language);
   }
@@ -60,8 +62,8 @@ test('startup no longer accesses the removed dictionary term field', () => {
 
 test('Settings sits at the bottom of the desktop sidebar without changing mobile tabs', () => {
   const desktop = css.slice(css.indexOf('@media (min-width: 701px)'), css.indexOf('.trainer-shell .app-rail nav button::before'));
-  assert.match(desktop, /\.app-rail \{ display: flex; flex-direction: column; \}/);
-  assert.match(desktop, /\.app-rail nav \{[^}]*flex: 1 0 auto;[^}]*flex-direction: column;/);
+  assert.match(desktop, /\.app-rail \{ display: grid; grid-template-rows: auto minmax\(0, 1fr\);/);
+  assert.match(desktop, /\.app-rail nav \{[^}]*min-height: 0;[^}]*flex-direction: column;/);
   assert.match(desktop, /#settingsTab \{ margin-top: auto; \}/);
   assert.match(css, /@media \(max-width: 700px\) \{[\s\S]*?\.app-rail nav \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
 });

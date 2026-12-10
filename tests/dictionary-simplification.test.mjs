@@ -1,3 +1,4 @@
+import { uiText, uiLocale, partOfSpeechOptions } from "../src/i18n/index.js";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -45,7 +46,7 @@ test('backup validation retains questionless words and all existing context', ()
 });
 test('stored question renders as read-only, with photos, existing answers and no fake test link', () => {
   const element = (tag, text = '', cls = '') => ({ tag, text, cls, children: [], append(...children) { this.children.push(...children); } });
-  const ctx = vm.createContext({ element, questionLabel: q => types.questionComponents(q).join(' + '), isHiddenQuestion: () => false,
+  const ctx = vm.createContext({ uiText, uiLocale,  element, questionLabel: q => types.questionComponents(q).join(' + '), isHiddenQuestion: () => false,
     combinedPrompt: types.combinedPrompt, questionPhotos: types.questionPhotos, photoPreview: q => ({ tag: 'img', photo: q.photo, children: [] }), answersFor: (w,q) => q.answers.length ? q.answers : [w.term], answerFormText: q => q.answerHint, markedAlternatives: (_, values) => values, normalize: s => s, creationDate: () => null, dateText: String });
   vm.runInContext(section('function renderStoredQuestion (', 'function render ()'), ctx);
   const view = ctx.renderStoredQuestion(legacyWord, legacyWord.questions[0], 0);
@@ -53,7 +54,7 @@ test('stored question renders as read-only, with photos, existing answers and no
   const nodes = all(view);
   assert.ok(nodes.some(n => n.photo === photo));
   assert.ok(nodes.some(n => n.text?.includes('verringern')));
-  assert.ok(nodes.some(n => n.text?.includes('Неактивне')));
+  assert.ok(nodes.some(n => n.text?.includes('Inactive')));
   assert.ok(nodes.every(n => !['button', 'input', 'textarea', 'select', 'a'].includes(n.tag)));
 });
 test('deleted editor controls and handlers are absent from the active code', () => {
@@ -67,7 +68,7 @@ test('deleted editor controls and handlers are absent from the active code', () 
 test('real dictionary render supports term search, tag filtering, empty context and retained open cards', () => {
   const node = (tag, text = '', cls = '') => ({ tag, text, cls, value: '', dataset: {}, children: [], classList: { add() {} }, append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; }, querySelectorAll() { return this.children.flatMap(n => n.children).filter(n => n.tag === 'details' && n.open); } });
   const nodes = new Map(['wordList', 'dictionaryTag', 'dictionarySearch', 'clearDictionarySearch', 'count', 'empty'].map(id => [id, node('div')]));
-  const context = vm.createContext({ $: id => nodes.get(id), words: [legacyWord, newWord()], element: node, document: { createElement: node },
+  const context = vm.createContext({ uiText, uiLocale,  $: id => nodes.get(id), words: [legacyWord, newWord()], element: node, document: { createElement: node },
     renderDictionaryTags() {}, cleanPartOfSpeech: v => v, partOfSpeechOptions: () => [['verb','Verb'], ['noun','Nomen']], creationDate: v => v, dateText: String,
     appendExtraInfo() {}, renderStoredQuestion: () => node('div'), iconButton: (name) => node('button', name) });
   vm.runInContext(section('function render ()', 'function clearWordSearch ()'), context);
@@ -79,14 +80,14 @@ test('real dictionary render supports term search, tag filtering, empty context 
   assert.equal(nodes.get('wordList').children[0].children[0].open, true);
   nodes.get('dictionaryTag').value = ''; nodes.get('dictionarySearch').value = 'HAUS'; context.render();
   assert.equal(nodes.get('wordList').children[0].children[0].dataset.wordId, 'new-word');
-  assert.match(nodes.get('wordList').children[0].children[0].children[1].children[0].text, /ще немає/);
+  assert.match(nodes.get('wordList').children[0].children[0].children[1].children[0].text, /No saved questions/);
   nodes.get('dictionarySearch').value = 'missing'; context.render(); assert.equal(nodes.get('empty').hidden, false);
 });
 
 test('language switching requires no editor DOM and still protects active AI sessions', async () => {
   for (const language of ['de', 'en']) {
     const calls = []; let confirmed = false;
-    const ctx = vm.createContext({ LANGUAGE: language, LANGUAGE_KEY: 'language-key',
+    const ctx = vm.createContext({ uiText, uiLocale,  LANGUAGE: language, LANGUAGE_KEY: 'language-key',
       confirm: () => confirmed, window: { ltNavigateLanguage: target => calls.push(['navigate',target]) },
       localStorage: { setItem: (key,value) => calls.push([key,value]) }, sessionStorage: { setItem: () => {} },
       saveWorkspace() {}, currentTab: () => 'dictionary', finish: async () => calls.push(['finish']) });
@@ -110,12 +111,12 @@ test('full backup restore still blocks an active AI session and releases the wri
     addEventListener: (name, fn) => calls.push(['add', name, fn])
   };
   const saveWorkspace = () => {};
-  const ctx = vm.createContext({ window, db: {}, DB_VERSION: 1, saveWorkspace,
+  const ctx = vm.createContext({ uiText, uiLocale,  window, db: {}, DB_VERSION: 1, saveWorkspace,
     $: id => { assert.equal(id, 'storageStatus'); return { hidden: true }; },
     document: { querySelector: selector => { assert.equal(selector, 'main'); return { inert: false }; } },
     setWriteBusy: value => calls.push(['busy', value]) });
   vm.runInContext('let writeBusy=false, switchingLanguage=false, startedAt=1;\n' + source.slice(source.indexOf('window.languageTrainerBeginBackupRestore = function')), ctx);
-  assert.throws(() => window.languageTrainerBeginBackupRestore(), /AI-тест/);
+  assert.throws(() => window.languageTrainerBeginBackupRestore(), /AI test/);
   assert.deepEqual(calls, []);
   vm.runInContext('startedAt=null', ctx);
   const restore = window.languageTrainerBeginBackupRestore();

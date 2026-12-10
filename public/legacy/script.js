@@ -1,25 +1,16 @@
 'use strict'
+const { uiText, uiLocale } = window.languageTrainerI18n
 const $ = id => document.getElementById(id)
-// Keep the original German storage keys unchanged; English uses its own database and preferences.
-const LANGUAGE_KEY = 'language-trainer-active-language-v1'
-function initialLanguage () {
-  const hash = location.hash.toLowerCase()
-  if (hash === '#en' || hash === '#de') return hash.slice(1)
-  try {
-    return localStorage.getItem(LANGUAGE_KEY) === 'en' ? 'en' : 'de'
-  } catch {
-    return 'de'
-  }
-}
-const LANGUAGE = initialLanguage(),
+const { STUDY_LANGUAGE_KEY: LANGUAGE_KEY, readStudyLanguage, studyStorageKey, STUDY_DATABASES } = window.languageTrainerStudy
+const LANGUAGE = readStudyLanguage(location.hash),
   IS_EN = LANGUAGE === 'en'
-const languageKey = key => (IS_EN ? key + '-en' : key)
+const languageKey = key => studyStorageKey(key, LANGUAGE)
 const KEY = 'language-trainer-words-v1'
 $('languageDE').setAttribute('aria-pressed', String(!IS_EN))
 $('languageEN').setAttribute('aria-pressed', String(IS_EN))
-$('languageName').textContent = IS_EN ? 'Англійська' : 'Німецька'
+$('languageName').textContent = IS_EN ? uiText("English") : uiText("German")
 $('answer').lang = LANGUAGE
-document.title = 'Вивчення мов · ' + LANGUAGE.toUpperCase()
+document.title = uiText("Language Trainer ·") + " " + LANGUAGE.toUpperCase()
 const starterWords = [
   {
     id: 'starter-01',
@@ -81,7 +72,7 @@ const difficultyOf = type => TYPES[type]?.difficulty || 'easy'
 const questionMechanic = q => q.autoMechanic || 'standard'
 const questionDifficulty = q => (q.generated ? 'hard' : difficultyOf(q.type))
 const questionDifficultyLabel = q =>
-  questionDifficulty(q) === 'hard' ? 'Складний' : 'Легкий'
+  questionDifficulty(q) === 'hard' ? uiText("Hard") : uiText("Easy")
 const hiddenQuestionTypes = new Set()
 function normalizeHiddenTypes(ids) {
   const hidden = [...new Set(Array.isArray(ids) ? ids.filter(id => Object.hasOwn(TYPES, id)) : [])]
@@ -267,7 +258,7 @@ function showAnswerFormHint (q) {
     $('answerForm').before(hint)
   }
   const text = answerFormText(q)
-  hint.textContent = text ? `Answer: ${text}` : ''
+  hint.textContent = text ? uiText("Answer: {0}", q?.answerFormPreset === 'custom' ? text : uiText(text)) : ''
   hint.toggleAttribute('data-written-only', requiresBareNoun(q))
   hint.hidden = !text
 }
@@ -432,7 +423,7 @@ function migrateWordExtraInfo (w) {
   }
 }
 // IndexedDB is the source of truth. New workspaces start empty.
-const DB_NAME = IS_EN ? 'LanguageTrainerDB-EN' : 'LanguageTrainerDB',
+const DB_NAME = STUDY_DATABASES[LANGUAGE],
   DB_VERSION = 1
 let db = null,
   testHistory = [],
@@ -461,7 +452,7 @@ function openDatabase () {
       d.onversionchange = () => {
         d.close()
         $('storageWarning').textContent =
-          'Базу даних оновлено в іншій вкладці. Перезавантаж сторінку.'
+          uiText("The database was updated in another tab. Reload the page.")
         $('storageWarning').hidden = false
         document.querySelector('main').inert = true
       }
@@ -469,7 +460,7 @@ function openDatabase () {
     }
     req.onerror = () => reject(req.error)
     req.onblocked = () =>
-      reject(new Error('Закрий інші вкладки цього сайту та онови сторінку.'))
+      reject(new Error(uiText("Close other tabs of this site and reload the page.")))
   })
 }
 function dbOperation (store, mode, operation) {
@@ -479,7 +470,7 @@ function dbOperation (store, mode, operation) {
       const req = operation(tx.objectStore(store))
       tx.oncomplete = () => resolve(req.result)
       tx.onabort = () =>
-        reject(tx.error || req.error || new Error('Транзакцію скасовано.'))
+        reject(tx.error || req.error || new Error(uiText("Transaction cancelled.")))
       tx.onerror = () => reject(tx.error || req.error)
     } catch (err) {
       reject(err)
@@ -514,7 +505,7 @@ async function initializeStorage () {
     const infoMoved = words.some((word, i) => word !== migrated.words[i])
     if (migrated.changed || infoMoved || Object.hasOwn(state, 'types')) await writeDictionary()
     if (migrated.changed) {
-      $('storageWarning').textContent = 'Старі типи прибрано. Перенесені запитання збережено як неактивний контекст.'
+      $('storageWarning').textContent = uiText("Old question types were removed. Migrated questions are kept as inactive context.")
       $('storageWarning').hidden = false
     }
   } else {
@@ -529,8 +520,8 @@ async function initializeStorage () {
 function storageFailure (err) {
   $('storageWarning').textContent =
     err?.name === 'QuotaExceededError'
-      ? 'Сховище заповнене. Зміни не збережено.'
-      : 'Не вдалося зберегти дані в IndexedDB. Зміни не збережено. ' +
+      ? uiText("Storage is full. Changes were not saved.")
+      : uiText("Could not save data in IndexedDB. Changes were not saved.") + " " +
         (err?.message || '')
   $('storageWarning').hidden = false
 }
@@ -559,11 +550,11 @@ function durationText (ms) {
     m = Math.floor(secs / 60) % 60,
     s = secs % 60
   return h
-    ? `${h} год ${m} хв ${s} с`
-    : `${m} хв ${String(s).padStart(2, '0')} с`
+    ? uiText("{0} h {1} min {2} s", h, m, s)
+    : uiText("{0} min {1} s", m, String(s).padStart(2, '0'))
 }
 function dateText (date) {
-  return new Date(date).toLocaleString('uk-UA', {
+  return new Date(date).toLocaleString(uiLocale, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -603,7 +594,7 @@ function renderDaily () {
     today = localDay(now),
     data = dayStats(today),
     goal = 10
-  $('dailyDate').textContent = now.toLocaleDateString('uk-UA', {
+  $('dailyDate').textContent = now.toLocaleDateString(uiLocale, {
     day: 'numeric',
     month: 'long'
   })
@@ -616,9 +607,9 @@ function renderDaily () {
   $('dailyMessage').textContent =
     data.words >= goal
       ? data.words === goal
-        ? 'Ціль виконано!'
-        : `Ціль перевиконано: +${data.words - goal}`
-      : `Залишилось: ${goal - data.words}`
+        ? uiText("Goal reached!")
+        : uiText("Goal exceeded: +{0}", data.words - goal)
+      : uiText("Remaining: {0}", goal - data.words)
   const days = []
   for (let i = 29; i >= 0; i--) {
     const date = new Date(now)
@@ -642,13 +633,13 @@ function renderDaily () {
   if (selected < 0) selected = days.length - 1
   chart.replaceChildren()
   chart.style.setProperty('--lt-month-weeks', String(weeks))
-  summary.textContent = `${days.filter(d => d.words > 0).length} / 30 активних днів`
+  summary.textContent = uiText("{0} / 30 active days", days.filter(d => d.words > 0).length)
   const cells = []
   const describe = d => {
-    const date = d.date.toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' })
-    const status = d.words > goal ? ` · Ціль +${d.words - goal}!`
-      : d.words === goal ? ' · Ціль виконано!' : ''
-    return `${date} · Слів: ${d.words}${status}`
+    const date = d.date.toLocaleDateString(uiLocale, { day: 'numeric', month: 'long' })
+    const status = d.words > goal ? " " + uiText("· Goal +{0}!", d.words - goal)
+      : d.words === goal ? " " + uiText("· Goal reached!") : ''
+    return uiText("{0} · Words: {1}{2}", date, d.words, status)
   }
   function showDay (i) {
     const d = days[i]
@@ -664,7 +655,7 @@ function renderDaily () {
     })
     showDay(i)
   }
-  for (const label of ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд']) {
+  for (const label of [uiText("Mon"), uiText("Tue"), uiText("Wed"), uiText("Thu"), uiText("Fri"), uiText("Sat"), uiText("Sun")]) {
     const node = element('span', label, 'lt-month-weekday')
     node.setAttribute('aria-hidden', 'true')
     chart.append(node)
@@ -682,7 +673,7 @@ function renderDaily () {
     cell.type = 'button'
     cell.dataset.level = String(d.level)
     cell.dataset.day = d.key
-    cell.setAttribute('aria-label', describe(d) + (d.key === today ? ' · Сьогодні' : ''))
+    cell.setAttribute('aria-label', describe(d) + (d.key === today ? " " + uiText("· Today") : ''))
     if (d.key === today) cell.setAttribute('aria-current', 'date')
     cell.addEventListener('pointerenter', () => showDay(dayIndex))
     cell.addEventListener('pointerleave', () => showDay(selected))
@@ -707,7 +698,7 @@ function ensureMonthlyActivity (chart) {
   card.classList.add('lt-month-card')
   chart.classList.add('lt-month-grid')
   chart.setAttribute('role', 'group')
-  chart.setAttribute('aria-label', 'Активність за останні 30 днів')
+  chart.setAttribute('aria-label', uiText("Activity in the last 30 days"))
   if (!$('ltMonthlyActivityStyles')) {
     const link = document.createElement('link')
     link.id = 'ltMonthlyActivityStyles'
@@ -720,7 +711,7 @@ function ensureMonthlyActivity (chart) {
     title = element('h3', '', 'week-title')
     chart.before(title)
   }
-  title.textContent = 'Останні 30 днів'
+  title.textContent = uiText("Last 30 days")
   let summary = card.querySelector('#monthActivitySummary')
   if (!summary) {
     summary = element('p', '', 'lt-month-summary')
@@ -736,7 +727,7 @@ function ensureMonthlyActivity (chart) {
   }
   if (!card.querySelector('.lt-month-legend')) {
     const legend = element('div', '', 'lt-month-legend')
-    legend.setAttribute('aria-label', 'Від відсутності активності до перевиконаної цілі')
+    legend.setAttribute('aria-label', uiText("From no activity to goal exceeded"))
     legend.append(element('span', '0'))
     for (let level = 0; level <= 5; level++) {
       const swatch = element('span', '', 'lt-month-swatch')
@@ -744,7 +735,7 @@ function ensureMonthlyActivity (chart) {
       swatch.setAttribute('aria-hidden', 'true')
       legend.append(swatch)
     }
-    legend.append(element('span', 'Ціль+'))
+    legend.append(element('span', uiText("Goal+")))
     detail.after(legend)
   }
   // Hide only the obsolete chart caption, never the daily-goal explanation.
@@ -788,9 +779,9 @@ function renderHistory () {
     const cell = element('td'),
       details = element('details')
     details.append(
-      element('summary', r.answered === r.total ? 'Переглянути' : 'Достроково')
+      element('summary', r.answered === r.total ? uiText("View") : uiText("Ended early"))
     )
-    details.append(element('p', 'Завершено: ' + dateText(r.finishedAt), 'hint'))
+    details.append(element('p', uiText("Finished:") + " " + dateText(r.finishedAt), 'hint'))
     for (const a of r.answers || []) {
       const item = element('div', '', 'history-answer')
       item.append(
@@ -801,10 +792,10 @@ function renderHistory () {
       item.append(
         element(
           'p',
-          'Твоя відповідь: ' + (a.answer || '—') + (a.correctAlternative ? ' · Правильна альтернатива' : a.verdict === 'alternative' ? ' · Допустима альтернатива' : ''),
+          uiText("Your answer:") + " " + (a.answer || '—') + (a.correctAlternative ? " " + uiText("· Correct alternative") : a.verdict === 'alternative' ? " " + uiText("· Acceptable alternative") : ''),
           a.verdict === 'alternative' ? 'lt-alternative-text' : a.ok ? 'good' : 'bad'
         ),
-        element('p', a.verdict ? 'Очікувана: ' + (a.accepted[0] || '—') : 'Допустимі: ' + a.accepted.join(' / '))
+        element('p', a.verdict ? uiText("Expected:") + " " + (a.accepted[0] || '—') : uiText("Acceptable:") + " " + a.accepted.join(' / '))
       )
       appendAttemptDetails(item, a)
       if (a.note) item.append(element('p', a.note, 'muted'))
@@ -817,7 +808,7 @@ function renderHistory () {
     actions.append(
       iconButton(
         'trash',
-        'Видалити тест від ' + dateText(r.startedAt),
+        uiText("Delete test from") + " " + dateText(r.startedAt),
         () => deleteHistoryRecord(r.id),
         'danger'
       )
@@ -832,9 +823,7 @@ async function deleteHistoryRecord (id) {
   if (!record) return
   if (
     !confirm(
-      `Видалити тест від ${dateText(
-        record.startedAt
-      )}? Результат буде видалено з історії та статистики. Словник не зміниться.`
+      uiText("Delete test from {0}? The result will be removed from history and statistics. The dictionary will not change.", dateText(record.startedAt))
     )
   )
     return
@@ -923,7 +912,7 @@ function syncTrainingFields() {
 }
 function saveTrainingMechanics() {
   try { localStorage.setItem(TRAINING_MECHANICS_KEY, JSON.stringify(trainingMechanics)) }
-  catch { $('trainingSettingsStatus').textContent = 'Не вдалося зберегти налаштування у браузері.'; return false }
+  catch { $('trainingSettingsStatus').textContent = uiText("Could not save settings in this browser."); return false }
   return true
 }
 function initTrainingMechanics() {
@@ -939,11 +928,11 @@ function initTrainingMechanics() {
     if (id === 'trainingTileMax' && Number(draft.tileMax) < Number(draft.tileMin)) draft.tileMin = draft.tileMax
     Object.assign(trainingMechanics, normalizeTraining(draft))
     syncTrainingFields()
-    if (saveTrainingMechanics()) $('trainingSettingsStatus').textContent = 'Збережено.'
+    if (saveTrainingMechanics()) $('trainingSettingsStatus').textContent = uiText("Saved.")
   })
   $('resetTrainingSettings').addEventListener('click', () => {
-    if (startedAt !== null) { $('trainingSettingsStatus').textContent = 'Спочатку заверши поточний тест.'; return }
-    if (!confirm('Повернути налаштування механіки, тестування та звуку для поточної мови? Словник та історія залишаться.')) return
+    if (startedAt !== null) { $('trainingSettingsStatus').textContent = uiText("Finish the current test first."); return }
+    if (!confirm(uiText("Reset answer modes, training and sound settings for the selected study language? Dictionary and history will remain."))) return
     Object.assign(trainingMechanics, TRAINING_DEFAULTS)
     syncTrainingFields()
     const saved = saveTrainingMechanics()
@@ -958,7 +947,7 @@ function initTrainingMechanics() {
     $('effectVolume').value = '70'
     updateSoundControls()
     saveSoundSettings()
-    if (saved) $('trainingSettingsStatus').textContent = 'Відновлено стандартні налаштування поточної мови.'
+    if (saved) $('trainingSettingsStatus').textContent = uiText("Default settings for the selected study language restored.")
   })
 }
 initTrainingMechanics()
@@ -1003,38 +992,26 @@ function typeIcon (type) {
 function appendExtraInfo (parent, value) {
   if (typeof value !== 'string' || !value.trim()) return
   const card = element('div', '', 'lt-extra-info')
-  card.append(element('strong', 'Форми слова та додаткова інформація'))
+  card.append(element('strong', uiText("Word forms and additional information")))
   card.append(element('div', value, 'lt-extra-info-text'))
   parent.append(card)
 }
 function partOfSpeechOptions () {
-  return IS_EN ? [
-    ['', 'Not specified'], ['verb', 'Verb'], ['noun', 'Noun'],
-    ['adjective', 'Adjective'], ['adverb', 'Adverb'], ['pronoun', 'Pronoun'],
-    ['preposition', 'Preposition'], ['conjunction', 'Conjunction'],
-    ['determiner', 'Determiner'], ['numeral', 'Numeral'],
-    ['interjection', 'Interjection'], ['phrase', 'Phrase / expression'], ['other', 'Other']
-  ] : [
-    ['', 'Nicht angegeben'], ['verb', 'Verb'], ['noun', 'Nomen'],
-    ['adjective', 'Adjektiv'], ['adverb', 'Adverb'], ['pronoun', 'Pronomen'],
-    ['preposition', 'Präposition'], ['conjunction', 'Konjunktion'],
-    ['determiner', 'Determinativ'], ['numeral', 'Numerale'],
-    ['interjection', 'Interjektion'], ['phrase', 'Wendung / Ausdruck'], ['other', 'Sonstiges']
-  ]
+  return window.languageTrainerI18n.partOfSpeechOptions()
 }
 function cleanPartOfSpeech (value) {
   return partOfSpeechOptions().some(option => option[0] === value) ? value : ''
 }
 function allTags () {
   return [...new Set(words.flatMap(w => w.tags || []))].sort((a, b) =>
-    a.localeCompare(b, 'uk')
+    a.localeCompare(b, uiLocale)
   )
 }
 function renderDictionaryTags () {
   const tags = allTags(),
     old = $('dictionaryTag').value
   $('dictionaryTag').replaceChildren()
-  for (const [value, label] of [['', 'Усі теги'], ...tags.map(t => [t, t])]) {
+  for (const [value, label] of [['', uiText("All tags")], ...tags.map(t => [t, t])]) {
     const o = element('option', label)
     o.value = value
     $('dictionaryTag').append(o)
@@ -1045,7 +1022,7 @@ function historyPhotos (a) { return Array.isArray(a.photos) ? a.photos : a.photo
 function photoPreview (q) {
   const img = document.createElement('img')
   img.className = 'photo-small'
-  img.alt = 'Фото запитання'
+  img.alt = uiText("Question photo")
   img.src = q.photo
   img.loading = 'lazy'
   return img
@@ -1060,21 +1037,21 @@ function renderStoredQuestion (w, q, questionIndex) {
     element('span', String(questionIndex + 1).padStart(2, '0'), 'preview-number'),
     element('span', questionLabel(q), 'badge')
   )
-  if (q.enabled === false) heading.append(element('span', 'Неактивне', 'hint'))
-  if (isHiddenQuestion(q)) heading.append(element('span', 'Прихований тип', 'hint'))
+  if (q.enabled === false) heading.append(element('span', uiText("Inactive"), 'hint'))
+  if (isHiddenQuestion(q)) heading.append(element('span', uiText("Hidden type"), 'hint'))
   content.append(heading, element('div', combinedPrompt(q), 'preview-prompt'))
   for (const photo of questionPhotos(q)) content.append(photoPreview({ photo }))
   const accepted = answersFor(w, q)
-  content.append(element('div', 'Очікувана відповідь: ' + accepted[0], 'preview-answer'))
+  content.append(element('div', uiText("Expected answer:") + " " + accepted[0], 'preview-answer'))
   const formText = answerFormText(q)
-  if (formText) content.append(element('div', `Answer: ${formText}`, 'hint'))
+  if (formText) content.append(element('div', uiText("Answer: {0}", q?.answerFormPreset === 'custom' ? formText : uiText(formText)), 'hint'))
   const marked = markedAlternatives(accepted, q.correctAlternatives)
   const soft = accepted.slice(1).filter(value => !marked.includes(normalize(value)))
-  if (marked.length) content.append(element('div', 'Також правильні: ' + marked.join(' / '), 'good'))
-  if (soft.length) content.append(element('div', 'Допустимі альтернативи: ' + soft.join(' / '), 'lt-alternative-text'))
-  if (q.distractors?.length) content.append(element('div', 'Збережені неправильні варіанти: ' + q.distractors.join(' / '), 'muted'))
-  if (q.note) content.append(element('div', 'Пояснення: ' + q.note, 'preview-note'))
-  content.append(element('div', 'Створено: ' + (creationDate(q.createdAt) ? dateText(q.createdAt) : 'невідомо'), 'hint'))
+  if (marked.length) content.append(element('div', uiText("Also correct:") + " " + marked.join(' / '), 'good'))
+  if (soft.length) content.append(element('div', uiText("Acceptable alternatives:") + " " + soft.join(' / '), 'lt-alternative-text'))
+  if (q.distractors?.length) content.append(element('div', uiText("Saved incorrect options:") + " " + q.distractors.join(' / '), 'muted'))
+  if (q.note) content.append(element('div', uiText("Explanation:") + " " + q.note, 'preview-note'))
+  content.append(element('div', uiText("Created:") + " " + (creationDate(q.createdAt) ? dateText(q.createdAt) : uiText("unknown")), 'hint'))
   preview.append(content)
   return preview
 }
@@ -1096,10 +1073,10 @@ function render () {
   $('count').textContent = `(${visible.length})`
   $('empty').hidden = visible.length > 0
   $('empty').textContent = query
-    ? 'Не знайдено слів за цим запитом.'
+    ? uiText("No words match this search.")
     : filter
-    ? 'Немає слів із цим тегом.'
-    : 'Словник поки порожній.'
+    ? uiText("No words with this tag.")
+    : uiText("The dictionary is empty.")
   $('wordList').replaceChildren()
   for (const w of visible) {
     const row = element('div', '', 'word'),
@@ -1107,8 +1084,8 @@ function render () {
     term.append(element('strong', w.term))
     const pos = cleanPartOfSpeech(w.partOfSpeech)
     if (pos) term.append(element('span', partOfSpeechOptions().find(option => option[0] === pos)[1], 'lt-pos-badge'))
-    term.append(element('span', 'Створено: ' +
-      (creationDate(w.createdAt) ? dateText(w.createdAt) : 'невідомо'), 'hint'))
+    term.append(element('span', uiText("Created:") + " " +
+      (creationDate(w.createdAt) ? dateText(w.createdAt) : uiText("unknown")), 'hint'))
     if (w.tags?.length) {
       const tags = element('span', '', 'tag-list')
       for (const t of w.tags) tags.append(element('span', t, 'tag'))
@@ -1120,22 +1097,22 @@ function render () {
     details.open = openWords.has(w.id)
     const summary = element('summary')
     const summaryStats = element('span', '', 'dictionary-word-stats')
-    summaryStats.append(element('span', `Запитань: ${w.questions.length}`, 'dictionary-question-count'))
+    summaryStats.append(element('span', uiText("Questions: {0}", w.questions.length), 'dictionary-question-count'))
     summary.append(term, summaryStats)
     const questionList = element('div', '', 'dictionary-question-list')
     details.append(summary, questionList)
     appendExtraInfo(questionList, w.extraInfo)
-    if (!w.questions.length) questionList.append(element('p', 'До цього слова ще немає збережених запитань.', 'hint'))
+    if (!w.questions.length) questionList.append(element('p', uiText("No saved questions for this word yet."), 'hint'))
     for (const [questionIndex, q] of w.questions.entries())
       questionList.append(renderStoredQuestion(w, q, questionIndex))
     const actions = element('div', '', 'actions')
     actions.append(
       iconButton(
         'trash',
-        'Видалити ' + w.term,
+        uiText("Delete") + " " + w.term,
         async () => {
-          const warning = w.questions.length ? ` Разом зі словом буде видалено збережений контекст (${w.questions.length} запитань). Історія навчання залишиться.` : ''
-          if (!confirm(`Видалити «${w.term}»?${warning}`)) return
+          const warning = w.questions.length ? " " + uiText("The saved context ({0} questions) will be deleted with the word. Learning history will remain.", w.questions.length) : ''
+          if (!confirm(uiText("Delete “{0}”?{1}", w.term, warning))) return
           const next = words.filter(x => x.id !== w.id)
           if (!(await save(next))) return
           words = next
@@ -1227,12 +1204,12 @@ function initQuestionTypeVisibility() {
       const status = $('questionTypeVisibilityStatus')
       if (writeBusy || startedAt !== null) {
         syncQuestionTypeVisibility()
-        status.textContent = 'Дочекайся завершення збереження або поточного AI-тесту.'
+        status.textContent = uiText("Wait until saving or the current AI test is complete.")
         return
       }
       if (!input.checked && availableTypes().length <= 1) {
         syncQuestionTypeVisibility()
-        status.textContent = 'Залиш хоча б один видимий тип запитань.'
+        status.textContent = uiText("Keep at least one question type visible.")
         return
       }
       const wasHidden = hiddenQuestionTypes.has(id)
@@ -1242,12 +1219,12 @@ function initQuestionTypeVisibility() {
         if (wasHidden) hiddenQuestionTypes.add(id)
         else hiddenQuestionTypes.delete(id)
         syncQuestionTypeVisibility()
-        status.textContent = 'Не вдалося зберегти налаштування.'
+        status.textContent = uiText("Could not save settings.")
         return
       }
       render()
       syncQuestionTypeVisibility()
-      status.textContent = input.checked ? 'Тип знову доступний.' : 'Тип приховано. Збережені запитання та історія не змінені.'
+      status.textContent = input.checked ? uiText("Type available again.") : uiText("Type hidden. Saved questions and history are unchanged.")
     })
   }
   syncQuestionTypeVisibility()
@@ -1284,10 +1261,10 @@ function showPerfect (perfect) {
 }
 function startAI (request, raw) {
   if (startedAt !== null || writeBusy || switchingLanguage || aiSession)
-    throw new Error('Спочатку заверши поточну AI-сесію.')
-  if (request?.language !== LANGUAGE) throw new Error('Мова словника змінилася. Створи новий промпт.')
+    throw new Error(uiText("Finish the current AI session first."))
+  if (request?.language !== LANGUAGE) throw new Error(uiText("The study language changed. Create a new prompt."))
   const next = window.languageTrainerAI.makeAIQueue(request, raw)
-  if (!next.length) throw new Error('Немає імпортованих завдань.')
+  if (!next.length) throw new Error(uiText("No imported exercises."))
   aiSession = { queue: next }
   beginAIRound(next)
 }
@@ -1351,7 +1328,7 @@ function beginDelay (reveal) {
   const tick = () => {
     const left = Math.max(0, (deadline - performance.now()) / 1000)
     $('delayMessage').textContent =
-      'Спробуй пригадати відповідь · ' + Math.ceil(left) + ' с'
+      uiText("Try to recall the answer ·") + " " + Math.ceil(left) + " " + uiText("s")
     $('delayProgress').value = total - left
     if (left <= 0) revealNow()
   }
@@ -1458,7 +1435,7 @@ function renderTiles () {
     built.append(b)
   }
   if (!tileSelected.length)
-    built.append(element('span', 'Склади відповідь тут…', 'muted'))
+    built.append(element('span', uiText("Build your answer here…"), 'muted'))
   for (const part of tileParts) {
     const b = makeButton(
       tileLabel(part.text),
@@ -1490,7 +1467,7 @@ let plannedMode = 'standard', roundOptions = null, savedTypedDraft = ''
 function updateAnswerModeButton () {
   const typed = roundMode === 'typed', button = $('toggleAnswerMode')
   button.setAttribute('aria-pressed', String(typed))
-  $('answerModeLabel').textContent = typed ? 'Показати варіанти' : 'Вписати самостійно'
+  $('answerModeLabel').textContent = typed ? uiText("Show options") : uiText("Type answer")
   button.title = $('answerModeLabel').textContent
 }
 function changeRoundMode () {
@@ -1525,21 +1502,21 @@ $('acceptAlternative').addEventListener('click', () => {
 })
 function appendAttemptDetails (parent, a) {
   if (typeof a.answerFormText === 'string' && a.answerFormText)
-    parent.append(element('p', 'Форма відповіді: ' + a.answerFormText, 'muted'))
-  if (a.normalizedInfinitive) parent.append(element('p', 'Зараховано інфінітив з/без to.', 'good'))
+    parent.append(element('p', uiText("Answer form:") + " " + a.answerFormText, 'muted'))
+  if (a.normalizedInfinitive) parent.append(element('p', uiText("Infinitive accepted with or without to."), 'good'))
   if (a.verdict && a.accepted?.length > 1) {
     const marked = markedAlternatives(a.accepted, a.correctAlternatives)
     const soft = a.accepted.slice(1).filter(value => !marked.includes(normalize(value)))
-    if (marked.length) parent.append(element('p', 'Також правильні: ' + marked.join(' / '), 'good'))
-    if (soft.length) parent.append(element('p', 'Допустимі: ' + soft.join(' / '), 'muted'))
+    if (marked.length) parent.append(element('p', uiText("Also correct:") + " " + marked.join(' / '), 'good'))
+    if (soft.length) parent.append(element('p', uiText("Acceptable:") + " " + soft.join(' / '), 'muted'))
   }
   if (Array.isArray(a.attempts)) {
-    const labels = { exact: 'точно', alternative: 'альтернатива', wrong: 'неправильно' }
-    const modes = { typed: 'письмово', tiles: 'частини', standard: 'вибір', spelling: 'схожі слова' }
-    parent.append(element('p', `Режим: ${modes[a.mechanic] || a.mechanic || '—'} · Підказки: ${a.choicesSeen ? 'показано' : 'не показано'}`, 'muted'))
-    if (a.modeChanges?.length) parent.append(element('p', 'Зміни режиму: ' + [a.plannedMechanic, ...a.modeChanges].map(m => modes[m] || '—').join(' → '), 'muted'))
+    const labels = { exact: uiText("exact"), alternative: uiText("alternative"), wrong: uiText("incorrect") }
+    const modes = { typed: uiText("written"), tiles: uiText("tiles"), standard: uiText("choice"), spelling: uiText("similar words") }
+    parent.append(element('p', uiText("Mode: {0} · Hints: {1}", modes[a.mechanic] || a.mechanic || '—', a.choicesSeen ? uiText("shown") : uiText("not shown")), 'muted'))
+    if (a.modeChanges?.length) parent.append(element('p', uiText("Mode changes:") + " " + [a.plannedMechanic, ...a.modeChanges].map(m => modes[m] || '—').join(' → '), 'muted'))
     for (const [i, attempt] of a.attempts.entries())
-      parent.append(element('p', `${i + 1}. ${attempt.answer || '—'} · ${attempt.correctAlternative ? 'правильна альтернатива' : labels[attempt.verdict] || '—'} · ${modes[attempt.mechanic] || '—'}${attempt.choicesSeen ? ' · з підказками' : ''}`, attempt.correctAlternative ? 'good' : attempt.verdict === 'alternative' ? 'lt-alternative-text' : 'muted'))
+      parent.append(element('p', `${i + 1}. ${attempt.answer || '—'} · ${attempt.correctAlternative ? uiText("correct alternative") : labels[attempt.verdict] || '—'} · ${modes[attempt.mechanic] || '—'}${attempt.choicesSeen ? " " + uiText("· with hints") : ''}`, attempt.correctAlternative ? 'good' : attempt.verdict === 'alternative' ? 'lt-alternative-text' : 'muted'))
   }
 }
 // Presentation-only snapshot: numbered steps never change the round order.
@@ -1565,7 +1542,7 @@ function showQuestion () {
   // A typed-only AI request has no generated options to reveal.
   $('toggleAnswerMode').hidden = q.autoMechanic === 'typed'
   roundMode = plannedMode = questionMechanic(q)
-  $('progress').textContent = `Запитання ${index + 1} з ${queue.length}`
+  $('progress').textContent = uiText("Question {0} of {1}", index + 1, queue.length)
   $('testProgress').max = queue.length
   $('testProgress').value = index
   publishRoundProgress()
@@ -1590,7 +1567,7 @@ function showQuestion () {
   photo.removeAttribute('src')
   gallery.replaceChildren()
   const attachPhoto = (img, host, part) => {
-    const error = element('p', 'Фото недоступне.', 'hint')
+    const error = element('p', uiText("Photo unavailable."), 'hint')
     error.hidden = true
     img.onerror = () => { if (queue[index]?.q === q) { img.hidden = true; error.hidden = false; gallery.hidden = false } }
     img.hidden = false
@@ -1601,12 +1578,12 @@ function showQuestion () {
   if (combined) for (const [i, part] of parts.entries()) {
     const frame = element('div', '', 'lt-question-clue')
     const heading = element('div', '', 'lt-question-clue-heading')
-    heading.append(typeIcon(part.type), element('span', `${i + 1} · ${part.type === 'photo' ? 'Фото' : TYPES[part.type].label}`))
+    heading.append(typeIcon(part.type), element('span', `${i + 1} · ${part.type === 'photo' ? uiText("Photo") : TYPES[part.type].label}`))
     frame.append(heading)
     if (part.type === 'photo') {
       const img = document.createElement('img')
       img.className = 'photo-question'
-      img.alt = 'Зображення для запитання'
+      img.alt = uiText("Question image")
       frame.append(img)
       attachPhoto(img, frame, part)
     }
@@ -1619,7 +1596,7 @@ function showQuestion () {
 function renderRoundMechanic (manual = false) {
   cancelDelay()
   const w = queue[index], q = w.q
-  $('instruction').textContent = roundMode === 'typed' ? 'Впиши слово або вираз без підказок.' : roundMode === 'tiles' ? 'Склади правильну відповідь із частин.' : choiceInstruction(hasType(q, 'gap') ? 'gap' : q.type)
+  $('instruction').textContent = roundMode === 'typed' ? uiText("Enter the word or expression without hints.") : roundMode === 'tiles' ? uiText("Assemble the correct answer from tiles.") : choiceInstruction(hasType(q, 'gap') ? 'gap' : q.type)
   updateAnswerModeButton()
   const input = $('answer'),
     choices = $('gapChoices')
@@ -1652,7 +1629,7 @@ function renderRoundMechanic (manual = false) {
   const present = reveal => manual ? reveal() : beginDelay(reveal)
   if (roundMode === 'tiles') {
     tileWordMode = usesAIWordTiles(w)
-    if (tileWordMode) $('instruction').textContent = 'Склади правильну відповідь із цілих слів.'
+    if (tileWordMode) $('instruction').textContent = uiText("Assemble the correct answer from whole words.")
     tileParts = buildTiles(w)
     present(() => {
       choicesSeen = true
@@ -1718,7 +1695,7 @@ function check (skip = false, acceptAlternative = false) {
     alternativeAnswer = answer
     alternativePending = true
     cancelDelay()
-    $('feedback').textContent = 'Це допустима відповідь! Але тут потрібно пригадати інше слово. Спробуй ще або зарахуй цей варіант.'
+    $('feedback').textContent = uiText("This is an acceptable answer, but the exercise targets a different word. Try again or accept this answer.")
     $('feedback').className = 'lt-alternative-feedback'
     $('answer').disabled = true
     $('checkAnswer').hidden = $('skipAnswer').hidden = true
@@ -1767,10 +1744,10 @@ function check (skip = false, acceptAlternative = false) {
     ...(questionPhotos(q).length ? { photos: questionPhotos(q) } : {})
   })
   $('feedback').textContent =
-    (isMarkedCorrect() ? 'Правильно! Альтернативну відповідь зараховано.' : verdict === 'alternative' ? 'Допустиму відповідь зараховано.' : ok ? 'Правильно!' : skip ? 'Без відповіді.' : 'Неправильно за записаними варіантами.') +
-    '\nОчікувана відповідь: ' + accepted[0]
+    (isMarkedCorrect() ? uiText("Correct! Alternative accepted.") : verdict === 'alternative' ? uiText("Acceptable answer recorded.") : ok ? uiText("Correct!") : skip ? uiText("No answer.") : uiText("Incorrect according to the saved answers.")) +
+    '\n' + uiText("Expected answer:") + " " + accepted[0]
   $('feedback').className = verdict === 'alternative' ? 'lt-alternative-feedback' : ok ? 'good' : 'bad'
-  $('review').append(element('strong', 'Слово: ' + w.term))
+  $('review').append(element('strong', uiText("Word:") + " " + w.term))
   for (const part of questionParts(q)) {
     if (part.type === 'gap') $('review').append(element('p', part.prompt.replaceAll('___', () => accepted[0])))
   }
@@ -1795,7 +1772,7 @@ function check (skip = false, acceptAlternative = false) {
   $('skipAnswer').hidden = true
   $('nextAnswer').hidden = false
   $('nextAnswer').textContent =
-    index === queue.length - 1 ? 'Показати результат' : 'Далі'
+    index === queue.length - 1 ? uiText("Show results") : uiText("Continue")
   $('nextAnswer').focus()
 }
 async function finish () {
@@ -1824,27 +1801,27 @@ async function finish () {
     durationText(durationMs) +
     ' · ' +
     accuracy(correct, answered)
-  $('resultSaveStatus').textContent = 'AI Training · результат цієї сесії не змінює статистику словника.'
+  $('resultSaveStatus').textContent = uiText("AI Training · this session does not change dictionary statistics.")
   $('testRound').hidden = true
   $('testResult').hidden = false
   const alternativeCount = roundAnswers.filter(a => a.verdict === 'alternative').length
   const markedCount = roundAnswers.filter(a => a.correctAlternative).length
   showPerfect(answered > 0 && answered === queue.length && correct === answered && !alternativeCount)
-  $('score').textContent = `Точних: ${correct - alternativeCount - markedCount} · Правильних альтернатив: ${markedCount} · Допустимих: ${alternativeCount} · Помилок: ${errors.length}. Пройдено: ${answered} з ${queue.length}.`
+  $('score').textContent = uiText("Exact: {0} · Correct alternatives: {1} · Acceptable: {2} · Mistakes: {3}. Completed: {4} of {5}.", correct - alternativeCount - markedCount, markedCount, alternativeCount, errors.length, answered, queue.length)
   $('mistakes').replaceChildren()
   $('retryMistakes').hidden = !errors.length
   if (errors.length) {
-    const title = element('h3', 'Слова для повторення'),
+    const title = element('h3', uiText("Words to review")),
       ul = element('ul')
     for (const w of errors) {
       const li = element('li', '', 'error-item')
       li.append(
         element('strong', w.term + ' · ' + questionLabel(w.q)),
         element('p', combinedPrompt(w.q)),
-        element('p', 'Твоя відповідь: ' + (w.answer || '—'), 'bad'),
+        element('p', uiText("Your answer:") + " " + (w.answer || '—'), 'bad'),
         element(
           'p',
-          'Очікувана відповідь: ' + answersFor(w, w.q)[0],
+          uiText("Expected answer:") + " " + answersFor(w, w.q)[0],
           'good'
         )
       )
@@ -1942,8 +1919,8 @@ function renderLearnedList (data = learningData()) {
     q ? ' / ' + data.items.length : ''
   })`
   $('learnedEmpty').textContent = q
-    ? 'Нічого не знайдено.'
-    : 'Поки що немає збережених відповідей.'
+    ? uiText("No results.")
+    : uiText("No saved answers yet.")
   $('learnedEmpty').hidden = !!filtered.length
   $('learnedTableWrap').hidden = !filtered.length
   const body = $('learnedRows')
@@ -1970,7 +1947,7 @@ function renderLearnedList (data = learningData()) {
     const cell = element('td', '', 'learned-detail'),
       details = element('details'),
       content = element('div')
-    details.append(element('summary', 'Історія'), content)
+    details.append(element('summary', uiText("History")), content)
     details.addEventListener('toggle', () => {
       if (!details.open || content.childElementCount) return
       for (const { date, a } of [...w.attempts].reverse()) {
@@ -1978,7 +1955,7 @@ function renderLearnedList (data = learningData()) {
         item.append(
           element(
             'strong',
-            dateText(date) + ' · ' + (a.correctAlternative ? 'Правильна альтернатива' : a.verdict === 'alternative' ? 'Допустима альтернатива' : a.ok ? 'Правильно' : 'Помилка'),
+            dateText(date) + ' · ' + (a.correctAlternative ? uiText("Correct alternative") : a.verdict === 'alternative' ? uiText("Acceptable alternative") : a.ok ? uiText("Correct") : uiText("Mistake")),
             a.verdict === 'alternative' ? 'lt-alternative-text' : a.ok ? 'good' : 'bad'
           ),
           element('p', a.type || ''),
@@ -1986,8 +1963,8 @@ function renderLearnedList (data = learningData()) {
         )
         for (const photo of historyPhotos(a)) item.append(photoPreview({ photo }))
         item.append(
-          element('p', 'Твоя відповідь: ' + (a.answer || '—')),
-          element('p', a.verdict ? 'Очікувана: ' + ((a.accepted || [])[0] || '—') : 'Допустимі: ' + (a.accepted || []).join(' / '))
+          element('p', uiText("Your answer:") + " " + (a.answer || '—')),
+          element('p', a.verdict ? uiText("Expected:") + " " + ((a.accepted || [])[0] || '—') : uiText("Acceptable:") + " " + (a.accepted || []).join(' / '))
         )
         appendAttemptDetails(item, a)
         if (a.note) item.append(element('p', a.note, 'muted'))
@@ -2053,7 +2030,7 @@ async function switchLanguage (target) {
   if (
     startedAt !== null &&
     !confirm(
-      'Завершити AI-тест без збереження та перемкнути мову?'
+      uiText("End the AI test without saving and switch study language?")
     )
   )
     return
@@ -2075,7 +2052,7 @@ async function switchLanguage (target) {
     }
   } catch (err) {
     window.ltCancelLanguageSwitch?.()
-    alert('Не вдалося перемкнути мову: ' + err.message)
+    alert(uiText("Could not switch study language:") + " " + err.message)
   } finally {
     switchingLanguage = false
   }
@@ -2106,7 +2083,7 @@ document.addEventListener('click', e => {
 window.languageTrainerBeginBackupRestore = function () {
   if (!db || !$('storageStatus').hidden || document.querySelector('main').inert ||
       writeBusy || switchingLanguage || startedAt !== null)
-    throw new Error('Спочатку заверши поточний AI-тест.');
+    throw new Error(uiText("Finish the current AI test first."));
   setWriteBusy(true);
   // main.js saves the old DOM preferences on pagehide; suppress that write
   // during restoration so it cannot overwrite newly imported preferences.

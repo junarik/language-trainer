@@ -1,10 +1,11 @@
+import { uiText } from "../i18n/index.js";
 // Read-only vocabulary context and versioned, request-bound AI exercise exchange.
 // Preserve the existing public import path; prompt templates live separately.
 export { buildAIPrompt } from './aiPrompts.js';
 export const AI_MAX_WORDS = 100;
 export const AI_MAX_IMPORT_BYTES = 2 * 1024 * 1024;
-export const AI_TYPES = Object.freeze({ gap: 'Пропущене слово', definition: 'Пояснення слова' });
-export const AI_MODES = Object.freeze({ standard: 'Вибір відповіді', tiles: 'Складання з частин', mixed: 'Усі', typed: 'Письмове пригадування' });
+export const AI_TYPES = Object.freeze({ gap: uiText("Missing word"), definition: uiText("Word definition") });
+export const AI_MODES = Object.freeze({ standard: uiText("Multiple choice"), tiles: uiText("Answer tiles"), mixed: uiText("All"), typed: uiText("Written recall") });
 // The existing v2 wire value 'mixed' means both non-written mechanics.
 export const AI_SELECTABLE_MODES = Object.freeze(['standard', 'tiles']);
 export function resolveAIAnswerMode(modes, typed = false) {
@@ -13,7 +14,7 @@ export function resolveAIAnswerMode(modes, typed = false) {
   const selected = new Set(modes);
   return selected.size === 2 ? 'mixed' : modes[0];
 }
-export const AI_PERIODS = Object.freeze({ today: 'Сьогодні', week: 'Цей тиждень', month: 'Цей місяць', all: 'За весь час' });
+export const AI_PERIODS = Object.freeze({ today: uiText("Today"), week: uiText("This week"), month: uiText("This month"), all: uiText("All time") });
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = value => typeof value === 'string'
   // Never include embedded media/data URLs or blob URLs, even in a text field.
@@ -43,7 +44,7 @@ export function textualWord(word, language) {
 
 // Calendar periods match the existing trainer's local-day / Monday-week rules.
 export function eligibleAIWords(words, { parts = [], period = 'all' } = {}, now = new Date()) {
-  if (!Object.hasOwn(AI_PERIODS, period)) throw new Error('Невідомий період.');
+  if (!Object.hasOwn(AI_PERIODS, period)) throw new Error(uiText("Unknown period."));
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
   if (period === 'week') start.setDate(start.getDate() - (start.getDay() + 6) % 7);
@@ -61,7 +62,7 @@ export function eligibleAIWords(words, { parts = [], period = 'all' } = {}, now 
   });
 }
 export function randomAIWords(words, count, random = Math.random) {
-  if (!Number.isInteger(count) || count < 1 || count > AI_MAX_WORDS) throw new Error(`Кількість слів: від 1 до ${AI_MAX_WORDS}.`);
+  if (!Number.isInteger(count) || count < 1 || count > AI_MAX_WORDS) throw new Error(uiText("Word count: 1 to {0}.", AI_MAX_WORDS));
   const pool = words.slice();
   const take = Math.min(count, pool.length);
   for (let i = 0; i < take; i++) {
@@ -71,10 +72,10 @@ export function randomAIWords(words, count, random = Math.random) {
   return pool.slice(0, take);
 }
 export function makeAIRequest(words, { language, type, parts, period, count, requestId, answerMode = 'standard', choiceMin = 5, choiceMax = 8 }, now = new Date(), random = Math.random) {
-  if (!['de', 'en'].includes(language) || !Object.hasOwn(AI_TYPES, type) || typeof requestId !== 'string' || !requestId) throw new Error('Некоректні параметри генерації.');
-  if (!Object.hasOwn(AI_MODES, answerMode) || !Number.isInteger(choiceMin) || !Number.isInteger(choiceMax) || choiceMin < 4 || choiceMax > 10 || choiceMin > choiceMax) throw new Error('Некоректні параметри механіки відповіді.');
+  if (!['de', 'en'].includes(language) || !Object.hasOwn(AI_TYPES, type) || typeof requestId !== 'string' || !requestId) throw new Error(uiText("Invalid generation parameters."));
+  if (!Object.hasOwn(AI_MODES, answerMode) || !Number.isInteger(choiceMin) || !Number.isInteger(choiceMax) || choiceMin < 4 || choiceMax > 10 || choiceMin > choiceMax) throw new Error(uiText("Invalid answer mode parameters."));
   const selected = randomAIWords(eligibleAIWords(words, { parts, period }, now), count, random);
-  if (!selected.length) throw new Error('Немає слів за вибраними фільтрами.');
+  if (!selected.length) throw new Error(uiText("No words match the selected filters."));
   // Plan the mechanics before sending the prompt. Mixed batches contain both when possible.
   const first = random() < 0.5 ? 'standard' : 'tiles';
   const wordsWithModes = selected.map((w, i) => {
@@ -87,40 +88,40 @@ function invalid(message) { throw new Error(message); }
 function keys(value, allowed) { return object(value) && Object.keys(value).every(k => allowed.includes(k)); }
 function validText(value, max) { return typeof value === 'string' && value.trim().length > 0 && value.length <= max && !/\b(?:data:|blob:)/i.test(value); }
 export function parseAIExercises(raw, request) {
-  if (!request) invalid('Спочатку сформуй промпт.');
-  if (typeof raw !== 'string' || new TextEncoder().encode(raw).length > AI_MAX_IMPORT_BYTES) invalid('JSON завеликий: максимум 2 МБ.');
+  if (!request) invalid(uiText("Generate a prompt first."));
+  if (typeof raw !== 'string' || new TextEncoder().encode(raw).length > AI_MAX_IMPORT_BYTES) invalid(uiText("JSON too large: maximum 2 MB."));
   let input = raw.trim().replace(/^\uFEFF/, '');
   const fence = input.match(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i);
   if (fence) input = fence[1];
   let parsed;
-  try { parsed = JSON.parse(input); } catch { invalid('Некоректний JSON. Скопіюй лише відповідь у форматі JSON.'); }
-  if (!keys(parsed, ['format', 'version', 'requestId', 'language', 'type', 'answerMode', 'questions']) || parsed.format !== 'language-trainer-ai-exercises' || parsed.version !== 2) invalid('Непідтримуваний формат завдань.');
-  if (parsed.requestId !== request.requestId || parsed.language !== request.language || parsed.type !== request.type || parsed.answerMode !== request.answerMode) invalid('Відповідь належить іншому запиту, мові або типу завдання.');
-  if (!Array.isArray(parsed.questions) || parsed.questions.length !== request.words.length) invalid(`Очікується рівно ${request.words.length} завдань.`);
+  try { parsed = JSON.parse(input); } catch { invalid(uiText("Invalid JSON. Copy only the JSON response.")); }
+  if (!keys(parsed, ['format', 'version', 'requestId', 'language', 'type', 'answerMode', 'questions']) || parsed.format !== 'language-trainer-ai-exercises' || parsed.version !== 2) invalid(uiText("Unsupported exercise format."));
+  if (parsed.requestId !== request.requestId || parsed.language !== request.language || parsed.type !== request.type || parsed.answerMode !== request.answerMode) invalid(uiText("The response belongs to another request, language or exercise type."));
+  if (!Array.isArray(parsed.questions) || parsed.questions.length !== request.words.length) invalid(uiText("Expected exactly {0} exercises.", request.words.length));
   const source = new Map(request.words.map(w => [w.id, w]));
   const imported = new Map();
   for (const [i, q] of parsed.questions.entries()) {
-    const prefix = `Завдання ${i + 1}: `;
-    if (!keys(q, ['wordId', 'mechanic', 'prompt', 'expectedAnswer', 'acceptedAlternatives', 'distractors', 'explanation']) || !source.has(q.wordId) || imported.has(q.wordId)) invalid(prefix + 'невідомий або повторений ID слова, або зайві поля.');
-    if (!validText(q.prompt, 4000) || !validText(q.expectedAnswer, 300) || !validText(q.explanation, 4000)) invalid(prefix + 'некоректний текст, відповідь або пояснення.');
-    if (!Array.isArray(q.acceptedAlternatives) || q.acceptedAlternatives.length > 10 || !q.acceptedAlternatives.every(a => validText(a, 300))) invalid(prefix + 'некоректні альтернативи.');
+    const prefix = uiText("Exercise {0}:", i + 1) + " ";
+    if (!keys(q, ['wordId', 'mechanic', 'prompt', 'expectedAnswer', 'acceptedAlternatives', 'distractors', 'explanation']) || !source.has(q.wordId) || imported.has(q.wordId)) invalid(prefix + uiText("unknown or duplicate word ID, or extra fields."));
+    if (!validText(q.prompt, 4000) || !validText(q.expectedAnswer, 300) || !validText(q.explanation, 4000)) invalid(prefix + uiText("invalid text, answer or explanation."));
+    if (!Array.isArray(q.acceptedAlternatives) || q.acceptedAlternatives.length > 10 || !q.acceptedAlternatives.every(a => validText(a, 300))) invalid(prefix + uiText("invalid alternatives."));
     const runs = q.prompt.match(/_+/g) || [];
-    if (request.type === 'gap' && (runs.length !== 1 || runs[0] !== '___')) invalid(prefix + 'потрібен рівно один пропуск ___.');
-    if (request.type === 'definition' && runs.some(run => run.length >= 3)) invalid(prefix + 'пояснення не повинно містити пропуск.');
+    if (request.type === 'gap' && (runs.length !== 1 || runs[0] !== '___')) invalid(prefix + uiText("exactly one blank ___ is required."));
+    if (request.type === 'definition' && runs.some(run => run.length >= 3)) invalid(prefix + uiText("the definition must not contain a blank."));
     const expectedAnswer = normalizeAIAnswer(q.expectedAnswer);
     // A definition may correct a saved spelling or answer form. The prompt requires
     // the same lexical target; JSON validation cannot establish linguistic equivalence.
     const acceptedAlternatives = [...new Set(q.acceptedAlternatives.map(normalizeAIAnswer))].filter(a => a !== expectedAnswer);
-    if (request.language === 'en' && request.type === 'definition' && source.get(q.wordId).partOfSpeech === 'noun' && [expectedAnswer, ...acceptedAlternatives].some(a => /^(?:a|an|the) /i.test(a))) invalid(prefix + 'англійські іменники слід вводити без артикля.');
+    if (request.language === 'en' && request.type === 'definition' && source.get(q.wordId).partOfSpeech === 'noun' && [expectedAnswer, ...acceptedAlternatives].some(a => /^(?:a|an|the) /i.test(a))) invalid(prefix + uiText("English nouns must be entered without an article."));
     const word = source.get(q.wordId);
-    if (q.mechanic !== word.mechanic) invalid(prefix + 'неправильна механіка відповіді.');
+    if (q.mechanic !== word.mechanic) invalid(prefix + uiText("incorrect answer mode."));
     const count = word.mechanic === 'standard' ? word.choiceCount - 1 : 0;
-    if (!Array.isArray(q.distractors) || q.distractors.length !== count || !q.distractors.every(a => validText(a, 300))) invalid(prefix + `потрібно рівно ${count} неправильних варіантів.`);
+    if (!Array.isArray(q.distractors) || q.distractors.length !== count || !q.distractors.every(a => validText(a, 300))) invalid(prefix + uiText("exactly {0} incorrect options are required.", count));
     const distractors = q.distractors.map(normalizeAIAnswer);
     const excluded = new Set([expectedAnswer, ...acceptedAlternatives].map(a => a.toLowerCase()));
     for (const option of distractors) {
       const key = option.toLowerCase();
-      if (excluded.has(key)) invalid(prefix + 'варіант повторюється або збігається з правильною відповіддю.');
+      if (excluded.has(key)) invalid(prefix + uiText("an option is duplicated or matches a correct answer."));
       excluded.add(key);
     }
     imported.set(q.wordId, { wordId: q.wordId, mechanic: q.mechanic, prompt: q.prompt.trim(), expectedAnswer, acceptedAlternatives, distractors, explanation: q.explanation.trim() });

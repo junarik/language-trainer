@@ -1,3 +1,4 @@
+import { uiText } from "../i18n/index.js";
 import React from 'react'
 export default function Dictionary () {
   return (
@@ -5,7 +6,7 @@ export default function Dictionary () {
       <div className='card'>
         <div className='list-head dictionary-head'>
           <h2>
-            {'Мої слова '}
+            {uiText("My words") + " "}
             <span id='count' className='muted'></span>
           </h2>
           <div className='dictionary-tools'>
@@ -19,8 +20,8 @@ export default function Dictionary () {
               <input
                 id='dictionarySearch'
                 type='text'
-                placeholder='Пошук слова…'
-                aria-label='Пошук слова або виразу'
+                placeholder={uiText("Search words…")}
+                aria-label={uiText("Search for a word or expression")}
                 autoComplete='off'
                 spellCheck={false}
               />
@@ -28,8 +29,8 @@ export default function Dictionary () {
                 id='clearDictionarySearch'
                 className='icon-btn search-clear'
                 type='button'
-                title='Очистити пошук'
-                aria-label='Очистити пошук'
+                title={uiText("Clear search")}
+                aria-label={uiText("Clear search")}
                 hidden
               >
                 <span className='icon' aria-hidden='true'>
@@ -41,12 +42,12 @@ export default function Dictionary () {
             </div>
             <select
               id='dictionaryTag'
-              aria-label='Фільтр словника за тегом'
+              aria-label={uiText("Dictionary tag filter")}
             ></select>
           </div>
         </div>
         <p id='empty' className='muted' role='status'>
-          Словник поки порожній.
+          {uiText("The dictionary is empty.")}
         </p>
         <div id='wordList'></div>
       </div>
