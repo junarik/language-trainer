@@ -10,14 +10,15 @@ export default function TrainingSession() {
       <div id="testRound" hidden>
         <header className="session-topbar">
           <div className="session-heading">
-            <button id="stopTest" type="button" title={uiText("End test")}>
+            <button id="pauseTest" type="button" title={uiText("Save and exit")}>
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-              {uiText("End test")}
+              {uiText("Save and exit")}
             </button>
             <span className="session-name">{uiText("AI Training")}</span>
           </div>
-          <button type="button" className="session-leave" onClick={() => window.languageTrainer?.showTab("dictionary")} title={uiText("Return to dictionary without ending the test")}>{uiText("Back to dictionary")}</button>
+          <button id="stopTest" type="button" className="session-leave">{uiText("End test")}</button>
         </header>
+        <p id="roundSaveStatus" role="status" className="bad session-save-status" />
         <form id="answerForm">
           <div className="session-grid">
             <div className="session-panel session-question">

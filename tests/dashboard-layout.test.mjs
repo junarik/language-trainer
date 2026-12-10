@@ -19,12 +19,12 @@ test('dashboard keeps all five tabs in the sidebar and mounts a single round', (
   assert.match(css, /:has\(#trainingSession:not\(\[hidden\]\) #testRound:not\(\[hidden\]\)\)/);
 });
 
-test('round layout retains submit, feedback, answer modes and the return to dictionary', () => {
+test('round layout retains submit, feedback, answer modes and save and exit', () => {
   for (const id of ['answerForm', 'answer', 'gapChoices', 'tilePanel', 'checkAnswer', 'skipAnswer', 'retryAlternative', 'acceptAlternative', 'nextAnswer', 'feedback', 'review', 'stopTest', 'ltAnswerFormHint']) {
     assert.equal((session.match(new RegExp(`id="${id}"`, 'g')) || []).length, 1, id);
   }
   assert.match(session, /<form id="answerForm">[\s\S]*<footer className="session-feedback-bar">[\s\S]*id="checkAnswer"[^>]*type="submit"[\s\S]*<\/footer>\s*<\/form>/);
-  assert.match(session, /window\.languageTrainer\?\.showTab\("dictionary"\)/);
+  assert.match(session, /id="pauseTest"[^>]*>[\s\S]*?\{uiText\("Save and exit"\)\}/);
   for (const verdict of ['good', 'bad', 'lt-alternative-feedback']) assert.ok(css.includes(`#feedback.${verdict}`));
 });
 

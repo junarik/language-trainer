@@ -90,13 +90,13 @@ test('language switching requires no editor DOM and still protects active AI ses
     const ctx = vm.createContext({ uiText, uiLocale,  LANGUAGE: language, LANGUAGE_KEY: 'language-key',
       confirm: () => confirmed, window: { ltNavigateLanguage: target => calls.push(['navigate',target]) },
       localStorage: { setItem: (key,value) => calls.push([key,value]) }, sessionStorage: { setItem: () => {} },
-      saveWorkspace() {}, currentTab: () => 'dictionary', finish: async () => calls.push(['finish']) });
+      saveWorkspace() {}, currentTab: () => 'dictionary', pauseAIRound: () => { calls.push(['pause']); return true; } });
     vm.runInContext('let switchingLanguage=false, writeBusy=false, startedAt=null;'+section('async function switchLanguage (', "$('languageDE').addEventListener"), ctx);
     const target = language === 'de' ? 'en' : 'de';
     vm.runInContext('startedAt=1', ctx);
     await ctx.switchLanguage(target); assert.deepEqual(calls, []);
     confirmed = true; await ctx.switchLanguage(target);
-    assert.deepEqual(calls, [['finish'], ['language-key',target], ['navigate',target]]);
+    assert.deepEqual(calls, [['pause'], ['language-key',target], ['navigate',target]]);
     calls.length = 0;
     vm.runInContext('startedAt=null', ctx);
     await ctx.switchLanguage(target);

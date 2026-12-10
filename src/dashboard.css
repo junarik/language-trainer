@@ -224,7 +224,7 @@ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) 
 }
 .session-heading { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .session-name { color: var(--muted); font-weight: 650; }
-.trainer-shell #stopTest { display: inline-flex; align-items: center; gap: 7px; margin: 0; font-size: 13px; }
+.trainer-shell #pauseTest, .trainer-shell #stopTest { display: inline-flex; align-items: center; gap: 7px; margin: 0; font-size: 13px; }
 .trainer-shell .session-leave { font-size: 13px; }
 .trainer-shell #answerForm { flex: 1; display: flex; flex-direction: column; min-width: 0; margin: 0; }
 .session-grid {
@@ -329,3 +329,9 @@ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) 
 }
 
 .interface-language-settings select { max-width: 22rem; }
+
+/* The resume card is shared by History and AI Training. */
+.paused-training:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.paused-training h2, .paused-training p { margin: 0 0 5px; }
+.paused-training .actions { margin: 0; }
+.session-save-status:empty { display: none; }

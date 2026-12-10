@@ -1,5 +1,6 @@
 import * as studyLanguage from "./services/studyLanguage.js";
 import { uiText, uiLocale, partOfSpeechOptions } from "./i18n/index.js";
+import * as aiSessionProgress from "./services/aiSessionProgress.js";
 import { makeAIQueue } from './services/aiTraining.js';
 import { getQuestionTypes, migrateStoredWords, questionComponents, combinedPrompt, questionParts, questionPhotos } from './services/questionTypes.js';
 // Temporary compatibility layer. Execute classic scripts in their original order.
@@ -10,6 +11,7 @@ export function loadLegacy() {
   window.languageTrainerStudy = studyLanguage;
   window.languageTrainerI18n = Object.freeze({ uiText, uiLocale, partOfSpeechOptions });
   window.languageTrainerAI = Object.freeze({ makeAIQueue });
+  window.languageTrainerAIProgress = aiSessionProgress;
   window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords, questionComponents, combinedPrompt, questionParts, questionPhotos });
   if (!loading) {
     loading = (async () => {
@@ -19,7 +21,7 @@ export function loadLegacy() {
           const legacyUrl = new URL(`legacy/${file}`, document.baseURI);
           if (file === 'script.js') legacyUrl.searchParams.set('ui', 'word-info-correct-alternatives-1');
           if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'multi-question-components-2');
-          legacyUrl.searchParams.set('trainingSession', '3');
+          legacyUrl.searchParams.set('trainingSession', '4');
           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
           legacyUrl.searchParams.set('i18n', '1');
           legacyUrl.searchParams.set('settingsPages', '1');

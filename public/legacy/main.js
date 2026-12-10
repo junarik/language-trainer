@@ -1,6 +1,6 @@
 'use strict';
 // Bridge for the React navigation. The old engine still owns the page contents.
-window.languageTrainer = Object.freeze({ showTab, startAI, aiRunActive: () => !!aiSession, async aiTrainingSource() {
+window.languageTrainer = Object.freeze({ showTab, startAI, aiRunActive: () => !!aiSession, hasPausedAI: () => !!pausedAI, prepareAIForReload: () => startedAt === null || pauseAIRound(), resumeAI: resumeAIRound, discardPausedAI, async aiTrainingSource() {
   if (!db) throw new Error(uiText("Dictionary is not loaded yet."));
   const state = await dbOperation('dictionary', 'readonly', store => store.get('current'));
   if (!Array.isArray(state?.words)) throw new Error(uiText("Could not read the dictionary."));
@@ -18,6 +18,7 @@ initializeStorage().then(() => {
     sessionStorage.removeItem('language-trainer-switch-tab');
   } catch {}
   if (TAB_NAMES.includes(tab)) showTab(tab);
+  else if (pausedAI) showTab('aiTraining');
   lastDailyDay = localDay(new Date());
   setInterval(refreshDailyDate, 30000);
   document.addEventListener('visibilitychange', () => {
@@ -25,6 +26,7 @@ initializeStorage().then(() => {
   });
   document.querySelector('main').inert = false;
   window.addEventListener('pagehide', saveWorkspace);
+  window.addEventListener('pagehide', checkpointAIRound);
 }).catch(err => {
   $('storageStatus').textContent = uiText("Database unavailable");
   $('storageWarning').textContent = uiText("Could not open or migrate data. Reload the page or check browser storage settings.") + " " + err.message;

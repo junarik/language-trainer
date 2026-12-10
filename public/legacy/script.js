@@ -431,8 +431,12 @@ let db = null,
   startedAt = null,
   startedTick = 0,
   roundAnswers = []
-// AI exercises are imported once and kept in memory until returning to setup.
+// The live round uses a local checkpoint; only finalized attempts enter history.
+const aiProgress = window.languageTrainerAIProgress
 let aiSession = null,
+  pausedAI = null,
+  attemptId = null,
+  elapsedBeforeRound = 0,
   selectedTab = 'dictionary',
   roundDelaySeconds = 0
 function openDatabase () {
@@ -515,6 +519,7 @@ async function initializeStorage () {
   testHistory = await dbOperation('testHistory', 'readonly', store =>
     store.getAll()
   )
+  loadPausedAI()
   $('storageStatus').hidden = true
 }
 function storageFailure (err) {
@@ -1154,6 +1159,7 @@ function showTab (name) {
     if (panel) panel.hidden = showSession || n !== name
   }
   session.hidden = !showSession
+  renderPausedAI()
   window.dispatchEvent(new CustomEvent('trainer:tab', { detail: name }))
   if (name === 'history') renderHistory()
   else if (db) {
@@ -1259,9 +1265,106 @@ function showPerfect (perfect) {
   }
   playCelebration()
 }
+function snapshotAIRound () {
+  return {
+    version: 1, language: LANGUAGE, id: attemptId, startedAt,
+    durationMs: elapsedBeforeRound + Math.max(0, Math.round(performance.now() - startedTick)),
+    originalQueue: aiSession.queue, queue, answers: roundAnswers, delaySeconds: roundDelaySeconds
+  }
+}
+function checkpointAIRound () {
+  if (!aiSession || startedAt === null) return false
+  try {
+    const draft = snapshotAIRound()
+    aiProgress.writeCheckpoint(localStorage, LANGUAGE, draft)
+    $('roundSaveStatus').textContent = ''
+    return draft
+  } catch {
+    $('roundSaveStatus').textContent = uiText("Could not save your progress. Keep this page open or finish the test.")
+    return false
+  }
+}
+function removeRoundCheckpoint (id) {
+  try { aiProgress.removeCheckpoint(localStorage, LANGUAGE, id) } catch {}
+}
+function loadPausedAI () {
+  try {
+    pausedAI = aiProgress.readCheckpoint(localStorage, LANGUAGE)
+    // A committed history record wins if the browser closed before cleanup.
+    if (pausedAI && testHistory.some(record => record.id === pausedAI.id)) {
+      removeRoundCheckpoint(pausedAI.id)
+      pausedAI = null
+    }
+  } catch {
+    $('storageWarning').textContent = uiText("Could not read saved AI progress.")
+    $('storageWarning').hidden = false
+  }
+  renderPausedAI()
+}
+function renderPausedAI () {
+  for (const prefix of ['training', 'history']) {
+    const panel = $(prefix + 'PausedAI')
+    if (!panel) continue
+    panel.hidden = !pausedAI
+    if (pausedAI) $(prefix + 'PausedProgress').textContent = uiText("{0} of {1} questions answered", pausedAI.answers.length, pausedAI.queue.length)
+  }
+}
+function pauseAIRound () {
+  if (!aiSession || startedAt === null || writeBusy) return false
+  const draft = checkpointAIRound()
+  if (!draft) {
+    alert(uiText("Could not save your progress. Keep this page open or finish the test."))
+    return false
+  }
+  pausedAI = draft
+  clearAISession()
+  showTab('aiTraining')
+  return true
+}
+async function resumeAIRound () {
+  if (!pausedAI || aiSession || writeBusy || switchingLanguage) return
+  const draft = pausedAI
+  pausedAI = null
+  aiSession = { queue: draft.originalQueue }
+  queue = draft.queue
+  roundAnswers = draft.answers
+  const progress = aiProgress.restoreProgress(draft)
+  index = progress.index
+  correct = progress.correct
+  errors = progress.errors
+  attemptId = draft.id
+  startedAt = draft.startedAt
+  elapsedBeforeRound = draft.durationMs
+  startedTick = performance.now()
+  roundDelaySeconds = draft.delaySeconds
+  alternativeAnswer = ''
+  checked = false
+  primeCelebrationAudio()
+  $('perfectBanner').hidden = true
+  $('testResult').hidden = true
+  $('testRound').hidden = false
+  showTab('aiTraining')
+  if (index === queue.length) {
+    // All questions were already answered before leaving. Save without re-grading.
+    checked = true
+    if (!await finish()) {
+      pausedAI = draft
+      clearAISession()
+      showTab('aiTraining')
+    }
+  } else showQuestion()
+}
+function discardPausedAI () {
+  if (!pausedAI || aiSession || writeBusy || !confirm(uiText("Discard this unfinished test? Its progress will be lost."))) return
+  try { aiProgress.removeCheckpoint(localStorage, LANGUAGE, pausedAI.id) }
+  catch { alert(uiText("Could not remove saved AI progress.")); return }
+  pausedAI = null
+  showTab(currentTab())
+}
 function startAI (request, raw) {
   if (startedAt !== null || writeBusy || switchingLanguage || aiSession)
     throw new Error(uiText("Finish the current AI session first."))
+  if (pausedAI) throw new Error(uiText("Resume or discard your unfinished test first."))
   if (request?.language !== LANGUAGE) throw new Error(uiText("The study language changed. Create a new prompt."))
   const next = window.languageTrainerAI.makeAIQueue(request, raw)
   if (!next.length) throw new Error(uiText("No imported exercises."))
@@ -1272,6 +1375,8 @@ function clearAISession () {
   if (!aiSession) return
   cancelDelay()
   aiSession = null
+  attemptId = null
+  elapsedBeforeRound = 0
   startedAt = null
   queue = []; errors = []; roundAnswers = []
   roundDelaySeconds = 0
@@ -1288,11 +1393,14 @@ function beginAIRound (next) {
   errors = []
   roundAnswers = []
   startedAt = new Date().toISOString()
+  attemptId = globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2)
+  elapsedBeforeRound = 0
   startedTick = performance.now()
   $('testResult').hidden = true
   $('testRound').hidden = false
   showTab('aiTraining')
   showQuestion()
+  checkpointAIRound()
 }
 let delayTimer = null,
   delayReveal = null,
@@ -1773,35 +1881,35 @@ function check (skip = false, acceptAlternative = false) {
   $('nextAnswer').hidden = false
   $('nextAnswer').textContent =
     index === queue.length - 1 ? uiText("Show results") : uiText("Continue")
+  checkpointAIRound()
   $('nextAnswer').focus()
 }
 async function finish () {
-  if (startedAt === null) return
+  if (startedAt === null || writeBusy) return false
   if (!checked && alternativeAnswer) check(false, true)
+  const record = aiProgress.makeHistoryRecord(snapshotAIRound())
+  const { answered, durationMs } = record
+  setWriteBusy(true)
+  try {
+    await dbOperation('testHistory', 'readwrite', store => store.put(record))
+    testHistory = [...testHistory.filter(item => item.id !== record.id), record]
+  } catch (err) {
+    storageFailure(err)
+    alert(uiText("Could not save the test. Try finishing again."))
+    return false
+  } finally { setWriteBusy(false) }
   cancelDelay()
-  const answered = correct + errors.length
-  const finishedAt = new Date().toISOString(),
-    durationMs = Math.max(0, Math.round(performance.now() - startedTick))
-  const record = {
-    id:
-      globalThis.crypto?.randomUUID?.() ||
-      Date.now().toString(36) + Math.random().toString(36).slice(2),
-    startedAt,
-    finishedAt,
-    durationMs,
-    total: queue.length,
-    answered,
-    correct,
-    answers: roundAnswers
-  }
   startedAt = null
+  removeRoundCheckpoint(record.id)
+  $('storageWarning').hidden = true
+  renderHistory()
   $('resultMeta').textContent =
     dateText(record.startedAt) +
     ' · ' +
     durationText(durationMs) +
     ' · ' +
     accuracy(correct, answered)
-  $('resultSaveStatus').textContent = uiText("AI Training · this session does not change dictionary statistics.")
+  $('resultSaveStatus').textContent = uiText("Saved to test history.")
   $('testRound').hidden = true
   $('testResult').hidden = false
   const alternativeCount = roundAnswers.filter(a => a.verdict === 'alternative').length
@@ -1831,6 +1939,7 @@ async function finish () {
     }
     $('mistakes').append(title, ul)
   }
+  return true
 }
 $('restartTest').addEventListener('click', () => {
   if (aiSession) beginAIRound(aiSession.queue)
@@ -1851,11 +1960,13 @@ $('answerForm').addEventListener('submit', e => {
 $('skipAnswer').addEventListener('click', () => check(true))
 $('nextAnswer').addEventListener('click', () => {
   if (!checked) return
-  index++
-  if (index === queue.length) finish()
-  else showQuestion()
+  if (index + 1 >= queue.length) finish()
+  else { index++; showQuestion() }
 })
-$('stopTest').addEventListener('click', finish)
+$('stopTest').addEventListener('click', () => {
+  if (confirm(uiText("End this test and save the answers so far?"))) finish()
+})
+$('pauseTest').addEventListener('click', pauseAIRound)
 
 // Analytics are derived from saved vocabulary attempts; no database migration is needed.
 function learningData () {
@@ -2031,13 +2142,13 @@ async function switchLanguage (target) {
   if (
     startedAt !== null &&
     !confirm(
-      uiText("End the AI test without saving and switch study language?")
+      uiText("Save your progress and switch study language?")
     )
   )
     return
   switchingLanguage = true
   try {
-    if (startedAt !== null) await finish()
+    if (startedAt !== null && !pauseAIRound()) return
     saveWorkspace()
     try {
       localStorage.setItem(LANGUAGE_KEY, target)

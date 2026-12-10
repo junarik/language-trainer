@@ -9,7 +9,11 @@ export default function InterfaceLanguageSettings() {
     // Legacy controllers own part of the DOM. Reload rather than re-rendering
     // their active session underneath them; retain the selected study dataset.
     if ((window.languageTrainer?.aiRunActive() || document.getElementById('aiPrompt')) &&
-        !window.confirm(uiText('Changing the interface language reloads the page. The unsaved AI test will be lost. Continue?'))) {
+        !window.confirm(uiText('Changing the interface language reloads the page. Started tests can be resumed, but unimported prompts will be lost. Continue?'))) {
+      select.value = uiLocale;
+      return;
+    }
+    if (window.languageTrainer?.prepareAIForReload && !window.languageTrainer.prepareAIForReload()) {
       select.value = uiLocale;
       return;
     }

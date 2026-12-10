@@ -1,3 +1,5 @@
+import * as aiSessionProgress from '../src/services/aiSessionProgress.js';
+import { validateBackup } from '../src/services/backup.js';
 import { uiText, uiLocale, partOfSpeechOptions } from "../src/i18n/index.js";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,34 +31,35 @@ function runtime(language = 'de', settings = {}) {
     'testRound', 'testResult', 'restartTest', 'perfectBanner', 'delayPanel',
     'delayProgress', 'delayMessage', 'revealChoices', 'resultSaveStatus',
     'resultMeta', 'score', 'mistakes', 'retryMistakes', 'backToSetup', 'answerForm',
-    'skipAnswer', 'nextAnswer', 'stopTest', 'dictionaryTag', 'dictionarySearch', 'learnedSort', 'learnedSearch'];
+    'skipAnswer', 'nextAnswer', 'stopTest', 'pauseTest', 'roundSaveStatus', 'storageWarning', 'trainingPausedAI', 'trainingPausedProgress', 'historyPausedAI', 'historyPausedProgress', 'dictionaryTag', 'dictionarySearch', 'learnedSort', 'learnedSearch'];
   const nodes = new Map(sharedIds.map(id => [id, node()]));
   for (const id of ['dictionaryTag', 'learnedSort']) nodes.get(id).options = [];
   const stored = new Map(Object.entries(settings).map(([k, v]) => [k, JSON.stringify(v)]));
-  const events = [], calls = { questions: 0, history: 0, writes: 0 };
+  const events = [], calls = { questions: 0, history: 0, writes: 0, records: [], alerts: [], fail: false };
   const context = vm.createContext({ uiText, uiLocale,
     $: id => nodes.get(id) || null, LANGUAGE: language, TYPES: getQuestionTypes(language === 'en'),
-    window: { languageTrainerAI: { makeAIQueue }, dispatchEvent: event => events.push(event.detail) },
+    window: { languageTrainerAIProgress: aiSessionProgress, languageTrainerAI: { makeAIQueue }, dispatchEvent: event => events.push(event.detail) },
     CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
-    localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
+    localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: key => stored.delete(key) },
     performance: { now: () => 100 }, languageKey: key => key, confirm: () => true,
     renderDaily() {}, renderHistory() { calls.history++; }, render() {},
     normalizeHiddenTypes: ids => Array.isArray(ids) ? ids : [],
     primeCelebrationAudio() {}, showPerfect() {}, dateText: String, durationText: String, accuracy: String,
     showQuestion() { calls.questions++; }, cancelDelay() { nodes.get('delayPanel').hidden = true; },
-    dbOperation() { calls.writes++; throw new Error('Unexpected history write'); },
+    async dbOperation(store, mode, action) { assert.equal(store, 'testHistory'); assert.equal(mode, 'readwrite'); calls.writes++; if (calls.fail) throw new Error('write failed'); return action({ put(record) { calls.records.push(JSON.parse(JSON.stringify(record))); } }); },
+    setWriteBusy(value) { run('writeBusy = '+value); }, storageFailure() {}, alert(message) { calls.alerts.push(message); },
     check() {}, element: () => node(), questionLabel: q => q.type, combinedPrompt: q => q.prompt,
     answersFor: (w, q) => q.answers, questionPhotos: () => [],
   });
   const run = script => vm.runInContext(script, context);
   run(`let startedAt = null, writeBusy = false, switchingLanguage = false,
     startedTick = 0, roundAnswers = [], db = null, queue = [], errors = [], index = 0, correct = 0, checked = true,
-    alternativeAnswer = '', words = [], hiddenQuestionTypes = new Set();`);
+    alternativeAnswer = '', testHistory = [], words = [], hiddenQuestionTypes = new Set();`);
   run([
-    section('// AI exercises are imported once', 'function openDatabase ('),
+    section('// The live round uses a local checkpoint', 'function openDatabase ('),
     section('function showTab (', 'const DIFFICULTY_SETTINGS'),
     section('const DIFFICULTY_SETTINGS', 'function syncQuestionTypeVisibility()'),
-    section('function startAI (', 'let delayTimer'),
+    section('function snapshotAIRound (', 'let delayTimer'),
     section('async function finish (', '// Analytics are derived'),
     section('const WORKSPACE_KEY', 'let switchingLanguage = false'),
   ].join('\n'));
@@ -87,16 +90,18 @@ for (const language of ['de', 'en']) {
       assert.equal(nodes.get('trainingSession').hidden, true);
       run("showTab('aiTraining')");
       assert.equal(nodes.get('trainingSession').hidden, false);
-      // A completed AI round must not enter the manual history persistence path.
-      run("correct = 1; roundAnswers = [{verdict:'alternative'}]");
+      // A completed AI round is persisted, including yellow verdicts.
+      run("correct = 1; roundAnswers = [{term:queue[0].term,type:'definition',prompt:queue[0].q.prompt,answer:'alternative',accepted:queue[0].q.answers,ok:true,verdict:'alternative'}]");
       await run('finish()');
       assert.equal(nodes.get('testResult').hidden, false);
       assert.match(nodes.get('score').textContent, /Acceptable: 1/);
-      assert.equal(calls.writes, 0);
+      assert.equal(calls.writes, 1);
+      assert.equal(calls.records[0].correct, 1);
+      assert.equal(calls.records[0].mode, 'ai-training');
       nodes.get('restartTest').click();
       assert.equal(run('queue.length'), 2);
       assert.equal(nodes.get('testRound').hidden, false);
-      run('errors = [{...queue[0], answer: "wrong"}]');
+      run('errors = [{...queue[0], answer: "wrong"}]; roundAnswers = [{term:queue[0].term,type:"definition",prompt:queue[0].q.prompt,answer:"wrong",accepted:queue[0].q.answers,ok:false,verdict:"wrong"}]');
       await run('finish()');
       nodes.get('retryMistakes').click();
       assert.equal(run('queue.length'), 1);
@@ -184,3 +189,137 @@ for (const language of ['de', 'en']) {
     assert.equal(nodes.get('settings').hidden, true);
   });
 }
+
+function recordAnswer(run, verdict) {
+  run(`{
+    const w = queue[roundAnswers.length];
+    const answer = {term:w.term,type:'definition',prompt:w.q.prompt,answer:${JSON.stringify(verdict === 'wrong' ? 'wrong' : 'alternative')},accepted:w.q.answers,ok:${verdict !== 'wrong'},verdict:${JSON.stringify(verdict)}};
+    roundAnswers.push(answer);
+    if (answer.ok) correct++; else errors.push({...w, answer:answer.answer});
+    checked=true;
+    index=roundAnswers.length-1;
+    checkpointAIRound();
+  }`);
+}
+function reloadFrom(original, language) {
+  return runtime(language, Object.fromEntries([...original.stored].map(([key,value]) => [key,JSON.parse(value)])));
+}
+for (const language of ['de', 'en']) {
+  for (const mode of ['standard', 'tiles', 'typed', 'mixed']) {
+    test(`save and exit, reload, resume and finish (${language}/${mode})`, async () => {
+      const first = runtime(language);
+      const { request, raw } = fixture(language, mode);
+      const start = `startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`;
+      first.run(start);
+      const id = first.run('attemptId');
+      recordAnswer(first.run, 'alternative');
+      assert.equal(first.run('pauseAIRound()'), true);
+      assert.equal(first.calls.writes, 0);
+      assert.equal(first.nodes.get('trainingSession').hidden, true);
+      assert.equal(first.nodes.get('trainingPausedAI').hidden, false);
+      assert.equal(first.nodes.get('trainingPausedProgress').textContent, '1 of 2 questions answered');
+      assert.throws(() => first.run(start), /unfinished test/);
+      const second = reloadFrom(first, language);
+      second.run('loadPausedAI()');
+      assert.equal(second.nodes.get('historyPausedAI').hidden, false);
+      await second.run('resumeAIRound()');
+      assert.equal(second.run('index'), 1);
+      assert.equal(second.run('attemptId'), id);
+      assert.equal(second.run('correct'), 1);
+      assert.equal(second.run('roundAnswers[0].verdict'), 'alternative');
+      assert.equal(second.nodes.get('trainingPausedAI').hidden, true);
+      recordAnswer(second.run, 'wrong');
+      await second.run('finish()');
+      const [saved] = second.calls.records;
+      assert.equal(saved.id, id);
+      assert.equal(saved.answered, 2);
+      assert.equal(saved.correct, 1);
+      assert.deepEqual(saved.answers.map(a => a.verdict), ['alternative','wrong']);
+      assert.equal(second.run('testHistory.length'), 1);
+      assert.equal(second.nodes.get('resultSaveStatus').textContent, 'Saved to test history.');
+      assert.equal(await second.run('finish()'), false);
+      assert.equal(second.calls.writes, 1);
+      assert.equal(second.stored.has('language-trainer-ai-checkpoint-v1'+(language==='en'?'-en':'')), false);
+      const languages = {de:{words:[],testHistory:[]},en:{words:[],testHistory:[]}};
+      languages[language].testHistory.push(saved);
+      assert.equal(validateBackup({format:'language-trainer-data',version:1,exportedAt:saved.finishedAt,languages}).languages[language].testHistory.length, 1);
+    });
+  }
+}
+
+test('all answers saved before exiting: resume commits once without re-answering', async () => {
+  const first = runtime('en');
+  const {request, raw} = fixture('en');
+  first.run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
+  recordAnswer(first.run, 'exact');
+  recordAnswer(first.run, 'wrong');
+  first.run('pauseAIRound()');
+  const next = reloadFrom(first, 'en');
+  next.run('loadPausedAI()');
+  await next.run('resumeAIRound()');
+  assert.equal(next.calls.questions, 0);
+  assert.equal(next.calls.writes, 1);
+  assert.equal(next.nodes.get('testResult').hidden, false);
+  assert.equal(next.calls.records[0].answers.length, 2);
+});
+
+test('failed history write preserves the session and checkpoint; retry saves it once', async () => {
+  const r = runtime('de');
+  const {request, raw} = fixture('de');
+  r.run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
+  recordAnswer(r.run, 'wrong');
+  r.calls.fail = true;
+  assert.equal(await r.run('finish()'), false);
+  assert.ok(r.run('startedAt'));
+  assert.equal(r.run('testHistory.length'), 0);
+  assert.equal(r.nodes.get('testRound').hidden, false);
+  assert.ok(r.stored.has('language-trainer-ai-checkpoint-v1'));
+  r.calls.fail = false;
+  assert.equal(await r.run('finish()'), true);
+  assert.equal(r.calls.records.length, 1);
+  assert.equal(r.calls.records[0].answered, 1);
+  assert.equal(r.calls.records[0].total, 2);
+});
+
+test('paused attempts are isolated by study language and can be discarded without a history write', () => {
+  const german = runtime('de');
+  const {request, raw} = fixture('de');
+  german.run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
+  german.run('pauseAIRound()');
+  const english = reloadFrom(german, 'en');
+  english.run('loadPausedAI()');
+  assert.equal(english.run('pausedAI'), null);
+  german.run('discardPausedAI()');
+  assert.equal(german.run('pausedAI'), null);
+  assert.equal(german.calls.writes, 0);
+  assert.equal(german.stored.has('language-trainer-ai-checkpoint-v1'), false);
+});
+
+test('committed history takes priority over a lingering checkpoint after reload', async () => {
+  const r = runtime('en');
+  const {request, raw} = fixture('en');
+  r.run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
+  recordAnswer(r.run,'exact');
+  const next = reloadFrom(r,'en');
+  await r.run('finish()');
+  next.run(`testHistory = ${JSON.stringify(r.calls.records)}`);
+  next.run('loadPausedAI()');
+  assert.equal(next.run('pausedAI'), null);
+  assert.equal(next.stored.has('language-trainer-ai-checkpoint-v1-en'), false);
+});
+
+test('new AI history contributes to daily statistics without changing dictionary data', async () => {
+  const r = runtime('de');
+  const {request, raw} = fixture('de');
+  r.run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
+  recordAnswer(r.run,'exact'); recordAnswer(r.run,'wrong');
+  await r.run('finish()');
+  const history = r.calls.records;
+  const dictionary = [{term:'unrelated',tags:[]}];
+  const ctx = vm.createContext({ testHistory:history, words:dictionary, normalize: s => s.trim() });
+  vm.runInContext(section('function localDay (', 'function renderDaily (') + section('function learningData ()', 'function renderLearnedList ('), ctx);
+  const stats = JSON.parse(JSON.stringify(vm.runInContext('dayStats(localDay(testHistory[0].finishedAt))',ctx)));
+  assert.deepEqual(stats,{words:1,tests:1,right:1,total:2});
+  assert.equal(vm.runInContext('learningData().items.length',ctx),2);
+  assert.deepEqual(dictionary,[{term:'unrelated',tags:[]}]);
+});

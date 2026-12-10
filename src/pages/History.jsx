@@ -1,15 +1,17 @@
 import { uiText } from "../i18n/index.js";
 import React from "react";
+import PausedTraining from "../components/training/PausedTraining.jsx";
 
 export default function History() {
   return (
     <section id="history" role="tabpanel" aria-labelledby="historyTab" hidden>
+      <PausedTraining prefix="history" />
       <div className="card">
         <div className="list-head">
           <h2>{uiText("Test history")}</h2>
           <span className="badge">{uiText("IndexedDB · local")}</span>
         </div>
-        <p className="muted">{uiText("Previously saved results. New AI tests are not yet added to history. Newest attempts first.")}</p>
+        <p className="muted">{uiText("Completed and ended AI tests appear here. Newest attempts first.")}</p>
         <div className="history-summary">
           <div className="history-stat">
             <strong id="historyCount">0</strong>
@@ -42,7 +44,7 @@ export default function History() {
             <tbody id="historyRows"></tbody>
           </table>
         </div>
-        <p className="hint">{uiText("Duration includes breaks. Words shows tested / planned words. History may include unfinished attempts.")}</p>
+        <p className="hint">{uiText("Paused time is excluded for new AI tests. Words shows tested / planned words. History may include attempts ended early.")}</p>
       </div>
       <div className="card">
         <div className="list-head learned-list-head">

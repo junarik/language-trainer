@@ -167,3 +167,12 @@ In AI Training, select **Enter new words** and enter one word or expression in e
 ### Import vocabulary from a photo
 
 In **AI Training → Enter new words**, choose **Import words from image** (JPEG, PNG or WebP, up to 5 MB). The photo is sent to the connected ChatGPT account with the selected study language, using the currently selected model. Review the recognized words in the numbered fields before starting a test; nothing is added to the dictionary and no test starts automatically. Imports append new terms without replacing existing entries or silently truncating the 100-word limit. The word list scrolls within its own bounded area. Image import requires a local ChatGPT connection and a model that accepts image input; if a model rejects an image, try a vision-capable model in Settings. Image data is not persisted by Language Trainer.
+
+
+### Pause and resume AI training (03L)
+
+- **Save and exit** leaves the test and keeps the original generated questions, checked answers, verdicts and elapsed active time. The Resume test card appears in AI Training and History. It continues at the first unanswered question; unsubmitted input is not preserved. No new ChatGPT request is needed.
+- The current attempt is checkpointed when it starts, after each graded answer, on explicit exit, and on pagehide. One unfinished attempt is supported per study language in localStorage. Resume or discard it before generating another in that language. Use the same browser profile and origin; concurrent tabs for the same attempt are not supported.
+- **End test** saves the checked answers so far after confirmation. A completed test, retake or mistake-review round is recorded separately in the existing IndexedDB `testHistory` store, with a stable attempt ID and `mode: ai-training`. Daily goal, test history, accuracy and word ranking use these records. A failed database write does not clear the attempt; retry finishing it. Old history and dictionary data are untouched.
+- Finished attempts are included in the existing learning-data backup. Unfinished checkpoints are local-only and not included in backups. This is attempt persistence, not the future saved-test library or persistent Review Mistakes preset.
+- `src/services/aiSessionProgress.js` validates checkpoints and creates history records; the legacy controller coordinates the UI and existing IndexedDB transaction. `PausedTraining.jsx` is shared by the AI Training and History pages.
