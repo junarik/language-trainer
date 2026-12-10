@@ -144,3 +144,18 @@ IndexedDB: версія 1, сховища dictionary і testHistory. Перед 
 - This is a navigation-only split: existing reset behavior and storage keys
   are unchanged. The shared training reset still also resets sound; preset
   resets remain independent. Further cleanup is deferred to stage 04.
+
+
+## Connect ChatGPT (local development / personal use)
+
+The local integration follows OpenAI's documented **Sign in with ChatGPT** flow for locally hosted and open-source clients, including the optional permission to use an eligible ChatGPT plan. It does not use a ChatGPT password, browser cookies, private endpoints or an API key. Hosted or paid apps require a separately approved integration; the GitHub Pages build retains manual generation.
+
+1. Apply the patch after 03G. Use Node.js 22+ and install existing dependencies with `npm ci` if needed.
+2. Stop any running Vite instance. Start `npm run dev:chatgpt` and use `http://localhost:5173` or `http://127.0.0.1:5173`. Use the same origin as your previous local app to keep its IndexedDB and localStorage. If moving from GitHub Pages or a different origin, export your existing backup first and restore it in the local app (restore replaces existing data).
+3. Open Settings → ChatGPT connection → Continue with ChatGPT. Authorize ChatGPT plan usage in the official browser flow; eligible Plus/Pro access and limits apply. Return to the app when the authorization tab finishes.
+4. Optionally select an available AI model in Settings. Click an AI Training preset to send its current text-only prompt, validate the returned JSON with the existing request-bound parser and start the test automatically. No copying or importing is needed. A manual fallback remains available if generation fails; there is no automatic paid API fallback.
+5. Manage or disconnect the selected ChatGPT account from Settings. ChatGPT usage is managed at https://chatgpt.com/settings/usage. Sign-out attempts remote refresh-token revocation and clears local credentials. If revocation cannot be confirmed, also disconnect the app in ChatGPT settings.
+
+The local Node runtime is explicitly opt-in and listens only on 127.0.0.1:5173. Do not expose it through a proxy, tunnel, or public server. It is designed for one trusted local OS user, not shared machines or production deployment. Credentials reside outside the project at `~/.language-trainer/chatgpt/connection.json` (owner-only permissions on Unix; Windows relies on the OS user profile ACL). They are not included in application backups or browser storage. Treat this directory as sensitive. The server verifies OAuth state, PKCE, signed identity, nonce and granted scope; sends inference to the documented public Responses API; and collects output only through a completed response. No access to existing ChatGPT conversations is requested.
+
+References: https://developers.openai.com/siwc/token-sharing-open-source/sign-in and https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference. The local protocol tests use mocked OpenAI responses, not a live account.

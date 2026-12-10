@@ -1,12 +1,14 @@
 import { uiText } from "../i18n/index.js";
 import React from 'react'
 import InterfaceLanguageSettings from '../components/InterfaceLanguageSettings.jsx'
+import ChatGPTConnectionSettings from '../components/ChatGPTConnectionSettings.jsx'
 import DataManagement from '../components/DataManagement.jsx'
 
 export default function Settings () {
   return (
     <section id='settings' role='tabpanel' aria-labelledby='settingsTab' hidden>
       <InterfaceLanguageSettings />
+      <ChatGPTConnectionSettings />
       <div className='card'>
         <div className='list-head'>
           <h2>{uiText("Settings")}</h2>

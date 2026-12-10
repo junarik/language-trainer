@@ -1,0 +1,697 @@
+diff --git a/README.md b/README.md
+index 4e9bcf7..877e290 100644
+--- a/README.md
++++ b/README.md
+@@ -144,3 +144,18 @@ IndexedDB: версія 1, сховища dictionary і testHistory. Перед
+ - This is a navigation-only split: existing reset behavior and storage keys
+   are unchanged. The shared training reset still also resets sound; preset
+   resets remain independent. Further cleanup is deferred to stage 04.
++
++
++## Connect ChatGPT (local development / personal use)
++
++The local integration follows OpenAI's documented **Sign in with ChatGPT** flow for locally hosted and open-source clients, including the optional permission to use an eligible ChatGPT plan. It does not use a ChatGPT password, browser cookies, private endpoints or an API key. Hosted or paid apps require a separately approved integration; the GitHub Pages build retains manual generation.
++
++1. Apply the patch after 03G. Use Node.js 22+ and install existing dependencies with `npm ci` if needed.
++2. Stop any running Vite instance. Start `npm run dev:chatgpt` and use `http://localhost:5173` or `http://127.0.0.1:5173`. Use the same origin as your previous local app to keep its IndexedDB and localStorage. If moving from GitHub Pages or a different origin, export your existing backup first and restore it in the local app (restore replaces existing data).
++3. Open Settings → ChatGPT connection → Continue with ChatGPT. Authorize ChatGPT plan usage in the official browser flow; eligible Plus/Pro access and limits apply. Return to the app when the authorization tab finishes.
++4. Optionally select an available AI model in Settings. Click an AI Training preset to send its current text-only prompt, validate the returned JSON with the existing request-bound parser and start the test automatically. No copying or importing is needed. A manual fallback remains available if generation fails; there is no automatic paid API fallback.
++5. Manage or disconnect the selected ChatGPT account from Settings. ChatGPT usage is managed at https://chatgpt.com/settings/usage. Sign-out attempts remote refresh-token revocation and clears local credentials. If revocation cannot be confirmed, also disconnect the app in ChatGPT settings.
++
++The local Node runtime is explicitly opt-in and listens only on 127.0.0.1:5173. Do not expose it through a proxy, tunnel, or public server. It is designed for one trusted local OS user, not shared machines or production deployment. Credentials reside outside the project at `~/.language-trainer/chatgpt/connection.json` (owner-only permissions on Unix; Windows relies on the OS user profile ACL). They are not included in application backups or browser storage. Treat this directory as sensitive. The server verifies OAuth state, PKCE, signed identity, nonce and granted scope; sends inference to the documented public Responses API; and collects output only through a completed response. No access to existing ChatGPT conversations is requested.
++
++References: https://developers.openai.com/siwc/token-sharing-open-source/sign-in and https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference. The local protocol tests use mocked OpenAI responses, not a live account.
+diff --git a/package.json b/package.json
+index 330dcb6..b2818d8 100644
+--- a/package.json
++++ b/package.json
+@@ -6,7 +6,8 @@
+   "scripts": {
+     "dev": "vite",
+     "build": "vite build",
+-    "preview": "vite preview"
++    "preview": "vite preview",
++    "dev:chatgpt": "vite --mode chatgpt"
+   },
+   "dependencies": {
+     "react": "^18.3.1",
+diff --git a/server/chatgpt/connection.js b/server/chatgpt/connection.js
+new file mode 100644
+index 0000000..b6605ac
+--- /dev/null
++++ b/server/chatgpt/connection.js
+@@ -0,0 +1,108 @@
++import { authorization, callbackGrant, verifyIdentity, tokenRecord, collectResponse, ISSUER, RESOURCE, PLAN_SCOPE, ConnectionError } from './protocol.js';
++import { createStore } from './store.js';
++
++export function createConnection({ store = createStore(), fetcher = globalThis.fetch } = {}) {
++  let dataPromise, pending = null, completing = false, lastError = null, chain = Promise.resolve();
++  const data = () => dataPromise ??= store.load();
++  // Serializes rotating refresh tokens, account changes and requests in one local runtime.
++  const serial = fn => { const next = chain.then(fn); chain = next.catch(() => {}); return next; };
++  const active = d => d.profiles.find(p => p.clientId === d.activeId);
++  const sharing = p => Boolean(p?.accessToken && p.scopes?.includes(PLAN_SCOPE) && (p.refreshToken || p.expiresAt > Date.now()));
++  async function upstream(url, options = {}, timeout = 30_000) {
++    let response;
++    try { response = await fetcher(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(timeout) }); }
++    catch { throw new ConnectionError('network_error', 502); }
++    if (!response.ok) {
++      await response.body?.cancel().catch(() => {});
++      throw new ConnectionError(response.status === 401 ? 'reauthorize' : response.status === 429 ? 'usage_limit' : response.status === 403 ? 'permission_denied' : 'upstream_error', response.status === 429 ? 429 : 502);
++    }
++    return response;
++  }
++  async function exchange(grant) {
++    const response = await upstream(ISSUER + '/api/accounts/oauth/token', { method:'POST', body:new URLSearchParams(grant) });
++    return response.json();
++  }
++  async function access(d) {
++    const p = active(d);
++    if (!sharing(p)) throw new ConnectionError('not_connected', 409);
++    if (p.expiresAt <= Date.now() + 60_000 && p.refreshToken) {
++      let record;
++      try { record = tokenRecord(await exchange({ grant_type:'refresh_token', client_id:p.clientId, refresh_token:p.refreshToken, resource:RESOURCE }), p); }
++      catch (error) { if (error.code === 'upstream_error') throw new ConnectionError('reauthorize', 409); throw error; }
++      Object.assign(p, record); await store.save(d);
++    }
++    if (!sharing(p)) throw new ConnectionError('permission_denied', 403);
++    return p;
++  }
++  async function models(p) {
++    const response = await upstream(RESOURCE + '/models', { headers:{ Authorization:`Bearer ${p.accessToken}` } });
++    const result = await response.json();
++    if (!Array.isArray(result.models)) throw new ConnectionError('no_models', 502);
++    const list = result.models.filter(m => m.visibility === 'list' && typeof m.slug === 'string' && typeof m.display_name === 'string').map(m => ({ slug:m.slug, name:m.display_name }));
++    if (!list.length) throw new ConnectionError('no_models', 502);
++    return list;
++  }
++  return {
++    async status() {
++      const d = await data(); const p = active(d);
++      if (pending && pending.expires < Date.now()) { pending = null; lastError = 'sign_in_expired'; }
++      return { available:true, connected:sharing(p), pending:!!pending || completing, error:lastError, activeId:d.activeId,
++        profiles:d.profiles.map((v,i)=>({ id:v.clientId, label:`${i+1} · ${v.email || 'ChatGPT'}`, connected:sharing(v) })) };
++    },
++    begin: (origin, profileId) => serial(async () => {
++      const d = await data(); const profile = profileId ? d.profiles.find(p=>p.clientId===profileId) : null;
++      if (profileId && !profile) throw new ConnectionError('unknown_account');
++      if (pending && pending.expires > Date.now()) throw new ConnectionError('sign_in_pending',409);
++      pending = authorization({ hostId:d.hostId, origin, profile }); lastError = null;
++      return { url:pending.url };
++    }),
++    complete: params => serial(async () => {
++      // Wrong-state callbacks cannot cancel someone else's valid pending attempt.
++      if (!pending || params.get('state') !== pending.state) throw new ConnectionError('invalid_callback');
++      const attempt = pending; pending = null; completing = true;
++      try {
++        const d = await data(); const {clientId, grant} = callbackGrant(params, attempt);
++        // Retain the issued registration even if the one-time exchange fails.
++        if (!d.profiles.some(p=>p.clientId===clientId)) {
++          d.profiles.push({clientId, email:''}); await store.save(d);
++        }
++        const tokens = await exchange(grant);
++        const jwks = await (await upstream(ISSUER + '/.well-known/jwks.json')).json();
++        const identity = verifyIdentity(tokens.id_token, jwks.keys, clientId, attempt.nonce);
++        const existing = d.profiles.find(p=>p.clientId===clientId);
++        if (existing?.subject && existing.subject !== identity.sub) throw new ConnectionError('invalid_identity');
++        if (typeof tokens.scope !== 'string' || !tokens.scope.split(/\s+/).includes(PLAN_SCOPE)) throw new ConnectionError('permission_denied',403);
++        const record = tokenRecord(tokens);
++        const profile = { clientId, subject:identity.sub, email:typeof identity.email==='string' ? identity.email : '', ...record };
++        d.profiles = d.profiles.map(p=>p.clientId===clientId?profile:p); d.activeId = clientId;
++        await store.save(d); lastError = null;
++      } catch (error) { lastError = error instanceof ConnectionError ? error.code : 'sign_in_failed'; throw error; } finally { completing=false; }
++    }),
++    select: id => serial(async () => { const d=await data(); if (!d.profiles.some(p=>p.clientId===id)) throw new ConnectionError('unknown_account'); d.activeId=id; lastError=null; await store.save(d); }),
++    cancel: () => serial(async () => { pending=null; lastError=null; }),
++    disconnect: () => serial(async () => {
++      const d=await data(); const p=active(d); pending=null; lastError=null;
++      if (!p) return;
++      if (p.refreshToken) {
++        try {
++          const config=await (await upstream(ISSUER+'/.well-known/openid-configuration')).json();
++          const endpoint=new URL(config.revocation_endpoint);
++          if (endpoint.origin !== ISSUER) throw Error();
++          await upstream(endpoint.href,{method:'POST',body:new URLSearchParams({token:p.refreshToken,token_type_hint:'refresh_token',client_id:p.clientId})});
++        } catch { lastError='revocation_unconfirmed'; }
++      }
++      for (const key of ['accessToken','refreshToken','idToken','expiresAt','scopes']) delete p[key];
++      await store.save(d);
++    }),
++    listModels: () => serial(async () => models(await access(await data()))),
++    generate: (prompt, model, profileId) => serial(async () => {
++      if (typeof prompt !== 'string' || !prompt.trim() || Buffer.byteLength(prompt) > 1024 * 1024) throw new ConnectionError('invalid_prompt');
++      const d=await data();
++      if (!profileId || d.activeId!==profileId) throw new ConnectionError('account_changed',409);
++      const p=await access(d); const list=await models(p);
++      if (!list.some(m=>m.slug===model)) throw new ConnectionError('invalid_model');
++      const response=await upstream(RESOURCE+'/responses',{method:'POST',headers:{Authorization:`Bearer ${p.accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({model,input:[{role:'user',content:prompt}],store:false,stream:true})},300_000);
++      return collectResponse(response.body);
++    })
++  };
++}
+diff --git a/server/chatgpt/protocol.js b/server/chatgpt/protocol.js
+new file mode 100644
+index 0000000..7afa3da
+--- /dev/null
++++ b/server/chatgpt/protocol.js
+@@ -0,0 +1,77 @@
++import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
++
++export const ISSUER = 'https://auth.openai.com';
++export const RESOURCE = 'https://api.openai.com/v1';
++export const PLAN_SCOPE = 'chatgpt.tokens.use.direct';
++export const SCOPES = `openid profile email offline_access resource.invoke ${PLAN_SCOPE}`;
++export const CALLBACK = '/auth/callback';
++export const randomToken = () => randomBytes(32).toString('base64url');
++export class ConnectionError extends Error {
++  constructor(code, status = 400) { super(code); this.code = code; this.status = status; }
++}
++export function authorization({ hostId, origin, profile }) {
++  const state = randomToken(), nonce = randomToken(), verifier = randomToken();
++  const redirectUri = origin + CALLBACK;
++  const url = new URL(ISSUER + '/api/accounts/authorize');
++  const params = { client_id: profile?.clientId || 'dynamic_agent_client', ext_agent_host_id: hostId,
++    response_type: 'code', redirect_uri: redirectUri, scope: SCOPES, resource: RESOURCE,
++    state, nonce, code_challenge_method: 'S256', code_challenge: createHash('sha256').update(verifier).digest('base64url') };
++  if (!profile) params.agent_name_hint = 'Language Trainer';
++  // No ID token in URLs returned to the frontend. The browser will show the account selector.
++  url.search = new URLSearchParams(params).toString();
++  return { url: url.href, state, nonce, verifier, redirectUri, profile, expires: Date.now() + 10 * 60_000 };
++}
++export function callbackGrant(params, pending) {
++  if (!pending || pending.expires < Date.now() || params.get('state') !== pending.state) throw new ConnectionError('invalid_callback');
++  if (params.has('error')) throw new ConnectionError('consent_denied');
++  const returned = params.get('client_id');
++  const clientId = pending.profile?.clientId || returned;
++  if (!clientId || clientId === 'dynamic_agent_client' || (returned && returned !== clientId) || !params.get('code')) throw new ConnectionError('invalid_callback');
++  return { clientId, grant: { grant_type: 'authorization_code', client_id: clientId, code: params.get('code'),
++    code_verifier: pending.verifier, redirect_uri: pending.redirectUri, resource: RESOURCE } };
++}
++export function verifyIdentity(token, keys, clientId, nonce, now = Date.now() / 1000) {
++  try {
++    if (typeof token !== 'string' || token.length > 65536) throw Error();
++    const parts = token.split('.');
++    if (parts.length !== 3) throw Error();
++    const decode = p => JSON.parse(Buffer.from(p, 'base64url').toString('utf8'));
++    const header = decode(parts[0]), claims = decode(parts[1]);
++    if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid || header.crit) throw Error();
++    const key = keys.find(k => k.kid === header.kid && k.kty === 'RSA' && (!k.use || k.use === 'sig') && (!k.alg || k.alg === 'RS256'));
++    if (!key) throw Error();
++    const publicKey = createPublicKey({ key, format: 'jwk' });
++    if (publicKey.asymmetricKeyDetails.modulusLength < 2048 || !verify('RSA-SHA256', Buffer.from(parts.slice(0, 2).join('.')), publicKey, Buffer.from(parts[2], 'base64url'))) throw Error();
++    const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
++    if (claims.iss !== ISSUER || !aud.includes(clientId) || ((aud.length > 1 || claims.azp) && claims.azp !== clientId) || claims.nonce !== nonce || typeof claims.sub !== 'string' || !claims.sub.trim() || !Number.isFinite(claims.exp) || claims.exp <= now - 5 || !Number.isFinite(claims.iat) || claims.iat > now + 5 || (claims.nbf !== undefined && (!Number.isFinite(claims.nbf) || claims.nbf > now + 5))) throw Error();
++    return claims;
++  } catch { throw new ConnectionError('invalid_identity'); }
++}
++export function tokenRecord(tokens, previous = {}) {
++  if (typeof tokens.access_token !== 'string' || !tokens.access_token || !Number.isFinite(tokens.expires_in) || tokens.expires_in <= 0 || tokens.token_type?.toLowerCase() !== 'bearer') throw new ConnectionError('invalid_token');
++  return { accessToken: tokens.access_token, refreshToken: tokens.refresh_token || previous.refreshToken || null,
++    idToken: tokens.id_token || previous.idToken || null, expiresAt: Date.now() + tokens.expires_in * 1000,
++    scopes: typeof tokens.scope === 'string' ? tokens.scope.split(/\s+/).filter(Boolean) : previous.scopes || [] };
++}
++// SSE frames can span network chunks. Only a completed response is usable.
++export async function collectResponse(stream) {
++  const decoder = new TextDecoder(); let buffer = '', output = '', completed = false;
++  function frame(value) {
++    const data = value.split(/\r?\n/).filter(l => l.startsWith('data:')).map(l => l.slice(5).trimStart()).join('\n');
++    if (!data || data === '[DONE]') return;
++    const event = JSON.parse(data);
++    if (event.type === 'response.output_text.delta') output += event.delta;
++    if (['error','response.failed','response.incomplete','response.refusal.delta','response.refusal.done'].includes(event.type)) throw new ConnectionError('generation_failed', 502);
++    if (event.type === 'response.completed') completed = true;
++    if (output.length > 2 * 1024 * 1024) throw new ConnectionError('response_too_large', 502);
++  }
++  for await (const chunk of stream) {
++    buffer += decoder.decode(chunk, { stream: true });
++    let match;
++    while ((match = /\r?\n\r?\n/.exec(buffer))) { frame(buffer.slice(0, match.index)); buffer = buffer.slice(match.index + match[0].length); }
++    if (buffer.length > 4 * 1024 * 1024) throw new ConnectionError('response_too_large', 502);
++  }
++  buffer += decoder.decode(); if (buffer.trim()) frame(buffer);
++  if (!completed || !output.trim()) throw new ConnectionError('generation_failed', 502);
++  return output;
++}
+diff --git a/server/chatgpt/store.js b/server/chatgpt/store.js
+new file mode 100644
+index 0000000..7b55d90
+--- /dev/null
++++ b/server/chatgpt/store.js
+@@ -0,0 +1,23 @@
++import { mkdir, readFile, writeFile, rename, chmod, unlink } from 'node:fs/promises';
++import { homedir } from 'node:os';
++import { join } from 'node:path';
++import { randomUUID } from 'node:crypto';
++
++// Outside the served project and all application backups. One local OS user.
++export function createStore(directory = join(homedir(), '.language-trainer', 'chatgpt')) {
++  const path = join(directory, 'connection.json');
++  async function save(data) {
++    await mkdir(directory, { recursive: true, mode: 0o700 });
++    await chmod(directory, 0o700);
++    const temporary = join(directory, randomUUID() + '.tmp');
++    try { await writeFile(temporary, JSON.stringify(data), { mode: 0o600, flag: 'wx' }); await rename(temporary, path); await chmod(path, 0o600); }
++    finally { await unlink(temporary).catch(() => {}); }
++  }
++  return { save, async load() {
++    try { return JSON.parse(await readFile(path, 'utf8')); }
++    catch (error) {
++      if (error.code !== 'ENOENT') throw error;
++      const data = { hostId: 'urn:uuid:' + randomUUID(), activeId: null, profiles: [] }; await save(data); return data;
++    }
++  } };
++}
+diff --git a/server/chatgpt/vitePlugin.js b/server/chatgpt/vitePlugin.js
+new file mode 100644
+index 0000000..e60457a
+--- /dev/null
++++ b/server/chatgpt/vitePlugin.js
+@@ -0,0 +1,48 @@
++import { createConnection } from './connection.js';
++import { CALLBACK, ConnectionError } from './protocol.js';
++
++const PREFIX='/api/chatgpt/';
++export function isLocalRequest(req, port) {
++  const origin=`http://${req.headers.host}`;
++  return [`127.0.0.1:${port}`,`localhost:${port}`].includes(req.headers.host) && (!req.headers.origin || req.headers.origin===origin) && (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site']==='same-origin') && req.headers['x-language-trainer']==='1';
++}
++async function readBody(req) {
++  if (!req.headers['content-type']?.startsWith('application/json')) throw new ConnectionError('invalid_request');
++  let length=0; const chunks=[];
++  for await (const chunk of req) { length+=chunk.length; if(length>2*1024*1024) throw new ConnectionError('invalid_request',413); chunks.push(chunk); }
++  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new ConnectionError('invalid_request'); }
++}
++function reply(res, status, value) { res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value)); }
++export function chatgptLocalPlugin() {
++  const connection=createConnection();
++  return { name:'language-trainer-chatgpt-local', apply:'serve', configureServer(server) {
++    if (server.config.server.host !== '127.0.0.1' || !server.config.server.strictPort || server.config.server.https) throw Error('ChatGPT requires a loopback-only HTTP server with a fixed port.');
++    const port=server.config.server.port || 5173;
++    if(port!==5173) throw Error('Use port 5173 for the local ChatGPT connection.');
++    server.middlewares.use(async (req,res,next)=>{
++      const url=new URL(req.url,'http://127.0.0.1');
++      if (url.pathname!==CALLBACK && !url.pathname.startsWith(PREFIX)) return next();
++      if (url.pathname===CALLBACK) {
++        if(req.method!=='GET'||req.headers.host!==`127.0.0.1:${port}`) return reply(res,403,{error:'invalid_request'});
++        let success=false;try { await connection.complete(url.searchParams);success=true; } catch {}
++        res.writeHead(success?200:400,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'"});
++        return res.end(`<!doctype html><meta charset="utf-8"><title>Language Trainer</title><h1>${success?'Connected to ChatGPT':'ChatGPT connection not completed'}</h1><p>Return to Language Trainer and close this tab.</p>`);
++      }
++      if (!isLocalRequest(req,port)) return reply(res,403,{error:'invalid_request'});
++      const action=url.pathname.slice(PREFIX.length);
++      try {
++        if(req.method==='GET' && action==='status') return reply(res,200,await connection.status());
++        if(req.method==='GET' && action==='models') return reply(res,200,await connection.listModels());
++        if(req.method!=='POST') return reply(res,405,{error:'invalid_request'});
++        const body=await readBody(req);
++        if(action==='connect') return reply(res,200,await connection.begin(`http://127.0.0.1:${port}`,body.profileId));
++        if(action==='select') await connection.select(body.profileId);
++        else if(action==='disconnect') await connection.disconnect();
++        else if(action==='cancel') await connection.cancel();
++        else if(action==='generate') return reply(res,200,{text:await connection.generate(body.prompt,body.model,body.profileId)});
++        else return reply(res,404,{error:'invalid_request'});
++        return reply(res,200,await connection.status());
++      } catch(error) { return reply(res,error instanceof ConnectionError?error.status:500,{error:error instanceof ConnectionError?error.code:'local_error'}); }
++    });
++  }};
++}
+diff --git a/src/components/ChatGPTConnectionSettings.jsx b/src/components/ChatGPTConnectionSettings.jsx
+new file mode 100644
+index 0000000..c9638e4
+--- /dev/null
++++ b/src/components/ChatGPTConnectionSettings.jsx
+@@ -0,0 +1,27 @@
++import React,{useEffect,useState} from 'react';
++import {uiText} from '../i18n/index.js';
++import {chatgptStatus,chatgptCall,connectionMessage,announceConnection,watchConnection,MODEL_KEY} from '../services/chatgptConnection.js';
++
++export default function ChatGPTConnectionSettings(){
++  const [status,setStatus]=useState(null),[models,setModels]=useState([]),[model,setModel]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
++  async function refresh(){ const state=await chatgptStatus();setStatus(state);return state; }
++  useEffect(()=>{refresh();return watchConnection(refresh);},[]);
++  useEffect(()=>{if(!status?.pending)return;const id=setInterval(async()=>{const state=await refresh();if(!state.pending){announceConnection();clearInterval(id);}},2000);return()=>clearInterval(id);},[status?.pending]);
++  useEffect(()=>{let alive=true;setModels([]);setModel('');if(status?.connected)chatgptCall('models').then(list=>{if(!alive)return;setModels(list);setModel((list.find(m=>m.slug===localStorage.getItem(MODEL_KEY))||list[0])?.slug||'');}).catch(e=>{if(alive)setError(e.message);});return()=>{alive=false;};},[status?.activeId,status?.connected]);
++  async function action(name,body={}){setBusy(true);setError('');try{await chatgptCall(name,body);await refresh();announceConnection();}catch(e){setError(e.message);}finally{setBusy(false);}}
++  async function connect(profileId){
++    const popup=window.open('about:blank','_blank');if(!popup){setError(uiText('Allow pop-ups to connect ChatGPT.'));return;}
++    popup.opener=null;setBusy(true);setError('');try{const result=await chatgptCall('connect',{profileId});popup.location.replace(result.url);await refresh();}catch(e){popup.close();setError(e.message);}finally{setBusy(false);}
++  }
++  return <div className='card'><h2>{uiText('ChatGPT connection')}</h2><p className='muted'>{uiText('Use your eligible ChatGPT plan to create tests automatically. Selected words and their text context are sent to OpenAI.')}</p>
++    {!status ? <p>{uiText('Loading…')}</p> : !status.available ? <p>{uiText('Direct connection requires the local ChatGPT server. Run npm run dev:chatgpt and open http://127.0.0.1:5173. Manual generation remains available.')}</p> : <>
++      <p role='status'>{uiText(status.connected?'Connected to ChatGPT':'Not connected')}{status.pending?' · '+uiText('Waiting for sign-in…'):''}</p>
++      {status.profiles.length>0&&<label>{uiText('ChatGPT account')}<select value={status.activeId||''} disabled={busy||status.pending} onChange={e=>action('select',{profileId:e.target.value})}><option value='' disabled>{uiText('Select account')}</option>{status.profiles.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}</select></label>}
++      <div className='actions'>
++        {status.pending?<button disabled={busy} onClick={()=>action('cancel')}>{uiText('Cancel')}</button>:<><button type='button' className='primary' data-oai-siwc-button disabled={busy} onClick={()=>connect(status.connected?undefined:status.activeId||undefined)}>{uiText(status.connected?'Add ChatGPT account':'Continue with ChatGPT')}</button>{status.profiles.length>0&&!status.connected&&<button disabled={busy} onClick={()=>connect()}>{uiText('Add ChatGPT account')}</button>}{status.connected&&<><button disabled={busy} onClick={()=>connect(status.activeId)}>{uiText('Reconnect')}</button><button disabled={busy} onClick={()=>action('disconnect')}>{uiText('Disconnect')}</button></>}</>}
++        <a href='https://chatgpt.com/settings/usage' target='_blank' rel='noopener noreferrer'>{uiText('Manage usage')}</a>
++      </div>
++      {status.connected&&models.length>0&&<label>{uiText('AI model')}<select value={model} onChange={e=>{setModel(e.target.value);localStorage.setItem(MODEL_KEY,e.target.value);}}>{models.map(m=><option value={m.slug} key={m.slug}>{m.name}</option>)}</select></label>}
++      {status.error&&<p role='alert' className='bad'>{connectionMessage(status.error)}</p>}
++    </>}{error&&<p role='alert' className='bad'>{error}</p>}</div>;
++}
+diff --git a/src/components/training/TrainingPresetGrid.jsx b/src/components/training/TrainingPresetGrid.jsx
+index bcc049a..c58c01a 100644
+--- a/src/components/training/TrainingPresetGrid.jsx
++++ b/src/components/training/TrainingPresetGrid.jsx
+@@ -3,12 +3,12 @@ import { uiText } from '../../i18n/index.js';
+ import { TRAINING_PRESETS, presetAvailability } from '../../services/trainingPresets.js';
+ import TrainingArtwork from './TrainingArtwork.jsx';
+ 
+-export default function TrainingPresetGrid({ source, configs, busy, onGenerate, onSettings }) {
++export default function TrainingPresetGrid({ source, configs, busy, onGenerate, onSettings, connected, onConnect }) {
+   return <>
+     <header className="training-hero">
+       <div><div className="training-eyebrow"><span aria-hidden="true">✧</span><h2>{uiText('AI Training')}</h2>{source && <span className="badge">{source.language.toUpperCase()}</span>}</div>
+         <p className="training-hero-lead">{uiText('Choose how you want to practice.')}</p>
+-        <p>{uiText('Pick a mode and create a prompt for your next AI test.')}</p>
++        <p>{uiText(connected?'Using your ChatGPT plan.':'Connect ChatGPT for automatic generation, or generate a prompt manually.')}</p>{!connected&&<button type='button' className='training-settings-link' onClick={onConnect}>{uiText('Connect ChatGPT')} →</button>}
+         <button type="button" className="training-settings-link" onClick={onSettings}>{uiText('Training preferences')} <span aria-hidden="true">↗</span></button>
+       </div>
+       <TrainingArtwork kind="hero" className="training-hero-art" />
+@@ -24,7 +24,7 @@ export default function TrainingPresetGrid({ source, configs, busy, onGenerate,
+           <div className="training-mode-detail"><span>{!p.available ? uiText('Available when AI results are saved.') : !source ? uiText('Loading dictionary…') : available ? uiText('{0} words', count) : uiText('No matching words.')}</span>
+             <TrainingArtwork kind={p.id} className="training-mode-art" />
+           </div>
+-          <button type="button" aria-describedby={`training-mode-${p.id}-title`} disabled={disabled} onClick={() => onGenerate(p.id)}>{p.available ? uiText('Generate prompt') : uiText('Coming later')} <span aria-hidden="true">→</span></button>
++          <button type="button" aria-describedby={`training-mode-${p.id}-title`} disabled={disabled} onClick={() => onGenerate(p.id)}>{p.available ? uiText(connected?'Start practice':'Generate prompt') : uiText('Coming later')} <span aria-hidden="true">→</span></button>
+         </article>;
+       })}
+     </div>
+diff --git a/src/i18n/de.js b/src/i18n/de.js
+index 4c36b6f..e94afa2 100644
+--- a/src/i18n/de.js
++++ b/src/i18n/de.js
+@@ -478,4 +478,45 @@ export default Object.freeze({
+   "Reset to defaults": "Standard wiederherstellen",
+   "Save": "Speichern",
+   "Customize each mode once. Preferences apply to both study languages.": "Passe jeden Modus einmal an. Die Einstellungen gelten für beide Lernsprachen.",
++  "ChatGPT connection": "ChatGPT-Verbindung",
++  "Use your eligible ChatGPT plan to create tests automatically. Selected words and their text context are sent to OpenAI.": "Erstelle Tests automatisch mit deinem berechtigten ChatGPT-Tarif. Ausgewählte Wörter und ihr Textkontext werden an OpenAI gesendet.",
++  "Local ChatGPT connection is unavailable.": "Die lokale ChatGPT-Verbindung ist nicht verfügbar.",
++  "Direct connection requires the local ChatGPT server. Run npm run dev:chatgpt and open http://127.0.0.1:5173. Manual generation remains available.": "Die direkte Verbindung benötigt den lokalen ChatGPT-Server. Führe npm run dev:chatgpt aus und öffne http://127.0.0.1:5173. Die manuelle Generierung bleibt verfügbar.",
++  "Connected to ChatGPT": "Mit ChatGPT verbunden",
++  "Not connected": "Nicht verbunden",
++  "Waiting for sign-in…": "Anmeldung läuft…",
++  "ChatGPT account": "ChatGPT-Konto",
++  "Select account": "Konto auswählen",
++  "Add ChatGPT account": "ChatGPT-Konto hinzufügen",
++  "Continue with ChatGPT": "Mit ChatGPT fortfahren",
++  "Reconnect": "Erneut verbinden",
++  "Disconnect": "Verbindung trennen",
++  "Manage usage": "Nutzung verwalten",
++  "AI model": "KI-Modell",
++  "Allow pop-ups to connect ChatGPT.": "Erlaube Pop-ups, um ChatGPT zu verbinden.",
++  "Connect ChatGPT in Settings first.": "Verbinde ChatGPT zuerst in den Einstellungen.",
++  "ChatGPT plan usage permission is missing.": "Die Berechtigung zur ChatGPT-Tarifnutzung fehlt.",
++  "Sign in to ChatGPT again.": "Melde dich erneut bei ChatGPT an.",
++  "ChatGPT usage limit reached. Manage your usage in ChatGPT.": "ChatGPT-Nutzungslimit erreicht. Verwalte deine Nutzung in ChatGPT.",
++  "Could not reach OpenAI. Check your connection.": "OpenAI ist nicht erreichbar. Prüfe deine Verbindung.",
++  "ChatGPT did not finish generating the test.": "ChatGPT hat die Testerstellung nicht abgeschlossen.",
++  "Sign-in expired. Try again.": "Anmeldung abgelaufen. Versuche es erneut.",
++  "ChatGPT authorization was declined.": "Die ChatGPT-Autorisierung wurde abgelehnt.",
++  "Signed out locally. Remote revocation was not confirmed; disconnect in ChatGPT settings.": "Lokal abgemeldet. Der Widerruf wurde nicht bestätigt; trenne die Verbindung in den ChatGPT-Einstellungen.",
++  "No eligible ChatGPT models are available.": "Keine geeigneten ChatGPT-Modelle verfügbar.",
++  "Select an available ChatGPT model.": "Wähle ein verfügbares ChatGPT-Modell.",
++  "ChatGPT identity verification failed.": "Die ChatGPT-Identitätsprüfung ist fehlgeschlagen.",
++  "ChatGPT connection failed. Try again.": "ChatGPT-Verbindung fehlgeschlagen. Versuche es erneut.",
++  "A ChatGPT sign-in is already in progress.": "Eine ChatGPT-Anmeldung läuft bereits.",
++  "Test ready. You can start it in AI Training.": "Test bereit. Du kannst ihn im KI-Training starten.",
++  "Generating your test with ChatGPT…": "Dein Test wird mit ChatGPT erstellt…",
++  "Your test is ready.": "Dein Test ist bereit.",
++  "Automatic generation did not finish.": "Die automatische Generierung wurde nicht abgeschlossen.",
++  "Use manual generation": "Manuell generieren",
++  "Using your ChatGPT plan.": "Dein ChatGPT-Tarif wird verwendet.",
++  "Connect ChatGPT for automatic generation, or generate a prompt manually.": "Verbinde ChatGPT zur automatischen Generierung oder erstelle einen Prompt manuell.",
++  "Connect ChatGPT": "ChatGPT verbinden",
++  "Start practice": "Übung starten",
++  "Loading…": "Wird geladen…",
++  "The ChatGPT account changed. Start the test again.": "Das ChatGPT-Konto wurde gewechselt. Starte den Test erneut.",
+ });
+diff --git a/src/i18n/uk.js b/src/i18n/uk.js
+index 34f37e4..5fa82f4 100644
+--- a/src/i18n/uk.js
++++ b/src/i18n/uk.js
+@@ -478,4 +478,45 @@ export default Object.freeze({
+   "Reset to defaults": "Відновити стандартні",
+   "Save": "Зберегти",
+   "Customize each mode once. Preferences apply to both study languages.": "Налаштуй кожен режим один раз. Параметри діють для обох мов навчання.",
++  "ChatGPT connection": "Підключення ChatGPT",
++  "Use your eligible ChatGPT plan to create tests automatically. Selected words and their text context are sent to OpenAI.": "Створюй тести автоматично за допомогою своєї підписки ChatGPT, якщо вона підтримує цю функцію. Вибрані слова та їхній текстовий контекст надсилаються до OpenAI.",
++  "Local ChatGPT connection is unavailable.": "Локальне підключення ChatGPT недоступне.",
++  "Direct connection requires the local ChatGPT server. Run npm run dev:chatgpt and open http://127.0.0.1:5173. Manual generation remains available.": "Для прямого підключення потрібен локальний сервер. Виконай npm run dev:chatgpt і відкрий http://127.0.0.1:5173. Ручна генерація залишається доступною.",
++  "Connected to ChatGPT": "ChatGPT підключено",
++  "Not connected": "Не підключено",
++  "Waiting for sign-in…": "Очікування входу…",
++  "ChatGPT account": "Обліковий запис ChatGPT",
++  "Select account": "Вибрати обліковий запис",
++  "Add ChatGPT account": "Додати обліковий запис ChatGPT",
++  "Continue with ChatGPT": "Продовжити з ChatGPT",
++  "Reconnect": "Підключити повторно",
++  "Disconnect": "Відключити",
++  "Manage usage": "Керувати використанням",
++  "AI model": "Модель AI",
++  "Allow pop-ups to connect ChatGPT.": "Дозволь спливні вікна для підключення ChatGPT.",
++  "Connect ChatGPT in Settings first.": "Спочатку підключи ChatGPT у налаштуваннях.",
++  "ChatGPT plan usage permission is missing.": "Відсутній дозвіл на використання підписки ChatGPT.",
++  "Sign in to ChatGPT again.": "Увійди до ChatGPT повторно.",
++  "ChatGPT usage limit reached. Manage your usage in ChatGPT.": "Досягнуто ліміту ChatGPT. Керуй використанням у ChatGPT.",
++  "Could not reach OpenAI. Check your connection.": "Не вдалося з’єднатися з OpenAI. Перевір підключення.",
++  "ChatGPT did not finish generating the test.": "ChatGPT не завершив створення тесту.",
++  "Sign-in expired. Try again.": "Час входу вичерпано. Спробуй ще раз.",
++  "ChatGPT authorization was declined.": "Авторизацію ChatGPT відхилено.",
++  "Signed out locally. Remote revocation was not confirmed; disconnect in ChatGPT settings.": "Вихід виконано локально. Відкликання доступу не підтверджено; відключи програму в налаштуваннях ChatGPT.",
++  "No eligible ChatGPT models are available.": "Немає доступних моделей ChatGPT.",
++  "Select an available ChatGPT model.": "Вибери доступну модель ChatGPT.",
++  "ChatGPT identity verification failed.": "Не вдалося перевірити обліковий запис ChatGPT.",
++  "ChatGPT connection failed. Try again.": "Не вдалося підключити ChatGPT. Спробуй ще раз.",
++  "A ChatGPT sign-in is already in progress.": "Вхід до ChatGPT уже виконується.",
++  "Test ready. You can start it in AI Training.": "Тест готовий. Його можна почати в AI-навчанні.",
++  "Generating your test with ChatGPT…": "ChatGPT створює твій тест…",
++  "Your test is ready.": "Твій тест готовий.",
++  "Automatic generation did not finish.": "Автоматичне створення не завершено.",
++  "Use manual generation": "Ручна генерація",
++  "Using your ChatGPT plan.": "Використовується твоя підписка ChatGPT.",
++  "Connect ChatGPT for automatic generation, or generate a prompt manually.": "Підключи ChatGPT для автоматичного створення тестів або сформуй промпт вручну.",
++  "Connect ChatGPT": "Підключити ChatGPT",
++  "Start practice": "Почати практику",
++  "Loading…": "Завантаження…",
++  "The ChatGPT account changed. Start the test again.": "Обліковий запис ChatGPT змінився. Почни тест знову.",
+ });
+diff --git a/src/pages/AITraining.jsx b/src/pages/AITraining.jsx
+index 8e66be2..fcea2f2 100644
+--- a/src/pages/AITraining.jsx
++++ b/src/pages/AITraining.jsx
+@@ -2,6 +2,7 @@ import { uiText } from "../i18n/index.js";
+ import React, { useEffect, useMemo, useRef, useState } from 'react';
+ import { AI_TYPES, AI_MODES, AI_MAX_IMPORT_BYTES, makeAIRequest, buildAIPrompt, parseAIExercises } from '../services/aiTraining.js';
+ import './AITraining.css';
++import { chatgptStatus, watchConnection, generateWithChatGPT } from '../services/chatgptConnection.js';
+ import TrainingPresetGrid from '../components/training/TrainingPresetGrid.jsx';
+ import { readPresets, presetRequestOptions } from '../services/trainingPresets.js';
+ import '../components/training/training-presets.css';
+@@ -11,6 +12,9 @@ function metadata(data) {
+   return { language: data.language, words: data.words.map(({id,term,partOfSpeech,createdAt}) => ({id,term,partOfSpeech,createdAt})) };
+ }
+ export default function AITraining() {
++  const [connection, setConnection] = useState({connected:false});
++  const [automatic, setAutomatic] = useState(false);
++  useEffect(() => { let alive=true; const refresh=async()=>{const state=await chatgptStatus();if(alive)setConnection(state);};refresh();const stop=watchConnection(refresh);return()=>{alive=false;stop();}; }, []);
+   const [active, setActive] = useState(false);
+   const [source, setSource] = useState(null);
+   const [configs, setConfigs] = useState(readPresets);
+@@ -50,6 +54,16 @@ export default function AITraining() {
+       const config = presetRequestOptions(presetId, latest[presetId], data.mechanics);
+       const next = makeAIRequest(data.words, {...config,language:data.language,requestId:globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`});
+       requestRef.current = next;setRequest(next);resetImport();
++      const state=await chatgptStatus();setConnection(state);setAutomatic(state.connected);
++      if(state.connected){
++        const value=await generateWithChatGPT(buildAIPrompt(next),state.activeId);
++        if(requestRef.current!==next)return;
++        const result=parseAIExercises(value,next);
++        setRaw(value);setQuestions(result);
++        // Use the existing validator and training engine, with no new storage path.
++        if(!document.getElementById('aiTraining')?.hidden){window.languageTrainer.startAI(next,value);}
++        else setNotice(uiText('Test ready. You can start it in AI Training.'));
++      }
+     } catch (err) {setError(err.message);} finally {busyRef.current = false;setBusy(false);}
+   }
+   async function copyPrompt() {
+@@ -78,18 +92,19 @@ export default function AITraining() {
+   return <section id="aiTraining" role="tabpanel" aria-labelledby="aiTrainingTab" hidden={!active}>
+     <>
+       {error && <p className="bad ai-message" role="alert">{error}</p>}{notice && <p className="ai-message" role="status">{notice}</p>}
+-      {request && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Prompt for ChatGPT")}</h2><div className="actions"><button type="button" className="primary" onClick={copyPrompt}>{uiText("Copy prompt")}</button><a className="ai-link" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">{uiText("Open ChatGPT ↗")}</a></div></div><p className="muted">{AI_TYPES[request.type]} · {request.answerMode === 'mixed' ? uiText("Multiple choice + answer tiles") : AI_MODES[request.answerMode]} · {request.language.toUpperCase()} · {request.words.length}{" " + uiText("words")}</p>
++      {request && !automatic && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Prompt for ChatGPT")}</h2><div className="actions"><button type="button" className="primary" onClick={copyPrompt}>{uiText("Copy prompt")}</button><a className="ai-link" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">{uiText("Open ChatGPT ↗")}</a></div></div><p className="muted">{AI_TYPES[request.type]} · {request.answerMode === 'mixed' ? uiText("Multiple choice + answer tiles") : AI_MODES[request.answerMode]} · {request.language.toUpperCase()} · {request.words.length}{" " + uiText("words")}</p>
+         <details><summary>{uiText("Selected words")}</summary><div className="ai-wordlist">{request.words.map(w => <span key={w.id} className="badge">{w.term}</span>)}</div></details>
+         <details ref={promptDetailsRef}><summary>{uiText("Prepared prompt")}</summary><textarea id="aiPrompt" aria-label={uiText("Prepared prompt")} ref={promptRef} value={prompt} readOnly rows={7} spellCheck={false}/></details>
+         {prompt.length > 80000 && <p className="hint">{uiText("The prompt is large. If ChatGPT cannot accept it, reduce the word count.")}</p>}
+         <p className="hint">{uiText("Paste the prompt into your chat, send it and return here with the JSON. Settings changes apply after generating a new prompt. Do not reload before finishing the session.")}</p>
+       </div>}
+-      {request && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Import exercises")}</h2>{questions && <button type="button" className="primary" disabled={busy} onClick={startRun}>{uiText("Start AI test ·") + " "}{questions.length}</button>}</div>
++      {request && !automatic && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Import exercises")}</h2>{questions && <button type="button" className="primary" disabled={busy} onClick={startRun}>{uiText("Start AI test ·") + " "}{questions.length}</button>}</div>
+         <div className="actions"><button type="button" onClick={()=>validate(raw)} disabled={busy || !raw.trim()}>{uiText("Validate and import")}</button><label className="ai-upload">{uiText("Upload JSON")}<input type="file" accept=".json,application/json,text/plain" disabled={busy} onChange={fileImport}/></label></div>
+         <label htmlFor="aiJSON">{uiText("Paste the JSON response")}</label><textarea id="aiJSON" rows={6} value={raw} disabled={busy} onChange={e=>{setRaw(e.target.value);setQuestions(null);setNotice('');setError('');}} spellCheck={false} placeholder="{ ... }" />
+         <p className="hint">{uiText("Import does not add or modify words in the dictionary.")}</p>
+       </div>}
+-      <div className="ai-training training-home"><TrainingPresetGrid source={source} configs={configs} busy={busy} onGenerate={generate} onSettings={() => {window.languageTrainer.showTab('trainingSettings');document.getElementById('trainingSettings')?.scrollIntoView?.({block:'start'});}} /></div>
++      {request && automatic && <div className="card ai-training"><p role="status">{uiText(busy?'Generating your test with ChatGPT…':questions?'Your test is ready.':'Automatic generation did not finish.')}</p><div className="actions">{questions&&<button className="primary" disabled={busy} onClick={startRun}>{uiText('Start AI test ·')} {questions.length}</button>}<button disabled={busy} onClick={()=>setAutomatic(false)}>{uiText('Use manual generation')}</button></div></div>}
++      <div className="ai-training training-home"><TrainingPresetGrid connected={connection.connected} onConnect={()=>window.languageTrainer.showTab('settings')} source={source} configs={configs} busy={busy} onGenerate={generate} onSettings={() => {window.languageTrainer.showTab('trainingSettings');document.getElementById('trainingSettings')?.scrollIntoView?.({block:'start'});}} /></div>
+     </>
+   </section>;
+ }
+diff --git a/src/pages/Settings.jsx b/src/pages/Settings.jsx
+index 561e499..888a620 100644
+--- a/src/pages/Settings.jsx
++++ b/src/pages/Settings.jsx
+@@ -1,12 +1,14 @@
+ import { uiText } from "../i18n/index.js";
+ import React from 'react'
+ import InterfaceLanguageSettings from '../components/InterfaceLanguageSettings.jsx'
++import ChatGPTConnectionSettings from '../components/ChatGPTConnectionSettings.jsx'
+ import DataManagement from '../components/DataManagement.jsx'
+ 
+ export default function Settings () {
+   return (
+     <section id='settings' role='tabpanel' aria-labelledby='settingsTab' hidden>
+       <InterfaceLanguageSettings />
++      <ChatGPTConnectionSettings />
+       <div className='card'>
+         <div className='list-head'>
+           <h2>{uiText("Settings")}</h2>
+diff --git a/src/services/chatgptConnection.js b/src/services/chatgptConnection.js
+new file mode 100644
+index 0000000..af970a8
+--- /dev/null
++++ b/src/services/chatgptConnection.js
+@@ -0,0 +1,22 @@
++import { uiText } from '../i18n/index.js';
++const EVENT='trainer:chatgpt-connection';
++export const MODEL_KEY='language-trainer-chatgpt-model';
++const messages={account_changed:'The ChatGPT account changed. Start the test again.',sign_in_pending:'A ChatGPT sign-in is already in progress.',not_connected:'Connect ChatGPT in Settings first.', permission_denied:'ChatGPT plan usage permission is missing.', reauthorize:'Sign in to ChatGPT again.', usage_limit:'ChatGPT usage limit reached. Manage your usage in ChatGPT.', network_error:'Could not reach OpenAI. Check your connection.', generation_failed:'ChatGPT did not finish generating the test.', sign_in_expired:'Sign-in expired. Try again.', consent_denied:'ChatGPT authorization was declined.', revocation_unconfirmed:'Signed out locally. Remote revocation was not confirmed; disconnect in ChatGPT settings.', no_models:'No eligible ChatGPT models are available.', invalid_model:'Select an available ChatGPT model.', invalid_identity:'ChatGPT identity verification failed.'};
++export const connectionMessage=code=>uiText(messages[code]||'ChatGPT connection failed. Try again.');
++export function isLocalChatGPT() { return ['127.0.0.1','localhost'].includes(globalThis.location?.hostname) && globalThis.location?.port==='5173'; }
++export async function chatgptCall(action, body) {
++  if(!isLocalChatGPT()) throw Error(uiText('Local ChatGPT connection is unavailable.'));
++  const response=await fetch('/api/chatgpt/'+action,{method:body===undefined?'GET':'POST',headers:{'X-Language-Trainer':'1',...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),cache:'no-store'});
++  if(!response.headers.get('content-type')?.includes('application/json')) throw Error(uiText('Local ChatGPT connection is unavailable.'));
++  const data=await response.json();if(!response.ok) throw Error(connectionMessage(data.error));return data;
++}
++export async function chatgptStatus() { try {return await chatgptCall('status');} catch{return {available:false,connected:false,profiles:[]};} }
++export function announceConnection() { window.dispatchEvent(new Event(EVENT)); }
++export function watchConnection(callback) { window.addEventListener(EVENT,callback);window.addEventListener('focus',callback);return ()=>{window.removeEventListener(EVENT,callback);window.removeEventListener('focus',callback);}; }
++export async function generateWithChatGPT(prompt, profileId) {
++  const models=await chatgptCall('models');
++  const selected=localStorage.getItem(MODEL_KEY);
++  const model=models.find(m=>m.slug===selected)||models[0];
++  if(!model) throw Error(connectionMessage('no_models'));
++  return (await chatgptCall('generate',{prompt,model:model.slug,profileId})).text;
++}
+diff --git a/tests/chatgpt-connection.test.mjs b/tests/chatgpt-connection.test.mjs
+new file mode 100644
+index 0000000..8bd3f83
+--- /dev/null
++++ b/tests/chatgpt-connection.test.mjs
+@@ -0,0 +1,87 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { createHash, generateKeyPairSync, sign } from 'node:crypto';
++import { mkdtemp, stat, rm } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { authorization, callbackGrant, verifyIdentity, collectResponse, ISSUER, RESOURCE, PLAN_SCOPE } from '../server/chatgpt/protocol.js';
++import { createConnection } from '../server/chatgpt/connection.js';
++import { createStore } from '../server/chatgpt/store.js';
++import { isLocalRequest } from '../server/chatgpt/vitePlugin.js';
++
++const origin='http://127.0.0.1:5173', hostId='urn:uuid:abc', clientId='oaiapp_test';
++const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
++const jwk={...publicKey.export({format:'jwk'}),kid:'test',alg:'RS256',use:'sig'};
++function jwt(nonce, overrides={}) {
++  const encode=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
++  const body=encode({alg:'RS256',kid:'test'})+'.'+encode({iss:ISSUER,aud:clientId,sub:'user',email:'test@example.invalid',nonce,iat:Math.floor(Date.now()/1000),exp:Math.floor(Date.now()/1000)+3600,...overrides});
++  return body+'.'+sign('RSA-SHA256',Buffer.from(body),privateKey).toString('base64url');
++}
++const params=(state,id=clientId)=>new URLSearchParams({state,client_id:id,code:'one-time-code'});
++const stream=()=>new Response('data: {"type":"response.output_text.delta","delta":"{\\"ok\\":true}"}\n\ndata: {"type":"response.completed"}\n\n');
++const json=value=>Response.json(value);
++
++test('OAuth uses documented loopback callback, PKCE, host and plan scope',()=>{
++ const p=authorization({hostId,origin});const u=new URL(p.url);
++ assert.equal(u.origin,ISSUER);assert.equal(u.searchParams.get('redirect_uri'),origin+'/auth/callback');assert.equal(u.searchParams.get('client_id'),'dynamic_agent_client');assert.equal(u.searchParams.get('ext_agent_host_id'),hostId);
++ assert.ok(u.searchParams.get('scope').includes(PLAN_SCOPE));assert.equal(u.searchParams.get('resource'),RESOURCE);
++ assert.equal(u.searchParams.get('code_challenge'),createHash('sha256').update(p.verifier).digest('base64url'));
++ assert.equal(callbackGrant(params(p.state),p).grant.client_id,clientId);
++ assert.throws(()=>callbackGrant(params('wrong'),p),/invalid_callback/);
++ const returning=authorization({hostId,origin,profile:{clientId}});
++ assert.equal(new URL(returning.url).searchParams.get('client_id'),clientId);assert.throws(()=>callbackGrant(params(returning.state,'other'),returning),/invalid_callback/);
++});
++test('identity must have verified signature, issuer, audience, nonce and expiry',()=>{
++ assert.equal(verifyIdentity(jwt('nonce'),[jwk],clientId,'nonce').sub,'user');
++ for(const claim of [{iss:'https://example.invalid'},{aud:'other'},{nonce:'wrong'},{exp:1}]) assert.throws(()=>verifyIdentity(jwt('nonce',claim),[jwk],clientId,'nonce'),/invalid_identity/);
++ assert.throws(()=>verifyIdentity(jwt('nonce')+'x',[jwk],clientId,'nonce'),/invalid_identity/);
++});
++test('SSE collects chunked unicode text and requires completed event',async()=>{
++ const input=new TextEncoder().encode('data: {"type":"response.output_text.delta","delta":"über"}\r\n\r\ndata: {"type":"response.completed"}\n\n');
++ async function* chunks(){for(const byte of input)yield Uint8Array.of(byte);}
++ assert.equal(await collectResponse(chunks()),'über');
++ await assert.rejects(collectResponse(new Response('data: {"type":"response.output_text.delta","delta":"partial"}\n\n').body),/generation_failed/);
++ await assert.rejects(collectResponse(new Response('data: {"type":"response.failed"}\n\n').body),/generation_failed/);
++});
++test('loopback middleware rejects other origins, hosts and requests without the custom header',()=>{
++ const req={headers:{host:'127.0.0.1:5173',origin,'x-language-trainer':'1','sec-fetch-site':'same-origin'}};
++ assert.equal(isLocalRequest(req,5173),true);
++ assert.equal(isLocalRequest({headers:{...req.headers,host:'localhost:5173',origin:'http://localhost:5173'}},5173),true);
++ for(const changes of [{origin:'https://evil.invalid'},{host:'evil.invalid'},{'sec-fetch-site':'cross-site'},{'x-language-trainer':undefined}])assert.equal(isLocalRequest({headers:{...req.headers,...changes}},5173),false);
++});
++test('local credential store persists stable host ID with restricted Unix permissions',async()=>{
++ const dir=await mkdtemp(join(tmpdir(),'lt-chatgpt-'));
++ try { const store=createStore(dir);const a=await store.load();const b=await store.load();assert.equal(a.hostId,b.hostId);assert.ok(a.hostId.startsWith('urn:uuid:'));if(process.platform!=='win32')assert.equal((await stat(join(dir,'connection.json'))).mode&0o777,0o600); }
++ finally{await rm(dir,{recursive:true,force:true});}
++});
++test('mocked OAuth, model discovery, streaming generation, refresh and sign-out never expose credentials in status',async()=>{
++ const data={hostId,activeId:null,profiles:[]};let nonce, refreshed=false, revoked=false, generated=false;
++ const store={load:async()=>data,save:async()=>{}};
++ const fetcher=async(url,options)=>{
++  if(url.endsWith('/oauth/token')) {
++   const body=options.body;
++   if(body.get('grant_type')==='refresh_token'){refreshed=true;return json({access_token:'fresh',refresh_token:'new-refresh',token_type:'Bearer',expires_in:3600});}
++   assert.equal(body.get('client_id'),clientId);return json({access_token:'first',refresh_token:'refresh',id_token:jwt(nonce),token_type:'Bearer',expires_in:1,scope:PLAN_SCOPE});
++  }
++  if(url.endsWith('/jwks.json'))return json({keys:[jwk]});
++  if(url.endsWith('/models')){assert.equal(options.headers.Authorization,'Bearer fresh');return json({models:[{slug:'test-model',display_name:'Test',visibility:'list'},{slug:'hidden',visibility:'hidden'}]});}
++  if(url.endsWith('/responses')){const body=JSON.parse(options.body);assert.equal(options.headers.Authorization,'Bearer fresh');assert.equal(body.model,'test-model');assert.equal(body.store,false);assert.equal(body.stream,true);assert.equal(body.input[0].content,'test prompt');generated=true;return stream();}
++  if(url.endsWith('/openid-configuration'))return json({revocation_endpoint:ISSUER+'/revoke'});
++  if(url.endsWith('/revoke')){assert.equal(options.body.get('token'),'new-refresh');revoked=true;return new Response(null,{status:200});}
++  throw Error('unexpected upstream');
++ };
++ const c=createConnection({store,fetcher});assert.equal((await c.status()).connected,false);
++ const start=await c.begin(origin);const u=new URL(start.url);nonce=u.searchParams.get('nonce');
++ await assert.rejects(c.complete(params('wrong')),/invalid_callback/);assert.equal((await c.status()).pending,true);
++ await c.complete(params(u.searchParams.get('state')));
++ const status=await c.status();assert.equal(status.connected,true);assert.equal(status.activeId,clientId);assert.ok(!JSON.stringify(status).includes('refresh'));assert.ok(!JSON.stringify(status).includes('first'));
++ assert.deepEqual(await c.listModels(),[{slug:'test-model',name:'Test'}]);assert.equal(refreshed,true);
++ await assert.rejects(c.generate('test prompt','test-model','other'),/account_changed/);
++ assert.equal(await c.generate('test prompt','test-model',clientId),'{"ok":true}');assert.ok(generated);
++ await c.disconnect();assert.ok(revoked);assert.equal((await c.status()).connected,false);assert.equal(data.profiles[0].refreshToken,undefined);assert.equal(data.profiles[0].clientId,clientId);
++});
++test('identity login without plan permission does not connect',async()=>{
++ const data={hostId,activeId:null,profiles:[]};let nonce;
++ const c=createConnection({store:{load:async()=>data,save:async()=>{}},fetcher:async url=>url.endsWith('jwks.json')?json({keys:[jwk]}):json({access_token:'x',token_type:'Bearer',expires_in:3600,scope:'openid',id_token:jwt(nonce)})});
++ const {url}=await c.begin(origin);const u=new URL(url);nonce=u.searchParams.get('nonce');await assert.rejects(c.complete(params(u.searchParams.get('state'))),/permission_denied/);assert.equal((await c.status()).connected,false);
++});
+diff --git a/vite.config.js b/vite.config.js
+index fd98bef..d82529a 100644
+--- a/vite.config.js
++++ b/vite.config.js
+@@ -1,6 +1,8 @@
+ import { defineConfig } from "vite";
++import { chatgptLocalPlugin } from './server/chatgpt/vitePlugin.js';
+ 
+-export default defineConfig({
+-  // Relative asset URLs also work when hosted at /language-trainer/ on Pages.
+-  base: "./",
+-});
++export default defineConfig(({mode}) => ({
++  base: './',
++  plugins: mode === 'chatgpt' ? [chatgptLocalPlugin()] : [],
++  ...(mode === 'chatgpt' ? { server: { host:'127.0.0.1', port:5173, strictPort:true, cors:false, fs:{deny:['**/.env','**/.env.*','**/*.{crt,pem}','**/.git/**','**/.language-trainer/**']} } } : {})
++}));

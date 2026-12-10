@@ -3,12 +3,12 @@ import { uiText } from '../../i18n/index.js';
 import { TRAINING_PRESETS, presetAvailability } from '../../services/trainingPresets.js';
 import TrainingArtwork from './TrainingArtwork.jsx';
 
-export default function TrainingPresetGrid({ source, configs, busy, onGenerate, onSettings }) {
+export default function TrainingPresetGrid({ source, configs, busy, onGenerate, onSettings, connected, onConnect }) {
   return <>
     <header className="training-hero">
       <div><div className="training-eyebrow"><span aria-hidden="true">✧</span><h2>{uiText('AI Training')}</h2>{source && <span className="badge">{source.language.toUpperCase()}</span>}</div>
         <p className="training-hero-lead">{uiText('Choose how you want to practice.')}</p>
-        <p>{uiText('Pick a mode and create a prompt for your next AI test.')}</p>
+        <p>{uiText(connected?'Using your ChatGPT plan.':'Connect ChatGPT for automatic generation, or generate a prompt manually.')}</p>{!connected&&<button type='button' className='training-settings-link' onClick={onConnect}>{uiText('Connect ChatGPT')} →</button>}
         <button type="button" className="training-settings-link" onClick={onSettings}>{uiText('Training preferences')} <span aria-hidden="true">↗</span></button>
       </div>
       <TrainingArtwork kind="hero" className="training-hero-art" />
@@ -24,7 +24,7 @@ export default function TrainingPresetGrid({ source, configs, busy, onGenerate, 
           <div className="training-mode-detail"><span>{!p.available ? uiText('Available when AI results are saved.') : !source ? uiText('Loading dictionary…') : available ? uiText('{0} words', count) : uiText('No matching words.')}</span>
             <TrainingArtwork kind={p.id} className="training-mode-art" />
           </div>
-          <button type="button" aria-describedby={`training-mode-${p.id}-title`} disabled={disabled} onClick={() => onGenerate(p.id)}>{p.available ? uiText('Generate prompt') : uiText('Coming later')} <span aria-hidden="true">→</span></button>
+          <button type="button" aria-describedby={`training-mode-${p.id}-title`} disabled={disabled} onClick={() => onGenerate(p.id)}>{p.available ? uiText(connected?'Start practice':'Generate prompt') : uiText('Coming later')} <span aria-hidden="true">→</span></button>
         </article>;
       })}
     </div>

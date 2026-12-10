@@ -2,6 +2,7 @@ import { uiText } from "../i18n/index.js";
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AI_TYPES, AI_MODES, AI_MAX_IMPORT_BYTES, makeAIRequest, buildAIPrompt, parseAIExercises } from '../services/aiTraining.js';
 import './AITraining.css';
+import { chatgptStatus, watchConnection, generateWithChatGPT } from '../services/chatgptConnection.js';
 import TrainingPresetGrid from '../components/training/TrainingPresetGrid.jsx';
 import { readPresets, presetRequestOptions } from '../services/trainingPresets.js';
 import '../components/training/training-presets.css';
@@ -11,6 +12,9 @@ function metadata(data) {
   return { language: data.language, words: data.words.map(({id,term,partOfSpeech,createdAt}) => ({id,term,partOfSpeech,createdAt})) };
 }
 export default function AITraining() {
+  const [connection, setConnection] = useState({connected:false});
+  const [automatic, setAutomatic] = useState(false);
+  useEffect(() => { let alive=true; const refresh=async()=>{const state=await chatgptStatus();if(alive)setConnection(state);};refresh();const stop=watchConnection(refresh);return()=>{alive=false;stop();}; }, []);
   const [active, setActive] = useState(false);
   const [source, setSource] = useState(null);
   const [configs, setConfigs] = useState(readPresets);
@@ -50,6 +54,16 @@ export default function AITraining() {
       const config = presetRequestOptions(presetId, latest[presetId], data.mechanics);
       const next = makeAIRequest(data.words, {...config,language:data.language,requestId:globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`});
       requestRef.current = next;setRequest(next);resetImport();
+      const state=await chatgptStatus();setConnection(state);setAutomatic(state.connected);
+      if(state.connected){
+        const value=await generateWithChatGPT(buildAIPrompt(next),state.activeId);
+        if(requestRef.current!==next)return;
+        const result=parseAIExercises(value,next);
+        setRaw(value);setQuestions(result);
+        // Use the existing validator and training engine, with no new storage path.
+        if(!document.getElementById('aiTraining')?.hidden){window.languageTrainer.startAI(next,value);}
+        else setNotice(uiText('Test ready. You can start it in AI Training.'));
+      }
     } catch (err) {setError(err.message);} finally {busyRef.current = false;setBusy(false);}
   }
   async function copyPrompt() {
@@ -78,18 +92,19 @@ export default function AITraining() {
   return <section id="aiTraining" role="tabpanel" aria-labelledby="aiTrainingTab" hidden={!active}>
     <>
       {error && <p className="bad ai-message" role="alert">{error}</p>}{notice && <p className="ai-message" role="status">{notice}</p>}
-      {request && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Prompt for ChatGPT")}</h2><div className="actions"><button type="button" className="primary" onClick={copyPrompt}>{uiText("Copy prompt")}</button><a className="ai-link" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">{uiText("Open ChatGPT ↗")}</a></div></div><p className="muted">{AI_TYPES[request.type]} · {request.answerMode === 'mixed' ? uiText("Multiple choice + answer tiles") : AI_MODES[request.answerMode]} · {request.language.toUpperCase()} · {request.words.length}{" " + uiText("words")}</p>
+      {request && !automatic && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Prompt for ChatGPT")}</h2><div className="actions"><button type="button" className="primary" onClick={copyPrompt}>{uiText("Copy prompt")}</button><a className="ai-link" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">{uiText("Open ChatGPT ↗")}</a></div></div><p className="muted">{AI_TYPES[request.type]} · {request.answerMode === 'mixed' ? uiText("Multiple choice + answer tiles") : AI_MODES[request.answerMode]} · {request.language.toUpperCase()} · {request.words.length}{" " + uiText("words")}</p>
         <details><summary>{uiText("Selected words")}</summary><div className="ai-wordlist">{request.words.map(w => <span key={w.id} className="badge">{w.term}</span>)}</div></details>
         <details ref={promptDetailsRef}><summary>{uiText("Prepared prompt")}</summary><textarea id="aiPrompt" aria-label={uiText("Prepared prompt")} ref={promptRef} value={prompt} readOnly rows={7} spellCheck={false}/></details>
         {prompt.length > 80000 && <p className="hint">{uiText("The prompt is large. If ChatGPT cannot accept it, reduce the word count.")}</p>}
         <p className="hint">{uiText("Paste the prompt into your chat, send it and return here with the JSON. Settings changes apply after generating a new prompt. Do not reload before finishing the session.")}</p>
       </div>}
-      {request && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Import exercises")}</h2>{questions && <button type="button" className="primary" disabled={busy} onClick={startRun}>{uiText("Start AI test ·") + " "}{questions.length}</button>}</div>
+      {request && !automatic && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Import exercises")}</h2>{questions && <button type="button" className="primary" disabled={busy} onClick={startRun}>{uiText("Start AI test ·") + " "}{questions.length}</button>}</div>
         <div className="actions"><button type="button" onClick={()=>validate(raw)} disabled={busy || !raw.trim()}>{uiText("Validate and import")}</button><label className="ai-upload">{uiText("Upload JSON")}<input type="file" accept=".json,application/json,text/plain" disabled={busy} onChange={fileImport}/></label></div>
         <label htmlFor="aiJSON">{uiText("Paste the JSON response")}</label><textarea id="aiJSON" rows={6} value={raw} disabled={busy} onChange={e=>{setRaw(e.target.value);setQuestions(null);setNotice('');setError('');}} spellCheck={false} placeholder="{ ... }" />
         <p className="hint">{uiText("Import does not add or modify words in the dictionary.")}</p>
       </div>}
-      <div className="ai-training training-home"><TrainingPresetGrid source={source} configs={configs} busy={busy} onGenerate={generate} onSettings={() => {window.languageTrainer.showTab('trainingSettings');document.getElementById('trainingSettings')?.scrollIntoView?.({block:'start'});}} /></div>
+      {request && automatic && <div className="card ai-training"><p role="status">{uiText(busy?'Generating your test with ChatGPT…':questions?'Your test is ready.':'Automatic generation did not finish.')}</p><div className="actions">{questions&&<button className="primary" disabled={busy} onClick={startRun}>{uiText('Start AI test ·')} {questions.length}</button>}<button disabled={busy} onClick={()=>setAutomatic(false)}>{uiText('Use manual generation')}</button></div></div>}
+      <div className="ai-training training-home"><TrainingPresetGrid connected={connection.connected} onConnect={()=>window.languageTrainer.showTab('settings')} source={source} configs={configs} busy={busy} onGenerate={generate} onSettings={() => {window.languageTrainer.showTab('trainingSettings');document.getElementById('trainingSettings')?.scrollIntoView?.({block:'start'});}} /></div>
     </>
   </section>;
 }
