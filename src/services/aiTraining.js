@@ -137,7 +137,7 @@ export function makeAIQueue(request, raw) {
   const exercises = parseAIExercises(raw, request);
   return exercises.map((exercise, i) => {
     const word = request.words[i];
-    return { id: word.id, term: word.term, tags: [...word.tags], extraInfo: word.extraInfo,
+    return { id: word.id, term: word.term, tags: [...word.tags], partOfSpeech: word.partOfSpeech, extraInfo: word.extraInfo,
       q: { type: request.type, prompt: exercise.prompt, answers: [exercise.expectedAnswer, ...exercise.acceptedAlternatives],
         // Unmarked alternatives use the shared yellow, valid-but-not-target verdict.
         distractors: [...exercise.distractors], note: exercise.explanation,

@@ -1,0 +1,651 @@
+diff --git a/README.md b/README.md
+index 5ab8e76..fb09bd4 100644
+--- a/README.md
++++ b/README.md
+@@ -162,7 +162,7 @@ References: https://developers.openai.com/siwc/token-sharing-open-source/sign-in
+ 
+ ### Practice with a pasted word list
+ 
+-In AI Training, select **Enter new words** and enter one word or expression in each numbered field (1–100 unique terms). Press Enter to add and focus the next field, use × to remove a field, or paste a multiline list to fill separate fields. Then select any available training mode. The full explicit list is used instead of the mode's dictionary filters and word count; question type, answer mechanics and answer-option preferences still apply. The connected ChatGPT and manual JSON flows share the same validator and test runner. The pasted list is session-only and does not create or modify dictionary entries; the existing dictionary-based selection is unchanged.
++In AI Training, select **Enter new words** and enter one word or expression in each numbered field (1–100 unique terms). Press Enter to add and focus the next field, use × to remove a field, or paste a multiline list to fill separate fields. Then select any available training mode. The full explicit list is used instead of the mode's dictionary filters and word count; question type, answer mechanics and answer-option preferences still apply. The connected ChatGPT and manual JSON flows share the same validator and test runner. The pasted list does not create dictionary entries immediately. Words are promoted only after a perfect full retake; the existing dictionary-based selection is unchanged.
+ 
+ ### Import vocabulary from a photo
+ 
+@@ -176,3 +176,9 @@ In **AI Training → Enter new words**, choose **Import words from image** (JPEG
+ - **End test** saves the checked answers so far after confirmation. A completed test, retake or mistake-review round is recorded separately in the existing IndexedDB `testHistory` store, with a stable attempt ID and `mode: ai-training`. Daily goal, test history, accuracy and word ranking use these records. A failed database write does not clear the attempt; retry finishing it. Old history and dictionary data are untouched.
+ - Finished attempts are included in the existing learning-data backup. Unfinished checkpoints are local-only and not included in backups. This is attempt persistence, not the future saved-test library or persistent Review Mistakes preset.
+ - `src/services/aiSessionProgress.js` validates checkpoints and creates history records; the legacy controller coordinates the UI and existing IndexedDB transaction. `PausedTraining.jsx` is shared by the AI Training and History pages.
++
++### Replay saved AI tests and vocabulary mastery
++
++- History records created from stage 03N onward store the original AI test snapshot, including unanswered questions. **Retake test** starts a fresh attempt of that same test without calling ChatGPT. Each attempt keeps a unique ID and shares the original test ID. Older result-only records remain visible but cannot be replayed.
++- A test promotes its words to Dictionary on its second or later fully completed attempt only if every answer is graded exact (no mistakes, skips or yellow alternatives). The first completed attempt need not be perfect. Early exits, pausing and mistakes-only rounds do not qualify. Existing words and context are preserved; generated question context links to the original test ID.
++- History and dictionary writes are atomic in the existing IndexedDB stores. Learning-data backups include the saved test snapshots; the database version remains unchanged. Deleting a history attempt does not remove previously mastered words.
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index d34647f..82918fd 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -433,12 +433,14 @@ let db = null,
+   roundAnswers = []
+ // The live round uses a local checkpoint; only finalized attempts enter history.
+ const aiProgress = window.languageTrainerAIProgress
++const savedTests = window.languageTrainerSavedTests
+ let aiSession = null,
+   pausedAI = null,
+   attemptId = null,
+   elapsedBeforeRound = 0,
+   selectedTab = 'dictionary',
+-  roundDelaySeconds = 0
++  roundDelaySeconds = 0,
++  fullAttempt = true
+ function openDatabase () {
+   return new Promise((resolve, reject) => {
+     const req = indexedDB.open(DB_NAME, DB_VERSION)
+@@ -810,6 +812,10 @@ function renderHistory () {
+     cell.append(details)
+     tr.append(cell)
+     const actions = element('td', '', 'history-actions')
++    if (savedTests.replayable(r, LANGUAGE)) {
++      const replay = makeButton(uiText("Retake test"), () => retakeSavedTest(r.id), 'history-retake')
++      actions.append(replay)
++    }
+     actions.append(
+       iconButton(
+         'trash',
+@@ -837,6 +843,7 @@ async function deleteHistoryRecord (id) {
+     await dbOperation('testHistory', 'readwrite', store => store.delete(id))
+     testHistory = testHistory.filter(r => r.id !== id)
+     $('storageWarning').hidden = true
++    render()
+     renderHistory()
+   } catch (err) {
+     storageFailure(err)
+@@ -1033,7 +1040,7 @@ function photoPreview (q) {
+   return img
+ }
+ // Read-only knowledge-base view. The persisted question stays attached to its
+-// dictionary word; test ownership will be introduced with saved AI tests.
++// dictionary word; mastered AI context also links to the saved test.
+ function renderStoredQuestion (w, q, questionIndex) {
+   const preview = element('div', '', 'question-preview' + (q.enabled === false ? ' is-disabled' : ''))
+   const content = element('div', '', 'preview-content')
+@@ -1057,6 +1064,10 @@ function renderStoredQuestion (w, q, questionIndex) {
+   if (q.distractors?.length) content.append(element('div', uiText("Saved incorrect options:") + " " + q.distractors.join(' / '), 'muted'))
+   if (q.note) content.append(element('div', uiText("Explanation:") + " " + q.note, 'preview-note'))
+   content.append(element('div', uiText("Created:") + " " + (creationDate(q.createdAt) ? dateText(q.createdAt) : uiText("unknown")), 'hint'))
++  if (q.sourceTestId) {
++    const record = testHistory.find(r => r.savedTest?.id === q.sourceTestId && savedTests.replayable(r, LANGUAGE))
++    if (record) content.append(makeButton(uiText("Retake test"), () => retakeSavedTest(record.id), 'history-retake'))
++  }
+   preview.append(content)
+   return preview
+ }
+@@ -1269,6 +1280,7 @@ function snapshotAIRound () {
+   return {
+     version: 1, language: LANGUAGE, id: attemptId, startedAt,
+     durationMs: elapsedBeforeRound + Math.max(0, Math.round(performance.now() - startedTick)),
++    testId: aiSession.testId, fullAttempt,
+     originalQueue: aiSession.queue, queue, answers: roundAnswers, delaySeconds: roundDelaySeconds
+   }
+ }
+@@ -1325,7 +1337,8 @@ async function resumeAIRound () {
+   if (!pausedAI || aiSession || writeBusy || switchingLanguage) return
+   const draft = pausedAI
+   pausedAI = null
+-  aiSession = { queue: draft.originalQueue }
++  aiSession = { queue: draft.originalQueue, testId: draft.testId || draft.id }
++  fullAttempt = draft.fullAttempt !== false && savedTests.sameTestQueue(draft.queue, draft.originalQueue)
+   queue = draft.queue
+   roundAnswers = draft.answers
+   const progress = aiProgress.restoreProgress(draft)
+@@ -1371,6 +1384,16 @@ function startAI (request, raw) {
+   aiSession = { queue: next }
+   beginAIRound(next)
+ }
++function retakeSavedTest (recordId) {
++  if (startedAt !== null || writeBusy || switchingLanguage || aiSession) { alert(uiText("Finish the current AI session first.")); return false }
++  if (pausedAI) { alert(uiText("Resume or discard your unfinished test first.")); return false }
++  const record = testHistory.find(r => r.id === recordId)
++  if (!savedTests.replayable(record, LANGUAGE)) return false
++  const test = record.savedTest
++  aiSession = { queue: test.queue, testId: test.id }
++  beginAIRound(aiSession.queue)
++  return true
++}
+ function clearAISession () {
+   if (!aiSession) return
+   cancelDelay()
+@@ -1382,7 +1405,8 @@ function clearAISession () {
+   roundDelaySeconds = 0
+   $('testRound').hidden = $('testResult').hidden = true
+ }
+-function beginAIRound (next) {
++function beginAIRound (next, isFullAttempt = true) {
++  fullAttempt = isFullAttempt
+   roundDelaySeconds = savedRoundPreferences.delay ? savedRoundPreferences.seconds : 0
+   $('restartTest').disabled = false
+   primeCelebrationAudio()
+@@ -1394,6 +1418,7 @@ function beginAIRound (next) {
+   roundAnswers = []
+   startedAt = new Date().toISOString()
+   attemptId = globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2)
++  if (!aiSession.testId) aiSession.testId = attemptId
+   elapsedBeforeRound = 0
+   startedTick = performance.now()
+   $('testResult').hidden = true
+@@ -1889,10 +1914,12 @@ async function finish () {
+   if (!checked && alternativeAnswer) check(false, true)
+   const record = aiProgress.makeHistoryRecord(snapshotAIRound())
+   const { answered, durationMs } = record
++  let saved
+   setWriteBusy(true)
+   try {
+-    await dbOperation('testHistory', 'readwrite', store => store.put(record))
+-    testHistory = [...testHistory.filter(item => item.id !== record.id), record]
++    saved = await savedTests.commitSavedAttempt(db, record, LANGUAGE)
++    testHistory = saved.history
++    words = saved.words
+   } catch (err) {
+     storageFailure(err)
+     alert(uiText("Could not save the test. Try finishing again."))
+@@ -1902,6 +1929,7 @@ async function finish () {
+   startedAt = null
+   removeRoundCheckpoint(record.id)
+   $('storageWarning').hidden = true
++  if (saved.changed) render()
+   renderHistory()
+   $('resultMeta').textContent =
+     dateText(record.startedAt) +
+@@ -1909,7 +1937,9 @@ async function finish () {
+     durationText(durationMs) +
+     ' · ' +
+     accuracy(correct, answered)
+-  $('resultSaveStatus').textContent = uiText("Saved to test history.")
++  $('resultSaveStatus').textContent = saved.mastered
++    ? uiText("Saved to test history. {0} new words added to your dictionary.", saved.added)
++    : uiText("Saved to test history.")
+   $('testRound').hidden = true
+   $('testResult').hidden = false
+   const alternativeCount = roundAnswers.filter(a => a.verdict === 'alternative').length
+@@ -1947,7 +1977,7 @@ $('restartTest').addEventListener('click', () => {
+ $('retryMistakes').addEventListener('click', () => {
+   if (!aiSession) return
+   const next = errors.map(({answer, ...word}) => word)
+-  if (next.length) beginAIRound(next)
++  if (next.length) beginAIRound(next, false)
+ })
+ $('backToSetup').addEventListener('click', () => {
+   clearAISession()
+diff --git a/src/components/training/TrainingWordSource.jsx b/src/components/training/TrainingWordSource.jsx
+index b3ec0c5..76ccdd9 100644
+--- a/src/components/training/TrainingWordSource.jsx
++++ b/src/components/training/TrainingWordSource.jsx
+@@ -31,7 +31,7 @@ export default function TrainingWordSource({ mode, onMode, draft, onDraft, count
+       <ManualWordRows draft={draft} onDraft={onDraft} busy={busy} language={language} error={error} />
+       <div id="training-word-source-status" className={error ? 'bad' : 'training-source-count'} aria-live="polite">{error || uiText('{0} / {1} unique words', count, AI_MAX_WORDS)}</div>
+       <p className="hint" id="training-word-source-hint">{uiText('Press Enter to add a new field. Paste a list to fill multiple fields at once.')}</p>
+-      <p className="hint">{uiText('This list is for the current test only. It does not change your dictionary.')}</p>
++      <p className="hint">{uiText('Words are added to the dictionary only after a perfect full retake.')}</p>
+     </div>}
+   </section>;
+ }
+diff --git a/src/i18n/de.js b/src/i18n/de.js
+index 5c91030..bcb4122 100644
+--- a/src/i18n/de.js
++++ b/src/i18n/de.js
+@@ -567,4 +567,8 @@ export default Object.freeze({
+   "Paused time is excluded for new AI tests. Words shows tested / planned words. History may include attempts ended early.": "Bei neuen KI-Tests zählt die Pausenzeit nicht mit. Wörter zeigt geprüfte / geplante Wörter. Der Verlauf kann vorzeitig beendete Versuche enthalten.",
+   "Paste the prompt into your chat, send it and return here with the JSON. Settings changes apply after generating a new prompt. Import the response before reloading the page.": "Füge den Prompt in deinen Chat ein, sende ihn und kehre mit dem JSON hierher zurück. Änderungen gelten nach erneuter Generierung. Importiere die Antwort vor dem Neuladen.",
+   "Changing the interface language reloads the page. Started tests can be resumed, but unimported prompts will be lost. Continue?": "Beim Ändern der Oberflächensprache wird die Seite neu geladen. Begonnene Tests können fortgesetzt werden, aber nicht importierte Prompts gehen verloren. Fortfahren?",
++  "Retake a saved AI test at any time. Newest attempts first.": "Wiederhole einen gespeicherten KI-Test jederzeit. Neueste Versuche zuerst.",
++  "Words are added to the dictionary only after a perfect full retake.": "Wörter werden erst nach einer vollständigen Wiederholung mit 100 % richtigen Zielantworten zum Wörterbuch hinzugefügt.",
++  "Saved to test history. {0} new words added to your dictionary.": "Im Testverlauf gespeichert. {0} neue Wörter zum Wörterbuch hinzugefügt.",
++  "{0}: invalid saved AI test {1}.": "{0}: ungültiger gespeicherter KI-Test {1}.",
+ });
+diff --git a/src/i18n/uk.js b/src/i18n/uk.js
+index f88625b..5d13035 100644
+--- a/src/i18n/uk.js
++++ b/src/i18n/uk.js
+@@ -567,4 +567,8 @@ export default Object.freeze({
+   "Paused time is excluded for new AI tests. Words shows tested / planned words. History may include attempts ended early.": "Для нових AI-тестів час пауз не враховується. Слова — перевірені / заплановані. Історія може містити достроково завершені спроби.",
+   "Paste the prompt into your chat, send it and return here with the JSON. Settings changes apply after generating a new prompt. Import the response before reloading the page.": "Встав промпт у чат, надішли його й повернись сюди з JSON. Зміни налаштувань діють після нової генерації. Імпортуй відповідь перед оновленням сторінки.",
+   "Changing the interface language reloads the page. Started tests can be resumed, but unimported prompts will be lost. Continue?": "Зміна мови інтерфейсу перезавантажить сторінку. Розпочаті тести можна продовжити, але неімпортовані промпти буде втрачено. Продовжити?",
++  "Retake a saved AI test at any time. Newest attempts first.": "Повторно проходь збережені AI-тести в будь-який час. Найновіші спроби — першими.",
++  "Words are added to the dictionary only after a perfect full retake.": "Слова додаються до словника лише після повного повторного проходження зі 100% правильних цільових відповідей.",
++  "Saved to test history. {0} new words added to your dictionary.": "Збережено в історії. Нових слів додано до словника: {0}.",
++  "{0}: invalid saved AI test {1}.": "{0}: недійсний збережений AI-тест {1}.",
+ });
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+index e7ecb0e..a20386f 100644
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -1,5 +1,6 @@
+ import * as studyLanguage from "./services/studyLanguage.js";
+ import { uiText, uiLocale, partOfSpeechOptions } from "./i18n/index.js";
++import * as savedAITests from "./services/savedAITests.js";
+ import * as aiSessionProgress from "./services/aiSessionProgress.js";
+ import { makeAIQueue } from './services/aiTraining.js';
+ import { getQuestionTypes, migrateStoredWords, questionComponents, combinedPrompt, questionParts, questionPhotos } from './services/questionTypes.js';
+@@ -12,6 +13,7 @@ export function loadLegacy() {
+   window.languageTrainerI18n = Object.freeze({ uiText, uiLocale, partOfSpeechOptions });
+   window.languageTrainerAI = Object.freeze({ makeAIQueue });
+   window.languageTrainerAIProgress = aiSessionProgress;
++  window.languageTrainerSavedTests = savedAITests;
+   window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords, questionComponents, combinedPrompt, questionParts, questionPhotos });
+   if (!loading) {
+     loading = (async () => {
+@@ -21,7 +23,7 @@ export function loadLegacy() {
+           const legacyUrl = new URL(`legacy/${file}`, document.baseURI);
+           if (file === 'script.js') legacyUrl.searchParams.set('ui', 'word-info-correct-alternatives-1');
+           if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'multi-question-components-2');
+-          legacyUrl.searchParams.set('trainingSession', '4');
++          legacyUrl.searchParams.set('trainingSession', '5');
+           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
+           legacyUrl.searchParams.set('i18n', '1');
+           legacyUrl.searchParams.set('settingsPages', '1');
+diff --git a/src/pages/AITraining.jsx b/src/pages/AITraining.jsx
+index 8c430b1..ae754c2 100644
+--- a/src/pages/AITraining.jsx
++++ b/src/pages/AITraining.jsx
+@@ -166,7 +166,7 @@ export default function AITraining() {
+       {request && !automatic && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Import exercises")}</h2>{questions && <button type="button" className="primary" disabled={busy || photoBusy || hasPaused} onClick={startRun}>{uiText("Start AI test ·") + " "}{questions.length}</button>}</div>
+         <div className="actions"><button type="button" onClick={()=>validate(raw)} disabled={busy || photoBusy || !raw.trim()}>{uiText("Validate and import")}</button><label className="ai-upload">{uiText("Upload JSON")}<input type="file" accept=".json,application/json,text/plain" disabled={busy || photoBusy} onChange={fileImport}/></label></div>
+         <label htmlFor="aiJSON">{uiText("Paste the JSON response")}</label><textarea id="aiJSON" rows={6} value={raw} disabled={busy || photoBusy} onChange={e=>{setRaw(e.target.value);setQuestions(null);setNotice('');setError('');}} spellCheck={false} placeholder="{ ... }" />
+-        <p className="hint">{uiText("Import does not add or modify words in the dictionary.")}</p>
++        <p className="hint">{uiText("Words are added to the dictionary only after a perfect full retake.")}</p>
+       </div>}
+       <div className="ai-training training-home">
+         <TrainingPresetGrid manualCount={manual ? manualInput.words.length : null}
+diff --git a/src/pages/History.jsx b/src/pages/History.jsx
+index 80c6f35..6426b1e 100644
+--- a/src/pages/History.jsx
++++ b/src/pages/History.jsx
+@@ -11,7 +11,7 @@ export default function History() {
+           <h2>{uiText("Test history")}</h2>
+           <span className="badge">{uiText("IndexedDB · local")}</span>
+         </div>
+-        <p className="muted">{uiText("Completed and ended AI tests appear here. Newest attempts first.")}</p>
++        <p className="muted">{uiText("Retake a saved AI test at any time. Newest attempts first.")}</p>
+         <div className="history-summary">
+           <div className="history-stat">
+             <strong id="historyCount">0</strong>
+diff --git a/src/services/aiSessionProgress.js b/src/services/aiSessionProgress.js
+index 70053af..50a3cb3 100644
+--- a/src/services/aiSessionProgress.js
++++ b/src/services/aiSessionProgress.js
+@@ -1,3 +1,4 @@
++import { validSavedTest, sameTestQueue } from './savedAITests.js';
+ import { studyStorageKey } from './studyLanguage.js';
+ 
+ // A checkpoint is local to one study language and one attempt. Finished attempts
+@@ -16,6 +17,8 @@ const validAnswer = (answer, word) => answer && answer.term === word.term &&
+ 
+ export function validCheckpoint(value, language) {
+   return value?.version === 1 && value.language === language && text(value.id) && !!value.id &&
++    (value.testId === undefined || (text(value.testId) && !!value.testId)) &&
++    (value.fullAttempt === undefined || typeof value.fullAttempt === 'boolean') &&
+     text(value.startedAt) && Number.isFinite(Date.parse(value.startedAt)) &&
+     Number.isSafeInteger(value.durationMs) && value.durationMs >= 0 &&
+     Array.isArray(value.originalQueue) && value.originalQueue.length > 0 && value.originalQueue.length <= 100 && value.originalQueue.every(validWord) &&
+@@ -46,7 +49,10 @@ export function removeCheckpoint(storage, language, id) {
+ }
+ 
+ export function makeHistoryRecord(checkpoint, finishedAt = new Date().toISOString()) {
++  const savedTest = {version:1, id:checkpoint.testId || checkpoint.id, language:checkpoint.language, queue:checkpoint.originalQueue};
++  const fullAttempt = checkpoint.fullAttempt !== false && sameTestQueue(checkpoint.queue, checkpoint.originalQueue);
+   return {
++    ...(validSavedTest(savedTest, checkpoint.language) ? {savedTest, fullAttempt} : {}),
+     id: checkpoint.id, mode: 'ai-training', startedAt: checkpoint.startedAt, finishedAt,
+     durationMs: checkpoint.durationMs, total: checkpoint.queue.length,
+     answered: checkpoint.answers.length, correct: checkpoint.answers.filter(a => a.ok).length,
+diff --git a/src/services/aiTraining.js b/src/services/aiTraining.js
+index 2be6897..08201e4 100644
+--- a/src/services/aiTraining.js
++++ b/src/services/aiTraining.js
+@@ -137,7 +137,7 @@ export function makeAIQueue(request, raw) {
+   const exercises = parseAIExercises(raw, request);
+   return exercises.map((exercise, i) => {
+     const word = request.words[i];
+-    return { id: word.id, term: word.term, tags: [...word.tags], extraInfo: word.extraInfo,
++    return { id: word.id, term: word.term, tags: [...word.tags], partOfSpeech: word.partOfSpeech, extraInfo: word.extraInfo,
+       q: { type: request.type, prompt: exercise.prompt, answers: [exercise.expectedAnswer, ...exercise.acceptedAlternatives],
+         // Unmarked alternatives use the shared yellow, valid-but-not-target verdict.
+         distractors: [...exercise.distractors], note: exercise.explanation,
+diff --git a/src/services/backup.js b/src/services/backup.js
+index a49419a..dee55bb 100644
+--- a/src/services/backup.js
++++ b/src/services/backup.js
+@@ -1,3 +1,4 @@
++import { validSavedTest } from './savedAITests.js';
+ import { STUDY_DATABASES as DATABASES, studyStorageKey as key } from "./studyLanguage.js";
+ import { uiText } from "../i18n/index.js";
+ import { isQuestionType, migrateStoredWords, combinationError } from './questionTypes.js';
+@@ -51,6 +52,10 @@ function validateLanguage(d, lang) {
+     // Historical AI records are not consumed by the ordinary statistics UI.
+     if (r.mode === 'ai-c1') continue;
+     assert(date(r.startedAt) && date(r.finishedAt) && integer(r.durationMs) && integer(r.total) && integer(r.answered) && integer(r.correct) && r.correct <= r.answered && r.answered <= r.total && Array.isArray(r.answers) && r.answers.length === r.answered, uiText("{0}: corrupted test {1}.", lang, r.id));
++    if (r.savedTest !== undefined) {
++      assert(r.mode === 'ai-training' && validSavedTest(r.savedTest, lang.toLowerCase()) && typeof r.fullAttempt === 'boolean' &&
++        (!r.fullAttempt || (r.total === r.savedTest.queue.length && r.answers.every((a,i) => a?.term === r.savedTest.queue[i].term))), uiText("{0}: invalid saved AI test {1}.", lang, r.id));
++    }
+     for (const a of r.answers) assert(obj(a) && text(a.term) && str(a.type) && str(a.prompt) && str(a.answer) && strings(a.accepted) && typeof a.ok === 'boolean' && (!a.photo || photo(a.photo)) && (a.photos === undefined || (Array.isArray(a.photos) && a.photos.length <= 6 && a.photos.every(photo))), uiText("{0}: corrupted answer in test {1}.", lang, r.id));
+     assert(r.answers.filter(a=>a.ok).length === r.correct, uiText("{0}: correct answer count mismatch in test {1}.", lang, r.id));
+   }
+diff --git a/src/services/savedAITests.js b/src/services/savedAITests.js
+new file mode 100644
+index 0000000..97d58fa
+--- /dev/null
++++ b/src/services/savedAITests.js
+@@ -0,0 +1,98 @@
++// A test is identified independently of its attempts. Keep a complete snapshot
++// in history so replay and learning-data backups need no new IndexedDB store.
++const string = value => typeof value === 'string';
++const text = value => string(value) && !!value.trim();
++const strings = value => Array.isArray(value) && value.every(string);
++const termKey = value => value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
++const parts = ['verb','noun','adjective','adverb','pronoun','preposition','conjunction','determiner','numeral','interjection','phrase','other'];
++export function validTestQueue(queue) {
++  return Array.isArray(queue) && queue.length > 0 && queue.length <= 100 && queue.every(w =>
++    w && text(w.id) && text(w.term) && strings(w.tags) && (w.extraInfo === undefined || string(w.extraInfo)) &&
++    (w.partOfSpeech === undefined || string(w.partOfSpeech)) && w.q &&
++    ['gap','definition'].includes(w.q.type) && text(w.q.prompt) && strings(w.q.answers) && w.q.answers.length > 0 && w.q.answers.every(text) &&
++    strings(w.q.distractors) && string(w.q.note) && ['standard','tiles','typed'].includes(w.q.autoMechanic) &&
++    (w.q.correctAlternatives === undefined || strings(w.q.correctAlternatives)) &&
++    !w.q.photo && !w.q.components && !w.q.secondaryType);
++}
++export function validSavedTest(test, language) {
++  return ['de','en'].includes(language) && test?.version === 1 && test.language === language && text(test.id) && validTestQueue(test.queue);
++}
++export function sameTestQueue(a, b) {
++  // Old checkpoints may lack a full-round flag. Compare the ordered original
++  // items to the current round; a retry of only mistakes must not count.
++  return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((w,i) =>
++    w.id === b[i]?.id && w.term === b[i]?.term && JSON.stringify(w.q) === JSON.stringify(b[i]?.q));
++}
++export function replayable(record, language) {
++  return record?.mode === 'ai-training' && validSavedTest(record.savedTest, language);
++}
++export function fullCompletion(record) {
++  return record?.fullAttempt === true && record.total === record.savedTest?.queue.length && record.answered === record.total &&
++    Array.isArray(record.answers) && record.answers.length === record.total &&
++    record.answers.every((a,i) => a?.term === record.savedTest.queue[i].term);
++}
++export function masteredOnAttempt(record, history, language) {
++  return replayable(record, language) && fullCompletion(record) && record.correct === record.total &&
++    record.answers.every(a => a.ok === true && a.verdict === 'exact') &&
++    history.some(previous => previous.id !== record.id && replayable(previous, language) &&
++      previous.savedTest.id === record.savedTest.id && sameTestQueue(previous.savedTest.queue, record.savedTest.queue) && fullCompletion(previous));
++}
++// Preserve existing words and context. Only an eligible full retake may add
++// vocabulary; each saved test contributes its questions at most once per word.
++export function mergeMasteredWords(words, record) {
++  const next = words.slice(), byTerm = new Map(next.map((w,i) => [termKey(w.term), i]));
++  const ids = new Set(next.map(w => w.id));
++  let added = 0, changed = false;
++  for (const [i, source] of record.savedTest.queue.entries()) {
++    const key = termKey(source.term);
++    const index = byTerm.get(key);
++    const q = { type: source.q.type, prompt: source.q.prompt, answers: [...source.q.answers],
++      distractors: [...source.q.distractors], note: source.q.note, enabled: true,
++      ...(source.q.correctAlternatives ? { correctAlternatives: [...source.q.correctAlternatives] } : {}),
++      ...(source.q.answerFormPreset ? { answerFormPreset: source.q.answerFormPreset } : {}),
++      createdAt: record.finishedAt, sourceTestId: record.savedTest.id, sourceQuestionIndex: i };
++    if (index !== undefined) {
++      const existing = next[index];
++      if (existing.questions.some(old => old.sourceTestId === q.sourceTestId && old.sourceQuestionIndex === i)) continue;
++      next[index] = {...existing, questions: [...existing.questions, q]};
++    } else {
++      let id = `ai-word:${record.savedTest.id}:${i}`;
++      while (ids.has(id)) id += '-';
++      ids.add(id); byTerm.set(key,next.length);
++      next.push({ id, term: source.term, tags: [...source.tags], partOfSpeech: parts.includes(source.partOfSpeech) ? source.partOfSpeech : '',
++        createdAt: record.finishedAt, questions: [q], ...(source.extraInfo ? {extraInfo:source.extraInfo} : {}) });
++      added++;
++    }
++    changed = true;
++  }
++  return {words:changed ? next : words, added, changed};
++}
++// One transaction reads current history/dictionary and commits both together.
++// This also prevents lost dictionary updates when two tabs finish near each other.
++export function commitSavedAttempt(db, record, language) {
++  return new Promise((resolve,reject) => {
++    const tx = db.transaction(['testHistory','dictionary'], 'readwrite');
++    const historyStore = tx.objectStore('testHistory'), dictionaryStore = tx.objectStore('dictionary');
++    const h = historyStore.getAll(), d = dictionaryStore.get('current');
++    let result, failure;
++    tx.oncomplete = () => resolve(result);
++    tx.onabort = () => reject(failure || tx.error || new Error('Could not save AI attempt'));
++    let reads = 0;
++    const completeRead = () => {
++      if (++reads !== 2) return;
++      try {
++        const history = h.result, state = d.result || {words:[]};
++        if (!Array.isArray(state.words)) throw new Error('Invalid dictionary');
++        // If a committed attempt is retried after an interrupted UI update,
++        // keep the original result, and do not promote vocabulary twice.
++        if (history.some(r => r.id === record.id)) { result = {history, words:state.words, added:0, mastered:false, changed:false}; return; }
++        const mastered = masteredOnAttempt(record,history,language);
++        const merged = mastered ? mergeMasteredWords(state.words, record) : {words:state.words,added:0,changed:false};
++        historyStore.put(record);
++        if (merged.changed) dictionaryStore.put({...state, words:merged.words},'current');
++        result = {history:[...history,record], ...merged, mastered};
++      } catch (error) { failure = error; tx.abort(); }
++    };
++    h.onsuccess = d.onsuccess = completeRead;
++  });
++}
+diff --git a/src/styles.css b/src/styles.css
+index 3e6311a..a656622 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -2199,3 +2199,17 @@ nav {
+   #dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary::after { transition: none; }
+ }
+ 
++
++/* History replay is independent of deleting an attempt. */
++.history-retake {
++  color: #087d73;
++  background: #e4f4f1;
++  border: 1px solid #cce5e1;
++  border-radius: 8px;
++  padding: 7px 11px;
++  font-weight: 600;
++  margin-inline-end: 6px;
++  cursor: pointer;
++}
++.history-retake:hover { background: #d3ebe6; }
++.history-retake:focus-visible { outline: 2px solid #087d73; outline-offset: 2px; }
+diff --git a/tests/saved-ai-tests.test.mjs b/tests/saved-ai-tests.test.mjs
+new file mode 100644
+index 0000000..5d0b2ad
+--- /dev/null
++++ b/tests/saved-ai-tests.test.mjs
+@@ -0,0 +1,70 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { validSavedTest, replayable, masteredOnAttempt, mergeMasteredWords, commitSavedAttempt } from '../src/services/savedAITests.js';
++import { makeHistoryRecord } from '../src/services/aiSessionProgress.js';
++import { validateBackup } from '../src/services/backup.js';
++const date='2026-12-10T12:00:00.000Z';
++const queue=[{id:'manual-1',term:'in Betracht ziehen',tags:[],partOfSpeech:'phrase',q:{type:'definition',prompt:'etwas erwägen',answers:['in Betracht ziehen'],distractors:[],note:'',autoMechanic:'typed'}}];
++function record(id, verdict='exact', props={}) {
++  return makeHistoryRecord({id,testId:'test-1',language:'de',startedAt:date,durationMs:1000,originalQueue:queue,queue,
++    answers:[{term:queue[0].term,type:'definition',prompt:queue[0].q.prompt,accepted:queue[0].q.answers,answer:verdict==='exact'?queue[0].term:'other',ok:verdict!=='wrong',verdict}], ...props},date);
++}
++test('only the same fully completed test is eligible for mastery',()=>{
++  const second=record('2');
++  assert.equal(masteredOnAttempt(second,[],'de'),false);
++  assert.equal(masteredOnAttempt(second,[record('1','wrong')],'de'),true);
++  assert.equal(masteredOnAttempt(second,[record('1','wrong',{testId:'test-2'})],'de'),false);
++  assert.equal(masteredOnAttempt(second,[record('1','wrong',{answers:[]})],'de'),false);
++  assert.equal(masteredOnAttempt(second,[record('1','wrong',{fullAttempt:false})],'de'),false);
++  assert.equal(masteredOnAttempt(second,[second],'de'),false);
++  assert.equal(masteredOnAttempt(second,[record('1')],'en'),false);
++  assert.equal(masteredOnAttempt(record('2','alternative'),[record('1')],'de'),false);
++});
++test('word merge keeps existing metadata and avoids duplicates on repeat and case differences',()=>{
++  const old=[{id:'old',term:'In Betracht ziehen',tags:['existing'],partOfSpeech:'phrase',createdAt:date,questions:[{type:'definition',prompt:'old',answers:['old'],note:''}]}];
++  const r=record('2'); const result=mergeMasteredWords(old,r);
++  assert.equal(result.added,0); assert.equal(result.words.length,1);
++  assert.equal(result.words[0].id,'old'); assert.deepEqual(result.words[0].tags,['existing']);
++  assert.equal(result.words[0].questions.length,2); assert.equal(old[0].questions.length,1);
++  assert.equal(result.words[0].questions[1].sourceTestId,'test-1');
++  assert.equal(mergeMasteredWords(result.words,r).changed,false);
++  const added=mergeMasteredWords([],r); assert.equal(added.added,1);
++  assert.equal(added.words[0].partOfSpeech,'phrase');
++});
++test('learning backups retain the replay payload and reject malformed or cross-language test snapshots',()=>{
++  const r=record('2'); const {words}=mergeMasteredWords([],r);
++  const backup={format:'language-trainer-data',version:1,exportedAt:date,languages:{de:{words,testHistory:[record('1'),r]},en:{words:[],testHistory:[]}}};
++  const restored=validateBackup(JSON.parse(JSON.stringify(backup)));
++  assert.deepEqual(restored.languages.de,backup.languages.de);
++  assert.equal(replayable(restored.languages.de.testHistory[1],'de'),true);
++  for(const mutate of [b=>b.languages.de.testHistory[1].savedTest.language='en',b=>b.languages.de.testHistory[1].savedTest.queue=[],b=>b.languages.de.testHistory[1].fullAttempt='true']){
++    const bad=structuredClone(backup); mutate(bad); assert.throws(()=>validateBackup(bad),/invalid saved AI test/);
++  }
++  assert.equal(validSavedTest(r.savedTest,'en'),false);
++});
++// Controlled asynchronous transaction fixture: pending writes are committed only
++// after all requests succeed, as with a real IndexedDB transaction.
++function database(history=[], words=[], fail=false){
++  const state={history:structuredClone(history),dictionary:{words:structuredClone(words)}};
++  return {state,transaction(stores,mode){
++    assert.deepEqual(stores,['testHistory','dictionary']); assert.equal(mode,'readwrite');
++    const pending=structuredClone(state); let aborted=false;
++    const tx={abort(){aborted=true;queueMicrotask(()=>tx.onabort());},objectStore(name){
++      if(name==='testHistory')return {getAll(){const req={result:pending.history.slice()};queueMicrotask(()=>req.onsuccess());return req;},put(r){pending.history.push(structuredClone(r));}};
++      return {get(key){assert.equal(key,'current');const req={result:pending.dictionary};queueMicrotask(()=>req.onsuccess());return req;},put(value,key){assert.equal(key,'current');if(fail)throw Error('quota');pending.dictionary=structuredClone(value);}};
++    }};
++    setTimeout(()=>{if(!aborted){Object.assign(state,pending);tx.oncomplete();}},0);
++    return tx;
++  }};
++}
++test('history and promoted dictionary words commit together and duplicate attempt IDs are idempotent',async()=>{
++  const db=database([record('1','wrong')]); const r=record('2');
++  const result=await commitSavedAttempt(db,r,'de');
++  assert.equal(result.mastered,true); assert.equal(db.state.history.length,2); assert.equal(db.state.dictionary.words.length,1);
++  const duplicate=await commitSavedAttempt(db,r,'de'); assert.equal(duplicate.changed,false); assert.equal(db.state.history.length,2);
++});
++test('dictionary write failure does not leave a committed attempt or partial vocabulary',async()=>{
++  const db=database([record('1','wrong')],[],true);
++  await assert.rejects(commitSavedAttempt(db,record('2'),'de'),/quota/);
++  assert.equal(db.state.history.length,1); assert.equal(db.state.dictionary.words.length,0);
++});
+diff --git a/tests/training-session.test.mjs b/tests/training-session.test.mjs
+index e50d6bd..3adb0ed 100644
+--- a/tests/training-session.test.mjs
++++ b/tests/training-session.test.mjs
+@@ -1,3 +1,4 @@
++import * as savedAITests from '../src/services/savedAITests.js';
+ import * as aiSessionProgress from '../src/services/aiSessionProgress.js';
+ import { validateBackup } from '../src/services/backup.js';
+ import { uiText, uiLocale, partOfSpeechOptions } from "../src/i18n/index.js";
+@@ -38,7 +39,15 @@ function runtime(language = 'de', settings = {}) {
+   const events = [], calls = { questions: 0, history: 0, writes: 0, records: [], alerts: [], fail: false };
+   const context = vm.createContext({ uiText, uiLocale,
+     $: id => nodes.get(id) || null, LANGUAGE: language, TYPES: getQuestionTypes(language === 'en'),
+-    window: { languageTrainerAIProgress: aiSessionProgress, languageTrainerAI: { makeAIQueue }, dispatchEvent: event => events.push(event.detail) },
++    window: { languageTrainerAIProgress: aiSessionProgress, languageTrainerSavedTests: {...savedAITests, async commitSavedAttempt(db,record,language) {
++      calls.writes++; if (calls.fail) throw new Error('write failed');
++      const history = JSON.parse(run('JSON.stringify(testHistory)')), words = JSON.parse(run('JSON.stringify(words)'));
++      if (history.some(r => r.id === record.id)) return {history,words,added:0,mastered:false,changed:false};
++      const mastered = savedAITests.masteredOnAttempt(record,history,language);
++      const merged = mastered ? savedAITests.mergeMasteredWords(words,record) : {words,added:0,changed:false};
++      calls.records.push(JSON.parse(JSON.stringify(record)));
++      return {history:[...history,record],...merged,mastered};
++    }}, languageTrainerAI: { makeAIQueue }, dispatchEvent: event => events.push(event.detail) },
+     CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
+     localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: key => stored.delete(key) },
+     performance: { now: () => 100 }, languageKey: key => key, confirm: () => true,
+@@ -323,3 +332,89 @@ test('new AI history contributes to daily statistics without changing dictionary
+   assert.equal(vm.runInContext('learningData().items.length',ctx),2);
+   assert.deepEqual(dictionary,[{term:'unrelated',tags:[]}]);
+ });
++
++for (const language of ['de','en']) {
++  test(`saved full test can be replayed after reload and promotes vocabulary only on a perfect retake (${language})`, async () => {
++    const first = runtime(language);
++    const { request, raw } = fixture(language,'mixed');
++    first.run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
++    recordAnswer(first.run,'exact'); recordAnswer(first.run,'wrong');
++    await first.run('finish()');
++    const original = first.calls.records[0];
++    assert.equal(original.fullAttempt,true);
++    assert.equal(original.savedTest.queue.length,2);
++    assert.equal(first.run('words.length'),0);
++    const second = reloadFrom(first,language);
++    second.run(`testHistory = ${JSON.stringify([original])}`);
++    assert.equal(second.run(`retakeSavedTest(${JSON.stringify(original.id)})`),true);
++    assert.notEqual(second.run('attemptId'),original.id);
++    assert.equal(second.run('aiSession.testId'),original.savedTest.id);
++    assert.deepEqual(JSON.parse(second.run('JSON.stringify(queue)')),original.savedTest.queue);
++    assert.equal(second.run('correct'),0);
++    recordAnswer(second.run,'exact');
++    second.run('pauseAIRound()');
++    await second.run('resumeAIRound()');
++    assert.equal(second.run('aiSession.testId'),original.savedTest.id);
++    recordAnswer(second.run,'exact');
++    assert.equal(await second.run('finish()'),true);
++    assert.equal(second.run('words.length'),2);
++    assert.equal(second.run('testHistory.length'),2);
++    assert.match(second.nodes.get('resultSaveStatus').textContent,/2 new words/);
++    const words = JSON.parse(second.run('JSON.stringify(words)'));
++    assert.ok(words.every(w=>w.questions.length===1 && w.questions[0].sourceTestId===original.savedTest.id));
++    second.nodes.get('restartTest').click();
++    recordAnswer(second.run,'exact'); recordAnswer(second.run,'exact');
++    await second.run('finish()');
++    assert.deepEqual(JSON.parse(second.run('JSON.stringify(words)')),words);
++  });
++}
++
++test('ended-early attempt retains every original question, but does not count as a completed mastery attempt', async () => {
++  const r = runtime('en');
++  const {request,raw}=fixture('en');
++  r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
++  recordAnswer(r.run,'exact'); await r.run('finish()');
++  assert.equal(r.calls.records[0].answered,1);
++  assert.equal(r.calls.records[0].savedTest.queue.length,2);
++  r.nodes.get('backToSetup').click();
++  assert.equal(r.run(`retakeSavedTest(${JSON.stringify(r.calls.records[0].id)})`),true);
++  recordAnswer(r.run,'exact'); recordAnswer(r.run,'exact'); await r.run('finish()');
++  assert.equal(r.run('words.length'),0);
++  r.nodes.get('restartTest').click();
++  recordAnswer(r.run,'exact'); recordAnswer(r.run,'exact'); await r.run('finish()');
++  assert.equal(r.run('words.length'),2);
++});
++
++test('mistakes-only retry cannot promote words even if its queue contains every original question', async () => {
++  const r = runtime('en'); const {request,raw}=fixture('en');
++  r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
++  recordAnswer(r.run,'wrong'); recordAnswer(r.run,'wrong'); await r.run('finish()');
++  r.nodes.get('retryMistakes').click();
++  recordAnswer(r.run,'exact'); recordAnswer(r.run,'exact'); await r.run('finish()');
++  assert.equal(r.calls.records[1].fullAttempt,false);
++  assert.equal(r.run('words.length'),0);
++});
++
++test('a yellow alternative is not mastery, even if the existing history accuracy is 100%', async () => {
++  const r = runtime('en'); const {request,raw}=fixture('en');
++  r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
++  recordAnswer(r.run,'exact'); recordAnswer(r.run,'exact'); await r.run('finish()');
++  assert.equal(r.run('words.length'),0);
++  r.nodes.get('restartTest').click();
++  recordAnswer(r.run,'exact'); recordAnswer(r.run,'alternative'); await r.run('finish()');
++  assert.equal(r.calls.records[1].correct,2);
++  assert.equal(r.run('words.length'),0);
++});
++
++test('retake is blocked while another test is paused and old records cannot be replayed', async () => {
++  const r=runtime('de'); const {request,raw}=fixture('de');
++  r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
++  recordAnswer(r.run,'exact'); await r.run('finish()');
++  r.nodes.get('backToSetup').click();
++  r.run('testHistory.push({id:"legacy",mode:"ai-training"})');
++  assert.equal(r.run('retakeSavedTest("legacy")'),false);
++  r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
++  r.run('pauseAIRound()');
++  assert.equal(r.run(`retakeSavedTest(${JSON.stringify(r.calls.records[0].id)})`),false);
++  assert.ok(r.run('pausedAI'));
++});

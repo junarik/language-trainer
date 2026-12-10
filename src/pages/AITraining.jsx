@@ -166,7 +166,7 @@ export default function AITraining() {
       {request && !automatic && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Import exercises")}</h2>{questions && <button type="button" className="primary" disabled={busy || photoBusy || hasPaused} onClick={startRun}>{uiText("Start AI test ·") + " "}{questions.length}</button>}</div>
         <div className="actions"><button type="button" onClick={()=>validate(raw)} disabled={busy || photoBusy || !raw.trim()}>{uiText("Validate and import")}</button><label className="ai-upload">{uiText("Upload JSON")}<input type="file" accept=".json,application/json,text/plain" disabled={busy || photoBusy} onChange={fileImport}/></label></div>
         <label htmlFor="aiJSON">{uiText("Paste the JSON response")}</label><textarea id="aiJSON" rows={6} value={raw} disabled={busy || photoBusy} onChange={e=>{setRaw(e.target.value);setQuestions(null);setNotice('');setError('');}} spellCheck={false} placeholder="{ ... }" />
-        <p className="hint">{uiText("Import does not add or modify words in the dictionary.")}</p>
+        <p className="hint">{uiText("Words are added to the dictionary only after a perfect full retake.")}</p>
       </div>}
       <div className="ai-training training-home">
         <TrainingPresetGrid manualCount={manual ? manualInput.words.length : null}

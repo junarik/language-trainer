@@ -162,7 +162,7 @@ References: https://developers.openai.com/siwc/token-sharing-open-source/sign-in
 
 ### Practice with a pasted word list
 
-In AI Training, select **Enter new words** and enter one word or expression in each numbered field (1–100 unique terms). Press Enter to add and focus the next field, use × to remove a field, or paste a multiline list to fill separate fields. Then select any available training mode. The full explicit list is used instead of the mode's dictionary filters and word count; question type, answer mechanics and answer-option preferences still apply. The connected ChatGPT and manual JSON flows share the same validator and test runner. The pasted list is session-only and does not create or modify dictionary entries; the existing dictionary-based selection is unchanged.
+In AI Training, select **Enter new words** and enter one word or expression in each numbered field (1–100 unique terms). Press Enter to add and focus the next field, use × to remove a field, or paste a multiline list to fill separate fields. Then select any available training mode. The full explicit list is used instead of the mode's dictionary filters and word count; question type, answer mechanics and answer-option preferences still apply. The connected ChatGPT and manual JSON flows share the same validator and test runner. The pasted list does not create dictionary entries immediately. Words are promoted only after a perfect full retake; the existing dictionary-based selection is unchanged.
 
 ### Import vocabulary from a photo
 
@@ -176,3 +176,9 @@ In **AI Training → Enter new words**, choose **Import words from image** (JPEG
 - **End test** saves the checked answers so far after confirmation. A completed test, retake or mistake-review round is recorded separately in the existing IndexedDB `testHistory` store, with a stable attempt ID and `mode: ai-training`. Daily goal, test history, accuracy and word ranking use these records. A failed database write does not clear the attempt; retry finishing it. Old history and dictionary data are untouched.
 - Finished attempts are included in the existing learning-data backup. Unfinished checkpoints are local-only and not included in backups. This is attempt persistence, not the future saved-test library or persistent Review Mistakes preset.
 - `src/services/aiSessionProgress.js` validates checkpoints and creates history records; the legacy controller coordinates the UI and existing IndexedDB transaction. `PausedTraining.jsx` is shared by the AI Training and History pages.
+
+### Replay saved AI tests and vocabulary mastery
+
+- History records created from stage 03N onward store the original AI test snapshot, including unanswered questions. **Retake test** starts a fresh attempt of that same test without calling ChatGPT. Each attempt keeps a unique ID and shares the original test ID. Older result-only records remain visible but cannot be replayed.
+- A test promotes its words to Dictionary on its second or later fully completed attempt only if every answer is graded exact (no mistakes, skips or yellow alternatives). The first completed attempt need not be perfect. Early exits, pausing and mistakes-only rounds do not qualify. Existing words and context are preserved; generated question context links to the original test ID.
+- History and dictionary writes are atomic in the existing IndexedDB stores. Learning-data backups include the saved test snapshots; the database version remains unchanged. Deleting a history attempt does not remove previously mastered words.

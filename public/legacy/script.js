@@ -433,12 +433,14 @@ let db = null,
   roundAnswers = []
 // The live round uses a local checkpoint; only finalized attempts enter history.
 const aiProgress = window.languageTrainerAIProgress
+const savedTests = window.languageTrainerSavedTests
 let aiSession = null,
   pausedAI = null,
   attemptId = null,
   elapsedBeforeRound = 0,
   selectedTab = 'dictionary',
-  roundDelaySeconds = 0
+  roundDelaySeconds = 0,
+  fullAttempt = true
 function openDatabase () {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION)
@@ -810,6 +812,10 @@ function renderHistory () {
     cell.append(details)
     tr.append(cell)
     const actions = element('td', '', 'history-actions')
+    if (savedTests.replayable(r, LANGUAGE)) {
+      const replay = makeButton(uiText("Retake test"), () => retakeSavedTest(r.id), 'history-retake')
+      actions.append(replay)
+    }
     actions.append(
       iconButton(
         'trash',
@@ -837,6 +843,7 @@ async function deleteHistoryRecord (id) {
     await dbOperation('testHistory', 'readwrite', store => store.delete(id))
     testHistory = testHistory.filter(r => r.id !== id)
     $('storageWarning').hidden = true
+    render()
     renderHistory()
   } catch (err) {
     storageFailure(err)
@@ -1033,7 +1040,7 @@ function photoPreview (q) {
   return img
 }
 // Read-only knowledge-base view. The persisted question stays attached to its
-// dictionary word; test ownership will be introduced with saved AI tests.
+// dictionary word; mastered AI context also links to the saved test.
 function renderStoredQuestion (w, q, questionIndex) {
   const preview = element('div', '', 'question-preview' + (q.enabled === false ? ' is-disabled' : ''))
   const content = element('div', '', 'preview-content')
@@ -1057,6 +1064,10 @@ function renderStoredQuestion (w, q, questionIndex) {
   if (q.distractors?.length) content.append(element('div', uiText("Saved incorrect options:") + " " + q.distractors.join(' / '), 'muted'))
   if (q.note) content.append(element('div', uiText("Explanation:") + " " + q.note, 'preview-note'))
   content.append(element('div', uiText("Created:") + " " + (creationDate(q.createdAt) ? dateText(q.createdAt) : uiText("unknown")), 'hint'))
+  if (q.sourceTestId) {
+    const record = testHistory.find(r => r.savedTest?.id === q.sourceTestId && savedTests.replayable(r, LANGUAGE))
+    if (record) content.append(makeButton(uiText("Retake test"), () => retakeSavedTest(record.id), 'history-retake'))
+  }
   preview.append(content)
   return preview
 }
@@ -1269,6 +1280,7 @@ function snapshotAIRound () {
   return {
     version: 1, language: LANGUAGE, id: attemptId, startedAt,
     durationMs: elapsedBeforeRound + Math.max(0, Math.round(performance.now() - startedTick)),
+    testId: aiSession.testId, fullAttempt,
     originalQueue: aiSession.queue, queue, answers: roundAnswers, delaySeconds: roundDelaySeconds
   }
 }
@@ -1325,7 +1337,8 @@ async function resumeAIRound () {
   if (!pausedAI || aiSession || writeBusy || switchingLanguage) return
   const draft = pausedAI
   pausedAI = null
-  aiSession = { queue: draft.originalQueue }
+  aiSession = { queue: draft.originalQueue, testId: draft.testId || draft.id }
+  fullAttempt = draft.fullAttempt !== false && savedTests.sameTestQueue(draft.queue, draft.originalQueue)
   queue = draft.queue
   roundAnswers = draft.answers
   const progress = aiProgress.restoreProgress(draft)
@@ -1371,6 +1384,16 @@ function startAI (request, raw) {
   aiSession = { queue: next }
   beginAIRound(next)
 }
+function retakeSavedTest (recordId) {
+  if (startedAt !== null || writeBusy || switchingLanguage || aiSession) { alert(uiText("Finish the current AI session first.")); return false }
+  if (pausedAI) { alert(uiText("Resume or discard your unfinished test first.")); return false }
+  const record = testHistory.find(r => r.id === recordId)
+  if (!savedTests.replayable(record, LANGUAGE)) return false
+  const test = record.savedTest
+  aiSession = { queue: test.queue, testId: test.id }
+  beginAIRound(aiSession.queue)
+  return true
+}
 function clearAISession () {
   if (!aiSession) return
   cancelDelay()
@@ -1382,7 +1405,8 @@ function clearAISession () {
   roundDelaySeconds = 0
   $('testRound').hidden = $('testResult').hidden = true
 }
-function beginAIRound (next) {
+function beginAIRound (next, isFullAttempt = true) {
+  fullAttempt = isFullAttempt
   roundDelaySeconds = savedRoundPreferences.delay ? savedRoundPreferences.seconds : 0
   $('restartTest').disabled = false
   primeCelebrationAudio()
@@ -1394,6 +1418,7 @@ function beginAIRound (next) {
   roundAnswers = []
   startedAt = new Date().toISOString()
   attemptId = globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2)
+  if (!aiSession.testId) aiSession.testId = attemptId
   elapsedBeforeRound = 0
   startedTick = performance.now()
   $('testResult').hidden = true
@@ -1889,10 +1914,12 @@ async function finish () {
   if (!checked && alternativeAnswer) check(false, true)
   const record = aiProgress.makeHistoryRecord(snapshotAIRound())
   const { answered, durationMs } = record
+  let saved
   setWriteBusy(true)
   try {
-    await dbOperation('testHistory', 'readwrite', store => store.put(record))
-    testHistory = [...testHistory.filter(item => item.id !== record.id), record]
+    saved = await savedTests.commitSavedAttempt(db, record, LANGUAGE)
+    testHistory = saved.history
+    words = saved.words
   } catch (err) {
     storageFailure(err)
     alert(uiText("Could not save the test. Try finishing again."))
@@ -1902,6 +1929,7 @@ async function finish () {
   startedAt = null
   removeRoundCheckpoint(record.id)
   $('storageWarning').hidden = true
+  if (saved.changed) render()
   renderHistory()
   $('resultMeta').textContent =
     dateText(record.startedAt) +
@@ -1909,7 +1937,9 @@ async function finish () {
     durationText(durationMs) +
     ' · ' +
     accuracy(correct, answered)
-  $('resultSaveStatus').textContent = uiText("Saved to test history.")
+  $('resultSaveStatus').textContent = saved.mastered
+    ? uiText("Saved to test history. {0} new words added to your dictionary.", saved.added)
+    : uiText("Saved to test history.")
   $('testRound').hidden = true
   $('testResult').hidden = false
   const alternativeCount = roundAnswers.filter(a => a.verdict === 'alternative').length
@@ -1947,7 +1977,7 @@ $('restartTest').addEventListener('click', () => {
 $('retryMistakes').addEventListener('click', () => {
   if (!aiSession) return
   const next = errors.map(({answer, ...word}) => word)
-  if (next.length) beginAIRound(next)
+  if (next.length) beginAIRound(next, false)
 })
 $('backToSetup').addEventListener('click', () => {
   clearAISession()

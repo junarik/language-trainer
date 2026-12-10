@@ -567,4 +567,8 @@ export default Object.freeze({
   "Paused time is excluded for new AI tests. Words shows tested / planned words. History may include attempts ended early.": "Bei neuen KI-Tests zählt die Pausenzeit nicht mit. Wörter zeigt geprüfte / geplante Wörter. Der Verlauf kann vorzeitig beendete Versuche enthalten.",
   "Paste the prompt into your chat, send it and return here with the JSON. Settings changes apply after generating a new prompt. Import the response before reloading the page.": "Füge den Prompt in deinen Chat ein, sende ihn und kehre mit dem JSON hierher zurück. Änderungen gelten nach erneuter Generierung. Importiere die Antwort vor dem Neuladen.",
   "Changing the interface language reloads the page. Started tests can be resumed, but unimported prompts will be lost. Continue?": "Beim Ändern der Oberflächensprache wird die Seite neu geladen. Begonnene Tests können fortgesetzt werden, aber nicht importierte Prompts gehen verloren. Fortfahren?",
+  "Retake a saved AI test at any time. Newest attempts first.": "Wiederhole einen gespeicherten KI-Test jederzeit. Neueste Versuche zuerst.",
+  "Words are added to the dictionary only after a perfect full retake.": "Wörter werden erst nach einer vollständigen Wiederholung mit 100 % richtigen Zielantworten zum Wörterbuch hinzugefügt.",
+  "Saved to test history. {0} new words added to your dictionary.": "Im Testverlauf gespeichert. {0} neue Wörter zum Wörterbuch hinzugefügt.",
+  "{0}: invalid saved AI test {1}.": "{0}: ungültiger gespeicherter KI-Test {1}.",
 });

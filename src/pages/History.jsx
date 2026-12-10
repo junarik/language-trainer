@@ -11,7 +11,7 @@ export default function History() {
           <h2>{uiText("Test history")}</h2>
           <span className="badge">{uiText("IndexedDB · local")}</span>
         </div>
-        <p className="muted">{uiText("Completed and ended AI tests appear here. Newest attempts first.")}</p>
+        <p className="muted">{uiText("Retake a saved AI test at any time. Newest attempts first.")}</p>
         <div className="history-summary">
           <div className="history-stat">
             <strong id="historyCount">0</strong>

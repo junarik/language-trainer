@@ -1,3 +1,4 @@
+import * as savedAITests from '../src/services/savedAITests.js';
 import * as aiSessionProgress from '../src/services/aiSessionProgress.js';
 import { validateBackup } from '../src/services/backup.js';
 import { uiText, uiLocale, partOfSpeechOptions } from "../src/i18n/index.js";
@@ -38,7 +39,15 @@ function runtime(language = 'de', settings = {}) {
   const events = [], calls = { questions: 0, history: 0, writes: 0, records: [], alerts: [], fail: false };
   const context = vm.createContext({ uiText, uiLocale,
     $: id => nodes.get(id) || null, LANGUAGE: language, TYPES: getQuestionTypes(language === 'en'),
-    window: { languageTrainerAIProgress: aiSessionProgress, languageTrainerAI: { makeAIQueue }, dispatchEvent: event => events.push(event.detail) },
+    window: { languageTrainerAIProgress: aiSessionProgress, languageTrainerSavedTests: {...savedAITests, async commitSavedAttempt(db,record,language) {
+      calls.writes++; if (calls.fail) throw new Error('write failed');
+      const history = JSON.parse(run('JSON.stringify(testHistory)')), words = JSON.parse(run('JSON.stringify(words)'));
+      if (history.some(r => r.id === record.id)) return {history,words,added:0,mastered:false,changed:false};
+      const mastered = savedAITests.masteredOnAttempt(record,history,language);
+      const merged = mastered ? savedAITests.mergeMasteredWords(words,record) : {words,added:0,changed:false};
+      calls.records.push(JSON.parse(JSON.stringify(record)));
+      return {history:[...history,record],...merged,mastered};
+    }}, languageTrainerAI: { makeAIQueue }, dispatchEvent: event => events.push(event.detail) },
     CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
     localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: key => stored.delete(key) },
     performance: { now: () => 100 }, languageKey: key => key, confirm: () => true,
@@ -322,4 +331,90 @@ test('new AI history contributes to daily statistics without changing dictionary
   assert.deepEqual(stats,{words:1,tests:1,right:1,total:2});
   assert.equal(vm.runInContext('learningData().items.length',ctx),2);
   assert.deepEqual(dictionary,[{term:'unrelated',tags:[]}]);
+});
+
+for (const language of ['de','en']) {
+  test(`saved full test can be replayed after reload and promotes vocabulary only on a perfect retake (${language})`, async () => {
+    const first = runtime(language);
+    const { request, raw } = fixture(language,'mixed');
+    first.run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
+    recordAnswer(first.run,'exact'); recordAnswer(first.run,'wrong');
+    await first.run('finish()');
+    const original = first.calls.records[0];
+    assert.equal(original.fullAttempt,true);
+    assert.equal(original.savedTest.queue.length,2);
+    assert.equal(first.run('words.length'),0);
+    const second = reloadFrom(first,language);
+    second.run(`testHistory = ${JSON.stringify([original])}`);
+    assert.equal(second.run(`retakeSavedTest(${JSON.stringify(original.id)})`),true);
+    assert.notEqual(second.run('attemptId'),original.id);
+    assert.equal(second.run('aiSession.testId'),original.savedTest.id);
+    assert.deepEqual(JSON.parse(second.run('JSON.stringify(queue)')),original.savedTest.queue);
+    assert.equal(second.run('correct'),0);
+    recordAnswer(second.run,'exact');
+    second.run('pauseAIRound()');
+    await second.run('resumeAIRound()');
+    assert.equal(second.run('aiSession.testId'),original.savedTest.id);
+    recordAnswer(second.run,'exact');
+    assert.equal(await second.run('finish()'),true);
+    assert.equal(second.run('words.length'),2);
+    assert.equal(second.run('testHistory.length'),2);
+    assert.match(second.nodes.get('resultSaveStatus').textContent,/2 new words/);
+    const words = JSON.parse(second.run('JSON.stringify(words)'));
+    assert.ok(words.every(w=>w.questions.length===1 && w.questions[0].sourceTestId===original.savedTest.id));
+    second.nodes.get('restartTest').click();
+    recordAnswer(second.run,'exact'); recordAnswer(second.run,'exact');
+    await second.run('finish()');
+    assert.deepEqual(JSON.parse(second.run('JSON.stringify(words)')),words);
+  });
+}
+
+test('ended-early attempt retains every original question, but does not count as a completed mastery attempt', async () => {
+  const r = runtime('en');
+  const {request,raw}=fixture('en');
+  r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
+  recordAnswer(r.run,'exact'); await r.run('finish()');
+  assert.equal(r.calls.records[0].answered,1);
+  assert.equal(r.calls.records[0].savedTest.queue.length,2);
+  r.nodes.get('backToSetup').click();
+  assert.equal(r.run(`retakeSavedTest(${JSON.stringify(r.calls.records[0].id)})`),true);
+  recordAnswer(r.run,'exact'); recordAnswer(r.run,'exact'); await r.run('finish()');
+  assert.equal(r.run('words.length'),0);
+  r.nodes.get('restartTest').click();
+  recordAnswer(r.run,'exact'); recordAnswer(r.run,'exact'); await r.run('finish()');
+  assert.equal(r.run('words.length'),2);
+});
+
+test('mistakes-only retry cannot promote words even if its queue contains every original question', async () => {
+  const r = runtime('en'); const {request,raw}=fixture('en');
+  r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
+  recordAnswer(r.run,'wrong'); recordAnswer(r.run,'wrong'); await r.run('finish()');
+  r.nodes.get('retryMistakes').click();
+  recordAnswer(r.run,'exact'); recordAnswer(r.run,'exact'); await r.run('finish()');
+  assert.equal(r.calls.records[1].fullAttempt,false);
+  assert.equal(r.run('words.length'),0);
+});
+
+test('a yellow alternative is not mastery, even if the existing history accuracy is 100%', async () => {
+  const r = runtime('en'); const {request,raw}=fixture('en');
+  r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
+  recordAnswer(r.run,'exact'); recordAnswer(r.run,'exact'); await r.run('finish()');
+  assert.equal(r.run('words.length'),0);
+  r.nodes.get('restartTest').click();
+  recordAnswer(r.run,'exact'); recordAnswer(r.run,'alternative'); await r.run('finish()');
+  assert.equal(r.calls.records[1].correct,2);
+  assert.equal(r.run('words.length'),0);
+});
+
+test('retake is blocked while another test is paused and old records cannot be replayed', async () => {
+  const r=runtime('de'); const {request,raw}=fixture('de');
+  r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
+  recordAnswer(r.run,'exact'); await r.run('finish()');
+  r.nodes.get('backToSetup').click();
+  r.run('testHistory.push({id:"legacy",mode:"ai-training"})');
+  assert.equal(r.run('retakeSavedTest("legacy")'),false);
+  r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
+  r.run('pauseAIRound()');
+  assert.equal(r.run(`retakeSavedTest(${JSON.stringify(r.calls.records[0].id)})`),false);
+  assert.ok(r.run('pausedAI'));
 });

@@ -567,4 +567,8 @@ export default Object.freeze({
   "Paused time is excluded for new AI tests. Words shows tested / planned words. History may include attempts ended early.": "Для нових AI-тестів час пауз не враховується. Слова — перевірені / заплановані. Історія може містити достроково завершені спроби.",
   "Paste the prompt into your chat, send it and return here with the JSON. Settings changes apply after generating a new prompt. Import the response before reloading the page.": "Встав промпт у чат, надішли його й повернись сюди з JSON. Зміни налаштувань діють після нової генерації. Імпортуй відповідь перед оновленням сторінки.",
   "Changing the interface language reloads the page. Started tests can be resumed, but unimported prompts will be lost. Continue?": "Зміна мови інтерфейсу перезавантажить сторінку. Розпочаті тести можна продовжити, але неімпортовані промпти буде втрачено. Продовжити?",
+  "Retake a saved AI test at any time. Newest attempts first.": "Повторно проходь збережені AI-тести в будь-який час. Найновіші спроби — першими.",
+  "Words are added to the dictionary only after a perfect full retake.": "Слова додаються до словника лише після повного повторного проходження зі 100% правильних цільових відповідей.",
+  "Saved to test history. {0} new words added to your dictionary.": "Збережено в історії. Нових слів додано до словника: {0}.",
+  "{0}: invalid saved AI test {1}.": "{0}: недійсний збережений AI-тест {1}.",
 });

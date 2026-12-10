@@ -2199,3 +2199,17 @@ nav {
   #dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary::after { transition: none; }
 }
 
+
+/* History replay is independent of deleting an attempt. */
+.history-retake {
+  color: #087d73;
+  background: #e4f4f1;
+  border: 1px solid #cce5e1;
+  border-radius: 8px;
+  padding: 7px 11px;
+  font-weight: 600;
+  margin-inline-end: 6px;
+  cursor: pointer;
+}
+.history-retake:hover { background: #d3ebe6; }
+.history-retake:focus-visible { outline: 2px solid #087d73; outline-offset: 2px; }

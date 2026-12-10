@@ -1,3 +1,4 @@
+import { validSavedTest, sameTestQueue } from './savedAITests.js';
 import { studyStorageKey } from './studyLanguage.js';
 
 // A checkpoint is local to one study language and one attempt. Finished attempts
@@ -16,6 +17,8 @@ const validAnswer = (answer, word) => answer && answer.term === word.term &&
 
 export function validCheckpoint(value, language) {
   return value?.version === 1 && value.language === language && text(value.id) && !!value.id &&
+    (value.testId === undefined || (text(value.testId) && !!value.testId)) &&
+    (value.fullAttempt === undefined || typeof value.fullAttempt === 'boolean') &&
     text(value.startedAt) && Number.isFinite(Date.parse(value.startedAt)) &&
     Number.isSafeInteger(value.durationMs) && value.durationMs >= 0 &&
     Array.isArray(value.originalQueue) && value.originalQueue.length > 0 && value.originalQueue.length <= 100 && value.originalQueue.every(validWord) &&
@@ -46,7 +49,10 @@ export function removeCheckpoint(storage, language, id) {
 }
 
 export function makeHistoryRecord(checkpoint, finishedAt = new Date().toISOString()) {
+  const savedTest = {version:1, id:checkpoint.testId || checkpoint.id, language:checkpoint.language, queue:checkpoint.originalQueue};
+  const fullAttempt = checkpoint.fullAttempt !== false && sameTestQueue(checkpoint.queue, checkpoint.originalQueue);
   return {
+    ...(validSavedTest(savedTest, checkpoint.language) ? {savedTest, fullAttempt} : {}),
     id: checkpoint.id, mode: 'ai-training', startedAt: checkpoint.startedAt, finishedAt,
     durationMs: checkpoint.durationMs, total: checkpoint.queue.length,
     answered: checkpoint.answers.length, correct: checkpoint.answers.filter(a => a.ok).length,
