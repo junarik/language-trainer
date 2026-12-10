@@ -89,7 +89,7 @@ export default function AITraining() {
         <label htmlFor="aiJSON">{uiText("Paste the JSON response")}</label><textarea id="aiJSON" rows={6} value={raw} disabled={busy} onChange={e=>{setRaw(e.target.value);setQuestions(null);setNotice('');setError('');}} spellCheck={false} placeholder="{ ... }" />
         <p className="hint">{uiText("Import does not add or modify words in the dictionary.")}</p>
       </div>}
-      <div className="ai-training training-home"><TrainingPresetGrid source={source} configs={configs} busy={busy} onGenerate={generate} onSettings={() => {window.languageTrainer.showTab('settings');document.getElementById('trainingPreferences')?.scrollIntoView?.({block:'start'});}} /></div>
+      <div className="ai-training training-home"><TrainingPresetGrid source={source} configs={configs} busy={busy} onGenerate={generate} onSettings={() => {window.languageTrainer.showTab('trainingSettings');document.getElementById('trainingSettings')?.scrollIntoView?.({block:'start'});}} /></div>
     </>
   </section>;
 }

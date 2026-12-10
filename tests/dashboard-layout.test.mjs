@@ -10,11 +10,11 @@ const legacy = read('public/legacy/script.js').replace(/\r\n/g, '\n');
 const session = read('src/components/TrainingSession.jsx');
 const css = read('src/dashboard.css');
 
-test('dashboard keeps all four tabs in the sidebar and mounts a single round', () => {
+test('dashboard keeps all five tabs in the sidebar and mounts a single round', () => {
   const app = read('src/App.jsx');
   const nav = read('src/components/Navigation.jsx');
   assert.match(app, /<aside className="app-rail"[^>]*>\s*<Header \/>\s*<Navigation \/>\s*<\/aside>/);
-  for (const id of ['dictionary', 'aiTraining', 'history', 'settings']) assert.match(nav, new RegExp(`\\["${id}",`));
+  for (const id of ['dictionary', 'aiTraining', 'trainingSettings', 'history', 'settings']) assert.match(nav, new RegExp(`\\["${id}",`));
   assert.equal((app.match(/<TrainingSession\s*\/>/g) || []).length, 1);
   assert.match(css, /:has\(#trainingSession:not\(\[hidden\]\) #testRound:not\(\[hidden\]\)\)/);
 });
@@ -60,10 +60,36 @@ test('startup no longer accesses the removed dictionary term field', () => {
 });
 
 
-test('Settings sits at the bottom of the desktop sidebar without changing mobile tabs', () => {
+test('Settings sits at the bottom of the desktop sidebar with a responsive mobile grid', () => {
   const desktop = css.slice(css.indexOf('@media (min-width: 701px)'), css.indexOf('.trainer-shell .app-rail nav button::before'));
   assert.match(desktop, /\.app-rail \{ display: grid; grid-template-rows: auto minmax\(0, 1fr\);/);
   assert.match(desktop, /\.app-rail nav \{[^}]*min-height: 0;[^}]*flex-direction: column;/);
   assert.match(desktop, /#settingsTab \{ margin-top: auto; \}/);
-  assert.match(css, /@media \(max-width: 700px\) \{[\s\S]*?\.app-rail nav \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
+  assert.match(css, /@media \(max-width: 700px\) \{[\s\S]*?\.app-rail nav \{ grid-template-columns: repeat\(5, minmax\(0, 1fr\)\)/);
+});
+
+test('general and training settings are separate mounted pages with unique controls', () => {
+  const app = read('src/App.jsx');
+  const general = read('src/pages/Settings.jsx');
+  const training = read('src/pages/TrainingSettings.jsx');
+  assert.equal((app.match(/<Settings\s*\/>/g) || []).length, 1);
+  assert.equal((app.match(/<TrainingSettings\s*\/>/g) || []).length, 1);
+  assert.match(general, /id='settings' role='tabpanel' aria-labelledby='settingsTab' hidden/);
+  assert.match(training, /id='trainingSettings' role='tabpanel' aria-labelledby='trainingSettingsTab' hidden/);
+  for (const component of ['InterfaceLanguageSettings', 'DataManagement']) {
+    assert.ok(general.includes(`<${component} />`));
+    assert.ok(!training.includes(`<${component} />`));
+  }
+  assert.match(training, /<TrainingPresetSettings \/>/);
+  assert.doesNotMatch(general, /<TrainingPresetSettings/);
+  for (const id of ['trainingChoiceMin', 'trainingChoiceMax', 'trainingTileMin', 'trainingTileMax', 'trainingTileExtras', 'resetTrainingSettings', 'questionTypeVisibility']) {
+    assert.ok(training.includes(`id='${id}'`), id);
+    assert.ok(!general.includes(`id='${id}'`), id);
+  }
+  for (const id of ['answerSound', 'celebrationSound', 'effectVolume']) {
+    assert.ok(general.includes(`id='${id}'`), id);
+    assert.ok(!training.includes(`id='${id}'`), id);
+  }
+  assert.match(read('src/pages/AITraining.jsx'), /onSettings=\{\(\) => \{window\.languageTrainer\.showTab\('trainingSettings'\)/);
+  assert.match(css, /@media \(max-width: 480px\) \{[\s\S]*?repeat\(3, minmax\(0, 1fr\)\)/);
 });

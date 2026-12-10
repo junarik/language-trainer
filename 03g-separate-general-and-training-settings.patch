@@ -1,0 +1,345 @@
+diff --git a/README.md b/README.md
+index fa08fd7..4e9bcf7 100644
+--- a/README.md
++++ b/README.md
+@@ -123,7 +123,7 @@ IndexedDB: версія 1, сховища dictionary і testHistory. Перед
+   generates a prompt with the current dictionary and saved preferences. The
+   existing JSON validation and session engine are shared by all modes.
+ - `src/services/trainingPresets.js` defines stable preset IDs, defaults,
+-  validation, persistence and request parameters. Settings → Training
++  validation, persistence and request parameters. Training settings → Training
+   preferences edits a mode independently, with a shared form. Preset preferences
+   are global across study languages and stored in localStorage. The legacy
+   settings-backup format does not yet include them; each mode has its own reset.
+@@ -134,3 +134,13 @@ IndexedDB: версія 1, сховища dictionary і testHistory. Перед
+   Review Mistakes is visibly unavailable until AI attempt persistence is added.
+ - General multiple-choice settings are inherited unless overridden per mode.
+   The existing tile settings and other general settings remain for stage 04.
++
++### Separate settings pages (03G)
++
++- Training settings is a dedicated sidebar page for preset preferences and
++  shared training mechanics. The shortcut from AI Training opens this page.
++- Settings (at the bottom of the desktop sidebar) contains interface language,
++  sound and data management. Both pages remain mounted for legacy controls.
++- This is a navigation-only split: existing reset behavior and storage keys
++  are unchanged. The shared training reset still also resets sound; preset
++  resets remain independent. Further cleanup is deferred to stage 04.
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index 5bce435..73cc409 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -1985,6 +1985,7 @@ const WORKSPACE_KEY = languageKey('language-trainer-workspace-v1')
+ const TAB_NAMES = [
+   'dictionary',
+   'aiTraining',
++  'trainingSettings',
+   'history',
+   'settings'
+ ]
+diff --git a/src/App.jsx b/src/App.jsx
+index cd342a1..199f339 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -10,6 +10,7 @@ import TrainingSession from "./components/TrainingSession.jsx";
+ import AITraining from "./pages/AITraining.jsx";
+ import History from "./pages/History.jsx";
+ import Settings from "./pages/Settings.jsx";
++import TrainingSettings from "./pages/TrainingSettings.jsx";
+ import { loadLegacy } from "./loadLegacy.js";
+ 
+ // During migration, mount these pages once. Legacy controllers still modify
+@@ -42,6 +43,7 @@ export default class App extends React.Component {
+                 <AITraining />
+                 <TrainingSession />
+                 <History />
++                <TrainingSettings />
+                 <Settings />
+               </div>
+               <DailySidebar />
+diff --git a/src/components/Navigation.jsx b/src/components/Navigation.jsx
+index a4e07dd..4f03893 100644
+--- a/src/components/Navigation.jsx
++++ b/src/components/Navigation.jsx
+@@ -4,6 +4,7 @@ import React from "react";
+ const tabs = [
+   ["dictionary", uiText("Dictionary")],
+   ["aiTraining", uiText("AI Training")],
++  ["trainingSettings", uiText("Training settings")],
+   ["history", uiText("History")],
+   ["settings", uiText("Settings")],
+ ];
+diff --git a/src/dashboard.css b/src/dashboard.css
+index 2423c9d..ae3dab8 100644
+--- a/src/dashboard.css
++++ b/src/dashboard.css
+@@ -99,7 +99,7 @@ main.trainer-shell {
+   box-shadow: none;
+ }
+ /* Keep Settings at the foot of the desktop rail. Short viewports can scroll;
+-   mobile retains the existing four-tab horizontal navigation. */
++   mobile uses a responsive grid of the same navigation items. */
+ @media (min-width: 701px) {
+   .trainer-shell .app-rail { display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
+   .trainer-shell .app-rail .app-header { flex: 0 0 auto; }
+@@ -194,12 +194,16 @@ main.trainer-shell {
+   .trainer-shell .app-brand h1 { font-size: 16px; }
+   .trainer-shell .app-header { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; padding: 0; }
+   .trainer-shell .language-switch { width: auto; }
+-  .trainer-shell .app-rail nav { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
++  .trainer-shell .app-rail nav { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+   .trainer-shell .app-rail nav button { flex-direction: column; justify-content: center; gap: 4px; padding: 7px 3px; font-size: 11px; text-align: center; }
+   .trainer-shell .app-workspace { padding: 16px 12px 24px; }
+   .trainer-shell .card { padding: 16px; }
+ }
+ 
++@media (max-width: 480px) {
++  .trainer-shell .app-rail nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
++}
++
+ /* The active question is a distraction-free full-width view. Navigation and
+    statistics reappear when leaving the round or viewing its results. */
+ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) { display: block; }
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+index fb9d641..d6de8ff 100644
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -22,6 +22,7 @@ export function loadLegacy() {
+           legacyUrl.searchParams.set('trainingSession', '3');
+           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
+           legacyUrl.searchParams.set('i18n', '1');
++          legacyUrl.searchParams.set('settingsPages', '1');
+           script.src = legacyUrl.href;
+           script.async = false;
+           script.onload = resolve;
+diff --git a/src/pages/AITraining.jsx b/src/pages/AITraining.jsx
+index 1b54b47..8e66be2 100644
+--- a/src/pages/AITraining.jsx
++++ b/src/pages/AITraining.jsx
+@@ -89,7 +89,7 @@ export default function AITraining() {
+         <label htmlFor="aiJSON">{uiText("Paste the JSON response")}</label><textarea id="aiJSON" rows={6} value={raw} disabled={busy} onChange={e=>{setRaw(e.target.value);setQuestions(null);setNotice('');setError('');}} spellCheck={false} placeholder="{ ... }" />
+         <p className="hint">{uiText("Import does not add or modify words in the dictionary.")}</p>
+       </div>}
+-      <div className="ai-training training-home"><TrainingPresetGrid source={source} configs={configs} busy={busy} onGenerate={generate} onSettings={() => {window.languageTrainer.showTab('settings');document.getElementById('trainingPreferences')?.scrollIntoView?.({block:'start'});}} /></div>
++      <div className="ai-training training-home"><TrainingPresetGrid source={source} configs={configs} busy={busy} onGenerate={generate} onSettings={() => {window.languageTrainer.showTab('trainingSettings');document.getElementById('trainingSettings')?.scrollIntoView?.({block:'start'});}} /></div>
+     </>
+   </section>;
+ }
+diff --git a/src/pages/Settings.jsx b/src/pages/Settings.jsx
+index ac9eb16..561e499 100644
+--- a/src/pages/Settings.jsx
++++ b/src/pages/Settings.jsx
+@@ -2,48 +2,11 @@ import { uiText } from "../i18n/index.js";
+ import React from 'react'
+ import InterfaceLanguageSettings from '../components/InterfaceLanguageSettings.jsx'
+ import DataManagement from '../components/DataManagement.jsx'
+-import TrainingPresetSettings from '../components/training/TrainingPresetSettings.jsx'
+ 
+ export default function Settings () {
+   return (
+     <section id='settings' role='tabpanel' aria-labelledby='settingsTab' hidden>
+       <InterfaceLanguageSettings />
+-      <TrainingPresetSettings />
+-      <div className='card' id='trainingMechanicsSettings'>
+-        <div className='list-head'>
+-          <h2>{uiText("Training settings")}</h2>
+-          <button type='button' id='resetTrainingSettings'>{uiText("Reset settings")}</button>
+-        </div>
+-        <p className='hint'>{uiText("Reset restores default training and sound settings for the selected study language. Dictionary and history are kept.")}</p>
+-        <div className='audio-settings-grid'>
+-          <div className='setting-block'>
+-            <h3 className='setting-title'>{uiText("Multiple choice")}</h3>
+-            <label htmlFor='trainingChoiceMin'>{uiText("Minimum options (4–10)")}</label>
+-            <input id='trainingChoiceMin' type='number' min='4' max='10' step='1' defaultValue='5' />
+-            <label htmlFor='trainingChoiceMax'>{uiText("Maximum options (4–10)")}</label>
+-            <input id='trainingChoiceMax' type='number' min='4' max='10' step='1' defaultValue='8' />
+-            <p className='hint'>{uiText("One expected answer and incorrect options. The number is selected within the range.")}</p>
+-          </div>
+-          <div className='setting-block'>
+-            <h3 className='setting-title'>{uiText("Answer tiles")}</h3>
+-            <label htmlFor='trainingTileMin'>{uiText("Minimum letters per tile (1–3)")}</label>
+-            <input id='trainingTileMin' type='number' min='1' max='3' step='1' defaultValue='2' />
+-            <label htmlFor='trainingTileMax'>{uiText("Maximum letters per tile (1–3)")}</label>
+-            <input id='trainingTileMax' type='number' min='1' max='3' step='1' defaultValue='3' />
+-            <label htmlFor='trainingTileExtras'>{uiText("Extra tiles (0–15)")}</label>
+-            <input id='trainingTileExtras' type='number' min='0' max='15' step='1' defaultValue='3' />
+-            <p className='hint'>{uiText("All required tiles are kept; extras are added separately. The last fragment may be shorter.")}</p>
+-          </div>
+-        </div>
+-        <div className='setting-block' style={{ marginTop: 12 }}>
+-          <h3 className='setting-title'>{uiText("Question types")}</h3>
+-          <p className='hint'>{uiText("Uncheck a type to hide it. Saved questions remain in the dictionary.")}</p>
+-          <div id='questionTypeVisibility' role='group' aria-label={uiText("Visible question types")}></div>
+-          <p id='questionTypeVisibilityStatus' className='hint' role='status'></p>
+-        </div>
+-        <p id='trainingSettingsStatus' className='hint' role='status'></p>
+-      </div>
+-
+       <div className='card'>
+         <div className='list-head'>
+           <h2>{uiText("Settings")}</h2>
+diff --git a/src/pages/TrainingSettings.jsx b/src/pages/TrainingSettings.jsx
+new file mode 100644
+index 0000000..dff5970
+--- /dev/null
++++ b/src/pages/TrainingSettings.jsx
+@@ -0,0 +1,47 @@
++import { uiText } from "../i18n/index.js";
++import React from 'react';
++import TrainingPresetSettings from '../components/training/TrainingPresetSettings.jsx';
++
++// Keep the mechanics controls mounted: the legacy runtime initializes them once.
++export default function TrainingSettings() {
++  return (
++    <section id='trainingSettings' role='tabpanel' aria-labelledby='trainingSettingsTab' hidden>
++      <TrainingPresetSettings />
++      <div className='card' id='trainingMechanicsSettings'>
++        <div className='list-head'>
++          <h2>{uiText("Training settings")}</h2>
++          <button type='button' id='resetTrainingSettings'>{uiText("Reset settings")}</button>
++        </div>
++        <p className='hint'>{uiText("Reset restores default training and sound settings for the selected study language. Dictionary and history are kept.")}</p>
++        <div className='audio-settings-grid'>
++          <div className='setting-block'>
++            <h3 className='setting-title'>{uiText("Multiple choice")}</h3>
++            <label htmlFor='trainingChoiceMin'>{uiText("Minimum options (4–10)")}</label>
++            <input id='trainingChoiceMin' type='number' min='4' max='10' step='1' defaultValue='5' />
++            <label htmlFor='trainingChoiceMax'>{uiText("Maximum options (4–10)")}</label>
++            <input id='trainingChoiceMax' type='number' min='4' max='10' step='1' defaultValue='8' />
++            <p className='hint'>{uiText("One expected answer and incorrect options. The number is selected within the range.")}</p>
++          </div>
++          <div className='setting-block'>
++            <h3 className='setting-title'>{uiText("Answer tiles")}</h3>
++            <label htmlFor='trainingTileMin'>{uiText("Minimum letters per tile (1–3)")}</label>
++            <input id='trainingTileMin' type='number' min='1' max='3' step='1' defaultValue='2' />
++            <label htmlFor='trainingTileMax'>{uiText("Maximum letters per tile (1–3)")}</label>
++            <input id='trainingTileMax' type='number' min='1' max='3' step='1' defaultValue='3' />
++            <label htmlFor='trainingTileExtras'>{uiText("Extra tiles (0–15)")}</label>
++            <input id='trainingTileExtras' type='number' min='0' max='15' step='1' defaultValue='3' />
++            <p className='hint'>{uiText("All required tiles are kept; extras are added separately. The last fragment may be shorter.")}</p>
++          </div>
++        </div>
++        <div className='setting-block' style={{ marginTop: 12 }}>
++          <h3 className='setting-title'>{uiText("Question types")}</h3>
++          <p className='hint'>{uiText("Uncheck a type to hide it. Saved questions remain in the dictionary.")}</p>
++          <div id='questionTypeVisibility' role='group' aria-label={uiText("Visible question types")}></div>
++          <p id='questionTypeVisibilityStatus' className='hint' role='status'></p>
++        </div>
++        <p id='trainingSettingsStatus' className='hint' role='status'></p>
++      </div>
++
++    </section>
++  );
++}
+diff --git a/src/styles.css b/src/styles.css
+index 66d4422..3e6311a 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -1710,7 +1710,10 @@ nav {
+ #prompt {
+   white-space: pre-wrap;
+ }
+-/* Dedicated audio settings */
++/* Dedicated settings navigation icons */
++#trainingSettingsTab {
++  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='4' y='3' width='16' height='18' rx='2' fill='none' stroke='black' stroke-width='2'/%3E%3Cpath d='m7 8 1.5 1.5L11 7m2 2h4M7 14h10M7 17h10' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
++}
+ #settingsTab {
+   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 6h16M4 12h16M4 18h16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='8' cy='6' r='2.5' fill='black'/%3E%3Ccircle cx='15' cy='12' r='2.5' fill='black'/%3E%3Ccircle cx='10' cy='18' r='2.5' fill='black'/%3E%3C/svg%3E");
+ }
+diff --git a/tests/dashboard-layout.test.mjs b/tests/dashboard-layout.test.mjs
+index 3556ea1..b60888f 100644
+--- a/tests/dashboard-layout.test.mjs
++++ b/tests/dashboard-layout.test.mjs
+@@ -10,11 +10,11 @@ const legacy = read('public/legacy/script.js').replace(/\r\n/g, '\n');
+ const session = read('src/components/TrainingSession.jsx');
+ const css = read('src/dashboard.css');
+ 
+-test('dashboard keeps all four tabs in the sidebar and mounts a single round', () => {
++test('dashboard keeps all five tabs in the sidebar and mounts a single round', () => {
+   const app = read('src/App.jsx');
+   const nav = read('src/components/Navigation.jsx');
+   assert.match(app, /<aside className="app-rail"[^>]*>\s*<Header \/>\s*<Navigation \/>\s*<\/aside>/);
+-  for (const id of ['dictionary', 'aiTraining', 'history', 'settings']) assert.match(nav, new RegExp(`\\["${id}",`));
++  for (const id of ['dictionary', 'aiTraining', 'trainingSettings', 'history', 'settings']) assert.match(nav, new RegExp(`\\["${id}",`));
+   assert.equal((app.match(/<TrainingSession\s*\/>/g) || []).length, 1);
+   assert.match(css, /:has\(#trainingSession:not\(\[hidden\]\) #testRound:not\(\[hidden\]\)\)/);
+ });
+@@ -60,10 +60,36 @@ test('startup no longer accesses the removed dictionary term field', () => {
+ });
+ 
+ 
+-test('Settings sits at the bottom of the desktop sidebar without changing mobile tabs', () => {
++test('Settings sits at the bottom of the desktop sidebar with a responsive mobile grid', () => {
+   const desktop = css.slice(css.indexOf('@media (min-width: 701px)'), css.indexOf('.trainer-shell .app-rail nav button::before'));
+   assert.match(desktop, /\.app-rail \{ display: grid; grid-template-rows: auto minmax\(0, 1fr\);/);
+   assert.match(desktop, /\.app-rail nav \{[^}]*min-height: 0;[^}]*flex-direction: column;/);
+   assert.match(desktop, /#settingsTab \{ margin-top: auto; \}/);
+-  assert.match(css, /@media \(max-width: 700px\) \{[\s\S]*?\.app-rail nav \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
++  assert.match(css, /@media \(max-width: 700px\) \{[\s\S]*?\.app-rail nav \{ grid-template-columns: repeat\(5, minmax\(0, 1fr\)\)/);
++});
++
++test('general and training settings are separate mounted pages with unique controls', () => {
++  const app = read('src/App.jsx');
++  const general = read('src/pages/Settings.jsx');
++  const training = read('src/pages/TrainingSettings.jsx');
++  assert.equal((app.match(/<Settings\s*\/>/g) || []).length, 1);
++  assert.equal((app.match(/<TrainingSettings\s*\/>/g) || []).length, 1);
++  assert.match(general, /id='settings' role='tabpanel' aria-labelledby='settingsTab' hidden/);
++  assert.match(training, /id='trainingSettings' role='tabpanel' aria-labelledby='trainingSettingsTab' hidden/);
++  for (const component of ['InterfaceLanguageSettings', 'DataManagement']) {
++    assert.ok(general.includes(`<${component} />`));
++    assert.ok(!training.includes(`<${component} />`));
++  }
++  assert.match(training, /<TrainingPresetSettings \/>/);
++  assert.doesNotMatch(general, /<TrainingPresetSettings/);
++  for (const id of ['trainingChoiceMin', 'trainingChoiceMax', 'trainingTileMin', 'trainingTileMax', 'trainingTileExtras', 'resetTrainingSettings', 'questionTypeVisibility']) {
++    assert.ok(training.includes(`id='${id}'`), id);
++    assert.ok(!general.includes(`id='${id}'`), id);
++  }
++  for (const id of ['answerSound', 'celebrationSound', 'effectVolume']) {
++    assert.ok(general.includes(`id='${id}'`), id);
++    assert.ok(!training.includes(`id='${id}'`), id);
++  }
++  assert.match(read('src/pages/AITraining.jsx'), /onSettings=\{\(\) => \{window\.languageTrainer\.showTab\('trainingSettings'\)/);
++  assert.match(css, /@media \(max-width: 480px\) \{[\s\S]*?repeat\(3, minmax\(0, 1fr\)\)/);
+ });
+diff --git a/tests/training-session.test.mjs b/tests/training-session.test.mjs
+index 80c0452..ba12cb3 100644
+--- a/tests/training-session.test.mjs
++++ b/tests/training-session.test.mjs
+@@ -25,7 +25,7 @@ function node() {
+   };
+ }
+ function runtime(language = 'de', settings = {}) {
+-  const sharedIds = ['dictionary', 'aiTraining', 'history', 'settings', 'trainingSession',
++  const sharedIds = ['dictionary', 'aiTraining', 'history', 'trainingSettings', 'settings', 'trainingSession',
+     'testRound', 'testResult', 'restartTest', 'perfectBanner', 'delayPanel',
+     'delayProgress', 'delayMessage', 'revealChoices', 'resultSaveStatus',
+     'resultMeta', 'score', 'mistakes', 'retryMistakes', 'backToSetup', 'answerForm',
+@@ -162,3 +162,25 @@ test('previously saved history remains available to vocabulary statistics', () =
+   ]);
+   assert.equal(JSON.stringify(history), original);
+ });
++
++for (const language of ['de', 'en']) {
++  test(`separate settings tabs in ${language} preserve an active AI session`, () => {
++    const { run, nodes, events } = runtime(language);
++    const { request, raw } = fixture(language);
++    run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
++    for (const tab of ['trainingSettings', 'settings', 'trainingSettings']) {
++      run(`showTab('${tab}')`);
++      assert.equal(run('currentTab()'), tab);
++      assert.equal(events.at(-1), tab);
++      for (const id of ['dictionary', 'aiTraining', 'history', 'trainingSettings', 'settings', 'trainingSession']) {
++        assert.equal(nodes.get(id).hidden, id !== tab, id);
++      }
++      assert.equal(run('queue.length'), 2);
++      assert.ok(run('aiSession'));
++    }
++    run("showTab('aiTraining')");
++    assert.equal(nodes.get('trainingSession').hidden, false);
++    assert.equal(nodes.get('trainingSettings').hidden, true);
++    assert.equal(nodes.get('settings').hidden, true);
++  });
++}

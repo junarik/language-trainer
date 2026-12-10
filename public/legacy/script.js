@@ -1985,6 +1985,7 @@ const WORKSPACE_KEY = languageKey('language-trainer-workspace-v1')
 const TAB_NAMES = [
   'dictionary',
   'aiTraining',
+  'trainingSettings',
   'history',
   'settings'
 ]

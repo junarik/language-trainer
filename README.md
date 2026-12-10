@@ -123,7 +123,7 @@ IndexedDB: версія 1, сховища dictionary і testHistory. Перед 
   generates a prompt with the current dictionary and saved preferences. The
   existing JSON validation and session engine are shared by all modes.
 - `src/services/trainingPresets.js` defines stable preset IDs, defaults,
-  validation, persistence and request parameters. Settings → Training
+  validation, persistence and request parameters. Training settings → Training
   preferences edits a mode independently, with a shared form. Preset preferences
   are global across study languages and stored in localStorage. The legacy
   settings-backup format does not yet include them; each mode has its own reset.
@@ -134,3 +134,13 @@ IndexedDB: версія 1, сховища dictionary і testHistory. Перед 
   Review Mistakes is visibly unavailable until AI attempt persistence is added.
 - General multiple-choice settings are inherited unless overridden per mode.
   The existing tile settings and other general settings remain for stage 04.
+
+### Separate settings pages (03G)
+
+- Training settings is a dedicated sidebar page for preset preferences and
+  shared training mechanics. The shortcut from AI Training opens this page.
+- Settings (at the bottom of the desktop sidebar) contains interface language,
+  sound and data management. Both pages remain mounted for legacy controls.
+- This is a navigation-only split: existing reset behavior and storage keys
+  are unchanged. The shared training reset still also resets sound; preset
+  resets remain independent. Further cleanup is deferred to stage 04.

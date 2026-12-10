@@ -1710,7 +1710,10 @@ nav {
 #prompt {
   white-space: pre-wrap;
 }
-/* Dedicated audio settings */
+/* Dedicated settings navigation icons */
+#trainingSettingsTab {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='4' y='3' width='16' height='18' rx='2' fill='none' stroke='black' stroke-width='2'/%3E%3Cpath d='m7 8 1.5 1.5L11 7m2 2h4M7 14h10M7 17h10' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
 #settingsTab {
   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 6h16M4 12h16M4 18h16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='8' cy='6' r='2.5' fill='black'/%3E%3Ccircle cx='15' cy='12' r='2.5' fill='black'/%3E%3Ccircle cx='10' cy='18' r='2.5' fill='black'/%3E%3C/svg%3E");
 }

@@ -10,6 +10,7 @@ import TrainingSession from "./components/TrainingSession.jsx";
 import AITraining from "./pages/AITraining.jsx";
 import History from "./pages/History.jsx";
 import Settings from "./pages/Settings.jsx";
+import TrainingSettings from "./pages/TrainingSettings.jsx";
 import { loadLegacy } from "./loadLegacy.js";
 
 // During migration, mount these pages once. Legacy controllers still modify
@@ -42,6 +43,7 @@ export default class App extends React.Component {
                 <AITraining />
                 <TrainingSession />
                 <History />
+                <TrainingSettings />
                 <Settings />
               </div>
               <DailySidebar />

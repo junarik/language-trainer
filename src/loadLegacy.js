@@ -22,6 +22,7 @@ export function loadLegacy() {
           legacyUrl.searchParams.set('trainingSession', '3');
           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
           legacyUrl.searchParams.set('i18n', '1');
+          legacyUrl.searchParams.set('settingsPages', '1');
           script.src = legacyUrl.href;
           script.async = false;
           script.onload = resolve;

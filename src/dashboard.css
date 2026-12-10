@@ -99,7 +99,7 @@ main.trainer-shell {
   box-shadow: none;
 }
 /* Keep Settings at the foot of the desktop rail. Short viewports can scroll;
-   mobile retains the existing four-tab horizontal navigation. */
+   mobile uses a responsive grid of the same navigation items. */
 @media (min-width: 701px) {
   .trainer-shell .app-rail { display: grid; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
   .trainer-shell .app-rail .app-header { flex: 0 0 auto; }
@@ -194,10 +194,14 @@ main.trainer-shell {
   .trainer-shell .app-brand h1 { font-size: 16px; }
   .trainer-shell .app-header { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; padding: 0; }
   .trainer-shell .language-switch { width: auto; }
-  .trainer-shell .app-rail nav { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .trainer-shell .app-rail nav { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
   .trainer-shell .app-rail nav button { flex-direction: column; justify-content: center; gap: 4px; padding: 7px 3px; font-size: 11px; text-align: center; }
   .trainer-shell .app-workspace { padding: 16px 12px 24px; }
   .trainer-shell .card { padding: 16px; }
+}
+
+@media (max-width: 480px) {
+  .trainer-shell .app-rail nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* The active question is a distraction-free full-width view. Navigation and

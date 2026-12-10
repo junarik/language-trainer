@@ -4,6 +4,7 @@ import React from "react";
 const tabs = [
   ["dictionary", uiText("Dictionary")],
   ["aiTraining", uiText("AI Training")],
+  ["trainingSettings", uiText("Training settings")],
   ["history", uiText("History")],
   ["settings", uiText("Settings")],
 ];

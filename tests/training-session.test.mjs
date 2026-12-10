@@ -25,7 +25,7 @@ function node() {
   };
 }
 function runtime(language = 'de', settings = {}) {
-  const sharedIds = ['dictionary', 'aiTraining', 'history', 'settings', 'trainingSession',
+  const sharedIds = ['dictionary', 'aiTraining', 'history', 'trainingSettings', 'settings', 'trainingSession',
     'testRound', 'testResult', 'restartTest', 'perfectBanner', 'delayPanel',
     'delayProgress', 'delayMessage', 'revealChoices', 'resultSaveStatus',
     'resultMeta', 'score', 'mistakes', 'retryMistakes', 'backToSetup', 'answerForm',
@@ -162,3 +162,25 @@ test('previously saved history remains available to vocabulary statistics', () =
   ]);
   assert.equal(JSON.stringify(history), original);
 });
+
+for (const language of ['de', 'en']) {
+  test(`separate settings tabs in ${language} preserve an active AI session`, () => {
+    const { run, nodes, events } = runtime(language);
+    const { request, raw } = fixture(language);
+    run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
+    for (const tab of ['trainingSettings', 'settings', 'trainingSettings']) {
+      run(`showTab('${tab}')`);
+      assert.equal(run('currentTab()'), tab);
+      assert.equal(events.at(-1), tab);
+      for (const id of ['dictionary', 'aiTraining', 'history', 'trainingSettings', 'settings', 'trainingSession']) {
+        assert.equal(nodes.get(id).hidden, id !== tab, id);
+      }
+      assert.equal(run('queue.length'), 2);
+      assert.ok(run('aiSession'));
+    }
+    run("showTab('aiTraining')");
+    assert.equal(nodes.get('trainingSession').hidden, false);
+    assert.equal(nodes.get('trainingSettings').hidden, true);
+    assert.equal(nodes.get('settings').hidden, true);
+  });
+}
