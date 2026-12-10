@@ -32,7 +32,7 @@ export default function Settings () {
         </div>
         <div className='setting-block' style={{ marginTop: 12 }}>
           <h3 className='setting-title'>Типи запитань</h3>
-          <p className='hint'>Зніми галочку, щоб приховати тип у редакторі нових запитань та тестуванні. Збережені запитання залишаються у словнику.</p>
+          <p className='hint'>Зніми галочку, щоб приховати тип у редакторі нових запитань. Збережені запитання залишаються у словнику.</p>
           <div id='questionTypeVisibility' role='group' aria-label='Видимі типи запитань'></div>
           <p id='questionTypeVisibilityStatus' className='hint' role='status'></p>
         </div>
@@ -82,37 +82,6 @@ export default function Settings () {
                 Ідеальний результат
               </button>
             </div>
-          </div>
-          <div className='setting-block'>
-            <h3 className='setting-title'>Фонова музика</h3>
-            <label className='sound-toggle'>
-              <input id='adaptiveMusic' type='checkbox' defaultChecked />
-              {' Музика під час адаптивного тесту'}
-            </label>
-            <p className='hint'>
-              Спокійна інструментальна мелодія без слів. Грає по колу лише в
-              адаптивному тесті; при виході з тесту або завершенні вимикається.
-              Працює без інтернету.
-            </p>
-            <div className='audio-volume'>
-              <label htmlFor='musicVolume'>Гучність музики</label>
-              <output id='musicVolumeValue' htmlFor='musicVolume'>
-                25%
-              </output>
-              <input
-                id='musicVolume'
-                type='range'
-                min='0'
-                max='100'
-                defaultValue='25'
-              />
-            </div>
-            <div className='actions audio-preview'>
-              <button id='previewMusic' type='button' aria-pressed='false'>
-                Прослухати мелодію
-              </button>
-            </div>
-            <p id='musicStatus' className='hint' role='status'></p>
           </div>
         </div>
       </div>

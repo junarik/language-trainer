@@ -1,0 +1,2575 @@
+diff --git a/README.md b/README.md
+index fb703d5..76d71b8 100644
+--- a/README.md
++++ b/README.md
+@@ -32,9 +32,8 @@ npm run preview
+ | `src/components/DailySidebar.jsx` | Розмітка щоденної статистики |
+ | `src/services/questionTypes.js` | Стандартні типи запитань, визначені в коді |
+ | `src/pages/Dictionary.jsx` | Розмітка словника |
+-| `src/pages/Testing.jsx` | Налаштування звичайного тестування (тимчасово) |
+ | `src/pages/AITraining.jsx` | Налаштування AI-тесту, промпт та імпорт JSON |
+-| `src/components/TrainingSession.jsx` | Спільний інтерфейс проходження тесту та результату, незалежний від сторінок налаштування |
++| `src/components/TrainingSession.jsx` | Інтерфейс проходження AI-тесту та результату |
+ | `src/services/aiTraining.js` | Вибірка слів, запит до AI, валідація та адаптація JSON до черги |
+ | `src/services/aiPrompts.js` | Текст AI-промптів |
+ | `src/pages/History.jsx` | Розмітка історії |
+@@ -43,26 +42,22 @@ npm run preview
+ | `src/styles.css` | Початковий CSS без змін |
+ | `src/loadLegacy.js` | Тимчасовий адаптер для завантаження старих контролерів |
+ | `public/legacy/script.js` | Словник, IndexedDB, тести, історія, статистика, мови |
+-| `public/legacy/audio.js` | Звуки, музика, налаштування гучності |
++| `public/legacy/audio.js` | Звукові ефекти, налаштування гучності |
+ | `public/legacy/main.js` | Ініціалізація даних і міст навігації |
+ 
+-## AI Training: незалежність від звичайного тестування (етап 01)
++## AI Training — єдиний режим навчання (етап 02)
+ 
+-- `App.jsx` монтує `TrainingSession.jsx` один раз поряд зі сторінками налаштувань. Ідентифікатори елементів раунду збережено для сумісності зі старим контролером.
+-- `Testing.jsx` містить лише налаштування звичайного тесту. `AITraining.jsx` містить лише підготовку AI-запиту та імпорт завдань. Обидві сторінки передають підготовлену чергу спільному контролеру; `roundOwner` визначає, яка вкладка відкриває спільний раунд і результат.
+-- `startAI` / `beginAIRound` приймають лише AI-чергу та спільні параметри раунду. Збережена затримка показу варіантів поки підтримується з налаштувань у пам'яті, без читання DOM звичайного тесту. Адаптивність і підбір запитань словника залишаються функціями звичайного тестування.
+-- `hasManualTesting()` — тимчасова межа міграції: виклики оновлення фільтрів, реєстрація обробників та відновлення налаштувань допускають відсутність звичайної сторінки. Налаштування словника, IndexedDB, резервні копії та історичні записи не видаляються.
+-- AI-результати, як і раніше, не додаються до історії словника. Повторення AI-помилок використовує імпортовану чергу, а не повторну вибірку зі словника.
+-
+-На етапі 02 можна прибрати `Testing.jsx` і вкладку `test`, потім видалити лише контролери та налаштування, що належать звичайному тестуванню. **Не видаляти** `TrainingSession.jsx`, його DOM ID, спільні механіки відповіді, звукові ефекти або перевірку альтернатив разом зі старою сторінкою. Подальший рефакторинг спільного legacy-контролера заплановано окремо.
+-
+-Регресійні перевірки: `node --test tests/*.test.mjs`. `tests/training-session.test.mjs` перевіряє маршрутизацію і життєвий цикл сесії без DOM звичайного тесту на контрольованих DOM-фікстурах; це не заміна повноцінної браузерної перевірки React/Vite.
++- `AITraining.jsx` формує промпт та імпортує JSON; `TrainingSession.jsx` відображає імпортовану сесію. `public/legacy/script.js` запускає лише AI-чергу, повторення використовує ті самі завдання.
++- Сторінку ручного тестування, фільтри, локальний підбір відповідей та адаптивний режим видалено. Збережена затримка показу варіантів поки підтримується з попередніх налаштувань; налаштування механік залишено до етапу 04.
++- IndexedDB та історичні записи не змінено. Статистика обчислюється з наявних записів; AI-результати поки не зберігаються. Старі резервні копії залишаються сумісними.
++- Старі параметри ручного тесту не використовуються; під час наступного збереження налаштувань записуються лише актуальні параметри. Звуки відповідей та ідеального результату залишено; музику адаптивного тесту видалено.
++- Регресійні перевірки: `node --test tests/*.test.mjs`. Для перевірки збірки: `npm run build`.
+ 
+ ## Як продовжити міграцію
+ 
+ 1. Виділити сховище IndexedDB і чисті алгоритми в ES-модулі з явними import/export.
+ 2. Перенести мовний режим і спільний стан до React.
+-3. Переносити контролери вкладок окремо: спочатку Settings, потім Dictionary, Testing, History. Кожну вкладку перевіряти окремо.
++3. Переносити контролери вкладок окремо: спочатку Settings, потім Dictionary, AI Training, History. Кожну вкладку перевіряти окремо.
+ 4. Прибрати DOM-обробники старої вкладки перед тим, як передати управління React. Не дозволяти двом системам одночасно змінювати ті самі елементи.
+ 5. Після перенесення всіх контролерів прибрати `public/legacy/` і `loadLegacy.js`.
+ 
+diff --git a/public/legacy/audio.js b/public/legacy/audio.js
+index a445f1c..005607d 100644
+--- a/public/legacy/audio.js
++++ b/public/legacy/audio.js
+@@ -1,31 +1,19 @@
+ 'use strict';
+-// Звукові ефекти, фонова музика та налаштування гучності.
+-// Використовує спільні $, languageKey і startedAt із script.js.
++// Звукові ефекти та налаштування гучності.
++// Використовує спільні $ і languageKey із script.js.
+ 
+ let audioContext=null;
+ const SOUND_SETTINGS=languageKey('language-trainer-audio-settings-v1');
+-let roundAdaptive=false,roundMusicMuted=false,musicPreview=false,musicSource=null,musicGain=null,musicBuffer=null,musicRequest=0;
+-function primeCelebrationAudio(force=false){if(!force&&!$('celebrationSound').checked&&!$('answerSound').checked&&!$('adaptiveMusic').checked)return;try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;if(!audioContext||audioContext.state==='closed'){audioContext=new Audio();musicBuffer=null;}if(audioContext.state==='suspended')audioContext.resume().catch(()=>{});}catch{}}
++function primeCelebrationAudio(force=false){if(!force&&!$('celebrationSound').checked&&!$('answerSound').checked)return;try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;if(!audioContext||audioContext.state==='closed'){audioContext=new Audio();}if(audioContext.state==='suspended')audioContext.resume().catch(()=>{});}catch{}}
+ function effectLevel(){return Number($('effectVolume').value)/100;}
+-function musicLevel(){return Number($('musicVolume').value)/100;}
+-function updateSoundControls(){for(const id of ['effectVolume','musicVolume'])$(id+'Value').textContent=$(id).value+'%';$('effectVolume').disabled=!$('answerSound').checked&&!$('celebrationSound').checked;$('previewCorrect').disabled=$('previewWrong').disabled=!$('answerSound').checked;$('previewCelebration').disabled=!$('celebrationSound').checked;}
+-function saveSoundSettings(){try{localStorage.setItem(SOUND_SETTINGS,JSON.stringify({answer:$('answerSound').checked,celebration:$('celebrationSound').checked,music:$('adaptiveMusic').checked,effects:effectLevel()*100,volume:musicLevel()*100}));}catch{}}
+-function restoreSoundSettings(){try{const p=JSON.parse(localStorage.getItem(SOUND_SETTINGS)||'null');if(p){$('answerSound').checked=p.answer!==false;$('celebrationSound').checked=p.celebration!==false;$('adaptiveMusic').checked=p.music!==false;for(const [id,key] of [['effectVolume','effects'],['musicVolume','volume']])if(Number.isFinite(p[key]))$(id).value=Math.max(0,Math.min(100,p[key]));}}catch{}updateSoundControls();}
+-// Original instrumental loop: warm keys, soft bass and a quiet arpeggio. No external files.
+-function makeMusicBuffer(ctx){const rate=22050,beat=.75,bar=beat*4,bars=16,duration=bar*bars,len=Math.round(rate*duration),buffer=ctx.createBuffer(1,len,rate),out=buffer.getChannelData(0);
+- const chords=[[48,55,59,64],[45,52,55,60],[41,48,52,57],[43,50,53,59],[48,55,62,64],[45,52,57,60],[41,48,55,57],[43,50,55,62]];
+- const melody=[[72,76,79,76],[72,74,76,74],[69,72,76,72],[71,74,79,74],[76,79,81,79],[72,76,79,76],[69,72,74,72],[71,74,76,74]];
+- function note(midi,at,seconds,amp,kind){const f=440*2**((midi-69)/12),n=Math.floor(seconds*rate),start=Math.round(at*rate);for(let i=0;i<n;i++){const t=i/rate,attack=kind==='pad'?.25:.035,release=kind==='pad'?.55:.25;const env=Math.min(1,t/attack)*Math.min(1,(seconds-t)/release)*Math.exp(-t*(kind==='pad'?.15:1.35));const phase=2*Math.PI*f*t;const wave=Math.sin(phase)+(kind==='bass'?.08:.18)*Math.sin(2*phase)+(kind==='keys'?.06:0)*Math.sin(3*phase);out[(start+i)%len]+=amp*env*wave;}}
+- for(let b=0;b<bars;b++){const c=chords[b%8],m=melody[(b+(b>=8?2:0))%8],at=b*bar;for(const n of c.slice(1))note(n,at,bar+.4,.026,'pad');note(c[0]-12,at,beat*1.8,.07,'bass');note(c[0],at+2*beat,beat*1.6,.035,'bass');for(let i=0;i<8;i++){const n=c[[1,2,3,2,1,3,2,3][i]]+12;note(n,at+i*beat/2,beat*.95,.038,'keys');}for(let i=0;i<4;i++){const t=at+i*beat;note(m[i],t,beat*1.2,.045,'keys');note(m[i],t+.28,beat,.009,'keys');}}
+- return buffer;}
+-function wantsMusic(){return !document.hidden&&((musicPreview&&!$('settings').hidden)||(roundAdaptive&&startedAt!==null&&!$('trainingSession').hidden&&!$('testRound').hidden&&$('adaptiveMusic').checked&&!roundMusicMuted));}
+-function stopMusic(){const source=musicSource,gain=musicGain;musicSource=null;musicGain=null;if(source&&gain){try{const t=audioContext.currentTime;gain.gain.cancelScheduledValues(t);gain.gain.setTargetAtTime(0,t,.035);source.stop(t+.16);}catch{try{source.stop();}catch{}}}}
+-function syncMusic(){const request=++musicRequest,want=wantsMusic();$('roundMusicControls').hidden=!roundAdaptive||startedAt===null||!$('adaptiveMusic').checked;$('roundMusicToggle').textContent=roundMusicMuted?'Увімкнути музику':'Вимкнути музику';$('roundMusicToggle').setAttribute('aria-pressed',String(roundMusicMuted));$('previewMusic').textContent=musicPreview?'Зупинити прослуховування':'Прослухати мелодію';$('previewMusic').setAttribute('aria-pressed',String(musicPreview));if(!want){stopMusic();$('musicStatus').textContent='';return;}if(musicSource){musicGain.gain.setTargetAtTime(musicLevel()*.75,audioContext.currentTime,.08);$('musicStatus').textContent=musicLevel()?'Мелодія відтворюється.':'Гучність музики — 0%.';return;}primeCelebrationAudio(true);const ctx=audioContext;if(!ctx){$('musicStatus').textContent='Браузер не підтримує відтворення звуку.';return;}const begin=()=>{if(request!==musicRequest||!wantsMusic()||musicSource)return;try{if(!musicBuffer)musicBuffer=makeMusicBuffer(ctx);const source=ctx.createBufferSource(),gain=ctx.createGain();source.buffer=musicBuffer;source.loop=true;source.connect(gain);gain.connect(ctx.destination);gain.gain.setValueAtTime(0,ctx.currentTime);gain.gain.setTargetAtTime(musicLevel()*.75,ctx.currentTime,.15);source.onended=()=>{source.disconnect();gain.disconnect();};source.start();musicSource=source;musicGain=gain;$('musicStatus').textContent=musicLevel()?'Мелодія відтворюється.':'Гучність музики — 0%.';}catch{$('musicStatus').textContent='Не вдалося відтворити мелодію.';}};if(ctx.state==='running')begin();else ctx.resume().then(begin).catch(()=>{$('musicStatus').textContent='Браузер заблокував звук. Натисни кнопку прослуховування.';});}
++function updateSoundControls(){$('effectVolumeValue').textContent=$('effectVolume').value+'%';$('effectVolume').disabled=!$('answerSound').checked&&!$('celebrationSound').checked;$('previewCorrect').disabled=$('previewWrong').disabled=!$('answerSound').checked;$('previewCelebration').disabled=!$('celebrationSound').checked;}
++function saveSoundSettings(){try{localStorage.setItem(SOUND_SETTINGS,JSON.stringify({answer:$('answerSound').checked,celebration:$('celebrationSound').checked,effects:effectLevel()*100}));}catch{}}
++function restoreSoundSettings(){try{const p=JSON.parse(localStorage.getItem(SOUND_SETTINGS)||'null');if(p){$('answerSound').checked=p.answer!==false;$('celebrationSound').checked=p.celebration!==false;if(Number.isFinite(p.effects))$('effectVolume').value=Math.max(0,Math.min(100,p.effects));}}catch{}updateSoundControls();}
+ function playCelebration(){if(!$('celebrationSound').checked||!effectLevel())return;primeCelebrationAudio();if(!audioContext)return;const ctx=audioContext;function play(){try{const t=ctx.currentTime+.03;[523.25,659.25,783.99,1046.5].forEach((freq,i)=>{const osc=ctx.createOscillator(),gain=ctx.createGain(),start=t+i*.105,duration=i===3?.38:.23;osc.type='sine';osc.frequency.value=freq;gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(.075*effectLevel(),start+.025);gain.gain.exponentialRampToValueAtTime(.0001,start+duration);osc.connect(gain);gain.connect(ctx.destination);osc.start(start);osc.stop(start+duration+.01);});}catch{}}if(ctx.state==='running')play();else ctx.resume().then(play).catch(()=>{});}
+ 
+ function playAnswerSound(ok){if(!$('answerSound').checked||!effectLevel())return;primeCelebrationAudio();const ctx=audioContext;if(!ctx)return;const play=()=>{try{const start=ctx.currentTime+.015;const notes=ok?[[659.25,0,.13],[880,.085,.19]]:[[329.63,0,.14],[246.94,.09,.19]];for(const [f,offset,duration] of notes){const t=start+offset,osc=ctx.createOscillator(),gain=ctx.createGain();osc.type=ok?'sine':'triangle';osc.frequency.value=f;gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime((ok?.055:.035)*effectLevel(),t+.016);gain.gain.exponentialRampToValueAtTime(.0001,t+duration);osc.connect(gain);gain.connect(ctx.destination);osc.start(t);osc.stop(t+duration+.01);}}catch{}};if(ctx.state==='running')play();else ctx.resume().then(play).catch(()=>{});}
+ 
+ // Відновлення налаштувань та обробники кнопок звуку.
+ restoreSoundSettings();
+-for(const id of ['answerSound','celebrationSound','adaptiveMusic','effectVolume','musicVolume'])$(id).addEventListener(id.endsWith('Volume')?'input':'change',()=>{updateSoundControls();saveSoundSettings();syncMusic();});
+-$('previewCorrect').addEventListener('click',()=>playAnswerSound(true));$('previewWrong').addEventListener('click',()=>playAnswerSound(false));$('previewCelebration').addEventListener('click',playCelebration);$('previewMusic').addEventListener('click',()=>{musicPreview=!musicPreview;syncMusic();});$('roundMusicToggle').addEventListener('click',()=>{roundMusicMuted=!roundMusicMuted;syncMusic();});document.addEventListener('visibilitychange',syncMusic);window.addEventListener('pagehide',()=>{musicPreview=false;++musicRequest;stopMusic();});window.addEventListener('pageshow',syncMusic);
++for(const id of ['answerSound','celebrationSound','effectVolume'])$(id).addEventListener(id.endsWith('Volume')?'input':'change',()=>{updateSoundControls();saveSoundSettings();});
++$('previewCorrect').addEventListener('click',()=>playAnswerSound(true));$('previewWrong').addEventListener('click',()=>playAnswerSound(false));$('previewCelebration').addEventListener('click',playCelebration);
+diff --git a/public/legacy/main.js b/public/legacy/main.js
+index a5f1ce5..fbe8147 100644
+--- a/public/legacy/main.js
++++ b/public/legacy/main.js
+@@ -8,4 +8,4 @@ window.languageTrainer = Object.freeze({ showTab, startAI, aiRunActive: () => !!
+ } });
+ // Запуск програми після завантаження script.js, audio.js.
+ 
+-$('addTag').replaceChildren(icon('plus'));$('addQuestion').replaceChildren(icon('plus'),document.createTextNode('Додати запитання'));initializeStorage().then(async()=>{drawTypeFilters();resetForm();render();restoreWorkspace();renderHistory();let tab=null;try{tab=sessionStorage.getItem('language-trainer-switch-tab');sessionStorage.removeItem('language-trainer-switch-tab');}catch{}if(TAB_NAMES.includes(tab))showTab(tab);lastDailyDay=localDay(new Date());setInterval(refreshDailyDate,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDailyDate();});document.querySelector('main').inert=false;window.addEventListener('pagehide',saveWorkspace);}).catch(err=>{$('storageStatus').textContent='База даних недоступна';$('storageWarning').textContent='Не вдалося відкрити або перенести дані. Онови сторінку або перевір налаштування сховища браузера. '+err.message;$('storageWarning').hidden=false;});
++$('addTag').replaceChildren(icon('plus'));$('addQuestion').replaceChildren(icon('plus'),document.createTextNode('Додати запитання'));initializeStorage().then(async()=>{resetForm();render();restoreWorkspace();renderHistory();let tab=null;try{tab=sessionStorage.getItem('language-trainer-switch-tab');sessionStorage.removeItem('language-trainer-switch-tab');}catch{}if(TAB_NAMES.includes(tab))showTab(tab);lastDailyDay=localDay(new Date());setInterval(refreshDailyDate,30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDailyDate();});document.querySelector('main').inert=false;window.addEventListener('pagehide',saveWorkspace);}).catch(err=>{$('storageStatus').textContent='База даних недоступна';$('storageWarning').textContent='Не вдалося відкрити або перенести дані. Онови сторінку або перевір налаштування сховища браузера. '+err.message;$('storageWarning').hidden=false;});
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index 444c3a5..6eed7bc 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -189,26 +189,6 @@ function creationDate (value) {
+   const time = Date.parse(value)
+   return Number.isFinite(time) ? new Date(time).toISOString() : null
+ }
+-function creationPeriodStart (period, now = new Date()) {
+-  if (!['today', 'week', 'month'].includes(period)) return null
+-  const start = new Date(now.getTime())
+-  start.setHours(0, 0, 0, 0)
+-  if (period === 'week') start.setDate(start.getDate() - (start.getDay() + 6) % 7)
+-  if (period === 'month') start.setDate(1)
+-  return start.getTime()
+-}
+-function createdWithin (value, start, end) {
+-  const date = creationDate(value)
+-  if (!date) return false
+-  const time = Date.parse(date)
+-  return time >= start && time <= end
+-}
+-function questionInCreationPeriod(w, q, start, end, includeNewQuestions, includeOldQuestions = false) {
+-  if (start === null || createdWithin(w.createdAt, start, end)) return true
+-  if (!includeNewQuestions) return false
+-  if (createdWithin(q.createdAt, start, end)) return true
+-  return includeOldQuestions && w.questions.some(item => createdWithin(item.createdAt, start, end))
+-}
+ function importedCreationDate (value, importedAt) {
+   // Explicit null means unknown (e.g. an old record exported by the new app).
+   return value === null ? null : creationDate(value) || importedAt
+@@ -607,16 +587,11 @@ let db = null,
+   writeBusy = false,
+   startedAt = null,
+   startedTick = 0,
+-  roundAnswers = [],
+-  pendingResult = null
+-// Shared round state belongs to neither setup page. Only one owner at a time.
++  roundAnswers = []
++// AI exercises are imported once and kept in memory until returning to setup.
+ let aiSession = null,
+-  roundOwner = null,
+   selectedTab = 'dictionary',
+   roundDelaySeconds = 0
+-// Transitional boundary: the manual setup can be removed without removing the
+-// shared round DOM or preventing dictionary / AI initialization.
+-function hasManualTesting () { return !!$('testSetup') }
+ function openDatabase () {
+   return new Promise((resolve, reject) => {
+     const req = indexedDB.open(DB_NAME, DB_VERSION)
+@@ -1016,34 +991,9 @@ async function deleteHistoryRecord (id) {
+     await dbOperation('testHistory', 'readwrite', store => store.delete(id))
+     testHistory = testHistory.filter(r => r.id !== id)
+     $('storageWarning').hidden = true
+-    if ($('resultSaveStatus').dataset.recordId === id)
+-      $('resultSaveStatus').textContent = 'Результат видалено з історії.'
+-    renderHistory()
+-  } catch (err) {
+-    storageFailure(err)
+-  } finally {
+-    setWriteBusy(false)
+-  }
+-}
+-async function savePendingResult () {
+-  if (!pendingResult || writeBusy) return
+-  const record = pendingResult
+-  setWriteBusy(true)
+-  $('resultSaveStatus').dataset.recordId = record.id
+-  $('resultSaveStatus').textContent = 'Зберігаємо результат…'
+-  $('retrySaveResult').hidden = true
+-  try {
+-    await dbOperation('testHistory', 'readwrite', store => store.put(record))
+-    if (!testHistory.some(r => r.id === record.id)) testHistory.push(record)
+-    pendingResult = null
+-    $('storageWarning').hidden = true
+-    $('resultSaveStatus').textContent = 'Результат збережено в історії.'
+     renderHistory()
+   } catch (err) {
+     storageFailure(err)
+-    $('resultSaveStatus').textContent =
+-      'Результат не збережено. Повтори збереження.'
+-    $('retrySaveResult').hidden = false
+   } finally {
+     setWriteBusy(false)
+   }
+@@ -1116,32 +1066,6 @@ function updateDuplicate () {
+     : ''
+   return duplicate
+ }
+-// The answer-choice mechanism is shared by the supported question types.
+-function dictionaryCandidates (word, type) {
+-  if (explicitType(type)) {
+-    const same = uniqueOptions((word.questions || []).filter(q => hasType(q, type)).flatMap(q => q.answers || []))
+-    if (same.length) return same
+-  }
+-  return uniqueOptions([word.term])
+-}
+-// Offline ranking: same tags first, then spelling proximity when requested.
+-function spellingScore (a, b) {
+-  a = Array.from(optionKey(a).slice(0, 100))
+-  b = Array.from(optionKey(b).slice(0, 100))
+-  let prev = Array.from({ length: b.length + 1 }, (_, i) => i)
+-  for (let i = 1; i <= a.length; i++) {
+-    const row = [i]
+-    for (let j = 1; j <= b.length; j++)
+-      row[j] = Math.min(
+-        row[j - 1] + 1,
+-        prev[j] + 1,
+-        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+-      )
+-    prev = row
+-  }
+-  return 1 - prev[b.length] / Math.max(1, a.length, b.length)
+-}
+-
+ // User-configurable training mechanics (separate for each language).
+ const TRAINING_MECHANICS_KEY = languageKey('language-trainer-mechanics-v1')
+ const TRAINING_DEFAULTS = Object.freeze({ choiceMin: 5, choiceMax: 8, tileMin: 2, tileMax: 3, tileExtras: 3 })
+@@ -1194,15 +1118,7 @@ function initTrainingMechanics() {
+     Object.assign(trainingMechanics, TRAINING_DEFAULTS)
+     syncTrainingFields()
+     const saved = saveTrainingMechanics()
+-    if (hasManualTesting()) {
+-      $('testWordCount').value = '100'
+-      $('creationPeriod').value = 'week'
+-      $('includeNewQuestions').checked = true
+-      $('includeOldQuestions').checked = true
+-      for (const i of $('tagFilters').querySelectorAll('input[type=checkbox]')) i.checked = false
+-    }
+     hiddenQuestionTypes.clear()
+-    drawTypeFilters()
+     syncQuestionTypeVisibility()
+     for (const box of editors()) {
+       const select = box.querySelector('.q-type')
+@@ -1210,89 +1126,21 @@ function initTrainingMechanics() {
+       box.refreshCombinationTypes?.()
+     }
+     $('questionTypeVisibilityStatus').textContent = ''
+-    savedTypeSelection = null
+-    difficultyPreferences.auto = true
+-    difficultyPreferences.adaptive = false
+     savedRoundPreferences = { ...DEFAULT_ROUND_PREFERENCES }
+-    if (hasManualTesting()) {
+-      for (const i of $('typeFilters').querySelectorAll('input[type=checkbox]')) i.checked = true
+-      $('typedEnabled').checked = false
+-      $('typedMixed').checked = false
+-      $('autoHard').checked = true
+-      $('adaptiveDifficulty').checked = false
+-      $('recallDelay').checked = false
+-      $('delaySeconds').value = '5'
+-      $('delaySeconds').disabled = true
+-    }
+     saveDifficultySettings()
+     render()
+     saveWorkspace()
+-    for (const id of ['answerSound', 'celebrationSound', 'adaptiveMusic']) $(id).checked = true
++    for (const id of ['answerSound', 'celebrationSound']) $(id).checked = true
+     $('effectVolume').value = '70'
+-    $('musicVolume').value = '25'
+-    musicPreview = false
+     updateSoundControls()
+     saveSoundSettings()
+-    syncMusic()
+     if (saved) $('trainingSettingsStatus').textContent = 'Відновлено стандартні налаштування поточної мови.'
+   })
+ }
+ initTrainingMechanics()
+ 
+-function choiceOptions (w, source = words) {
+-  if (w.q.aiQuestion) return shuffled([answersFor(w, w.q)[0], ...w.q.distractors])
+-  const accepted = answersFor(w, w.q),
+-    main = normalize(accepted[0]),
+-    mode = questionMechanic(w.q),
+-    baseType = w.q.baseType || w.q.type
+-  const excluded = new Set([w.term, ...accepted].map(optionKey)),
+-    seen = new Set(excluded),
+-    options = [main]
+-  const add = value => {
+-    const key = optionKey(value)
+-    if (!key || seen.has(key)) return false
+-    seen.add(key)
+-    options.push(normalize(value))
+-    return true
+-  }
+-  for (const value of uniqueOptions(w.q.distractors)
+-    .filter(v => !excluded.has(optionKey(v)))
+-    .slice(0, trainingMechanics.choiceMax - 1))
+-    add(value)
+-  const target = Math.max(options.length, randomTrainingCount(trainingMechanics.choiceMin, trainingMechanics.choiceMax))
+-  const tags = new Set((w.tags || []).map(optionKey))
+-  const ranked = shuffled(source.filter(x => x.id !== w.id))
+-    .map(word => {
+-      const candidates = dictionaryCandidates(word, baseType).filter(
+-        v => !excluded.has(optionKey(v))
+-      )
+-      if (mode === 'spelling')
+-        candidates.sort(
+-          (a, b) => spellingScore(main, b) - spellingScore(main, a)
+-        )
+-      const score = new Set(
+-        (word.tags || []).map(optionKey).filter(t => tags.has(t))
+-      ).size
+-      const similarity =
+-        mode === 'spelling'
+-          ? Math.max(0, ...candidates.map(v => spellingScore(main, v)))
+-          : 0
+-      return { word, score, similarity, candidates }
+-    })
+-    .sort((a, b) => b.score - a.score || b.similarity - a.similarity)
+-  const addWord = entry => {
+-    for (const value of entry.candidates) if (add(value)) break
+-  }
+-  for (const entry of ranked) {
+-    if (options.length >= target) break
+-    if (!tags.size || entry.score > 0) addWord(entry)
+-  }
+-  if (options.length < trainingMechanics.choiceMin && tags.size)
+-    for (const entry of ranked) {
+-      if (options.length >= target) break
+-      if (!entry.score) addWord(entry)
+-    }
+-  return shuffled(options)
++function choiceOptions (w) {
++  return shuffled([answersFor(w, w.q)[0], ...w.q.distractors])
+ }
+ function choiceInstruction (type) { return TYPES[type].instruction }
+ const iconPaths = {
+@@ -1328,8 +1176,8 @@ function iconButton (name, label, handler, cls = '') {
+ function setFlagButton (button, enabled) {
+   button.setAttribute('aria-pressed', String(enabled))
+   button.title = enabled
+-    ? 'У тесті · натисни, щоб вимкнути'
+-    : 'Поза тестом · натисни, щоб увімкнути'
++    ? 'Активне запитання · натисни, щоб вимкнути'
++    : 'Неактивне запитання · натисни, щоб увімкнути'
+   button.setAttribute('aria-label', button.title)
+ }
+ function flagButton (enabled, handler) {
+@@ -2524,12 +2372,9 @@ $('tagInput').addEventListener('keydown', e => {
+     closeTagPicker()
+   }
+ })
+-function renderTagFilters () {
++function renderDictionaryTags () {
+   const tags = allTags(),
+-    old = $('dictionaryTag').value,
+-    checked = new Set(
+-      [...($('tagFilters')?.querySelectorAll('input:checked') || [])].map(x => x.value)
+-    )
++    old = $('dictionaryTag').value
+   $('dictionaryTag').replaceChildren()
+   for (const [value, label] of [['', 'Усі теги'], ...tags.map(t => [t, t])]) {
+     const o = element('option', label)
+@@ -2538,36 +2383,6 @@ function renderTagFilters () {
+   }
+   $('dictionaryTag').value = tags.includes(old) ? old : ''
+   if (!$('tagSuggestions').hidden) renderTagPicker()
+-  if (!hasManualTesting()) return
+-  $('tagFilters').replaceChildren()
+-  if (!tags.length)
+-    $('tagFilters').append(
+-      element('span', 'Поки немає тегів. Тест охоплює всі слова.', 'muted')
+-    )
+-  else
+-    for (const t of tags) {
+-      const l = element('label'),
+-        input = document.createElement('input')
+-      input.type = 'checkbox'
+-      input.value = t
+-      input.checked = checked.has(t)
+-      input.addEventListener('change', updateAvailability)
+-      l.append(
+-        input,
+-        document.createTextNode(
+-          t + ' (' + words.filter(w => (w.tags || []).includes(t)).length + ')'
+-        )
+-      )
+-      $('tagFilters').append(l)
+-    }
+-  if (tags.length)
+-    $('tagFilters').append(
+-      element(
+-        'span',
+-        'Без вибору — усі слова. З вибором — слова з будь-яким із позначених тегів.',
+-        'hint'
+-      )
+-    )
+ }
+ function historyPhotos (a) { return Array.isArray(a.photos) ? a.photos : a.photo ? [a.photo] : [] }
+ function photoPreview (q) {
+@@ -2582,7 +2397,7 @@ function updateQuestionSummary (summary, w) {
+   const active = w.questions.filter(q => q.enabled !== false && !isHiddenQuestion(q)).length
+   summary.replaceChildren(
+     element('span', `Запитань: ${w.questions.length}`, 'dictionary-question-count'),
+-    element('span', `У тесті: ${active} / ${w.questions.length}`, 'question-summary' + (active ? '' : ' is-empty'))
++    element('span', `Активні: ${active} / ${w.questions.length}`, 'question-summary' + (active ? '' : ' is-empty'))
+   )
+ }
+ async function toggleQuestion (w, q, button, preview, summary) {
+@@ -2611,7 +2426,6 @@ async function toggleQuestion (w, q, button, preview, summary) {
+       renumber()
+     }
+   }
+-  updateAvailability()
+   button.focus({ preventScroll: true })
+ }
+ function render () {
+@@ -2620,7 +2434,7 @@ function render () {
+       d => d.dataset.wordId
+     )
+   )
+-  renderTagFilters()
++  renderDictionaryTags()
+   const filter = $('dictionaryTag').value,
+     query = searchText($('dictionarySearch').value)
+   const visible = words.filter(
+@@ -2726,7 +2540,6 @@ function render () {
+     row.append(details, actions)
+     $('wordList').append(row)
+   }
+-  updateAvailability()
+   updateDuplicate()
+ }
+ function searchText (value) {
+@@ -2930,339 +2743,46 @@ $('wordForm').addEventListener('submit', async e => {
+ function showTab (name) {
+   // Old saved workspaces may point to a page that no longer exists.
+   if (!TAB_NAMES.includes(name) || !$(name)) name = 'dictionary'
+-  if (name === 'test' && aiSession) {
+-    if (startedAt !== null && !confirm('Завершити AI-тест без збереження та перейти до звичайного тестування?')) return
+-    clearAISession()
+-  }
+   selectedTab = name
+-  if (name !== 'settings') musicPreview = false
+   const session = $('trainingSession')
+-  const showSession = roundOwner === name
++  const showSession = name === 'aiTraining' && !!aiSession
+   for (const n of TAB_NAMES) {
+     const panel = $(n)
+     if (panel) panel.hidden = showSession || n !== name
+   }
+   session.hidden = !showSession
+-  if (roundOwner) {
+-    session.dataset.owner = roundOwner
+-    session.setAttribute('aria-labelledby', roundOwner + 'Tab')
+-  } else {
+-    delete session.dataset.owner
+-    session.setAttribute('aria-labelledby', 'aiTrainingTab')
+-  }
+-  if (name === 'test' && !showSession) updateAvailability()
+   window.dispatchEvent(new CustomEvent('trainer:tab', { detail: name }))
+   if (name === 'history') renderHistory()
+   else if (db) {
+     renderDaily()
+   }
+-  syncMusic()
+-}
+-$('viewHistory').addEventListener('click', () => showTab('history'))
+-$('retrySaveResult').addEventListener('click', savePendingResult)
+-function drawTypeFilters () {
+-  if (!hasManualTesting()) return
+-  const previous = new Map(
+-    [...$('typeFilters').querySelectorAll('input')].map(x => [
+-      x.value,
+-      x.checked
+-    ])
+-  )
+-  const root = $('typeFilters')
+-  root.replaceChildren()
+-  for (const level of ['easy', 'hard']) {
+-    root.append(
+-      element(
+-        'p',
+-        level === 'easy' ? 'Легкі типи' : 'Складні типи',
+-        'difficulty-group'
+-      )
+-    )
+-    for (const [key, t] of Object.entries(TYPES)) {
+-      if (hiddenQuestionTypes.has(key) || difficultyOf(key) !== level)
+-        continue
+-      const l = element('label')
+-      const input = document.createElement('input')
+-      input.type = 'checkbox'
+-      input.value = key
+-      input.checked = previous.get(key) ?? savedTypeSelection?.[key] ?? true
+-      input.addEventListener('change', () => {
+-        saveDifficultySettings()
+-        updateAvailability()
+-      })
+-      l.append(input, document.createTextNode(t.label))
+-      root.append(l)
+-    }
+-  }
+-}
+-function activeTypes () {
+-  return new Set(
+-    [...$('typeFilters').querySelectorAll('input:checked')].map(x => x.value).filter(id => !hiddenQuestionTypes.has(id))
+-  )
+-}
+-function difficultyOptionsAvailable (types = activeTypes()) {
+-  const levels = new Set([...types].map(difficultyOf))
+-  return {
+-    adaptive: levels.has('easy') && levels.has('hard'),
+-    auto: [...types].some(type => Object.hasOwn(TYPES, type))
+-  }
+ }
+-function syncDifficultyOptions () {
+-  const available = difficultyOptionsAvailable()
+-  const adaptive = $('adaptiveDifficulty'),
+-    auto = $('autoHard')
+-  adaptive.disabled = !available.adaptive
+-  adaptive.checked = available.adaptive && difficultyPreferences.adaptive
+-  const typed = $('typedEnabled').checked
+-  auto.disabled = !available.auto || typed
+-  auto.checked = !auto.disabled && difficultyPreferences.auto
+-  $('typedMixed').disabled = !auto.checked
+-  $('adaptiveHint').textContent = available.adaptive
+-    ? ''
+-    : 'Обери легкі й складні типи.'
+-  $('autoHardHint').textContent = typed
+-    ? 'Недоступно у режимі 100%.'
+-    : available.auto ? '' : 'Обери тип запитань.'
+-}
+-// Select a response mechanic only after selecting the original question.
+-function applyAutoMechanic (w, q) {
+-  if ($('typedEnabled').checked)
+-    return { ...q, baseType: q.type, generated: true, autoMechanic: 'typed' }
+-  if (!$('autoHard').checked || !difficultyOptionsAvailable().auto) return q
+-  const roll = Math.random()
+-  // In mixed mode, writing replaces half of the standard-choice share.
+-  const mixed = $('typedMixed').checked
+-  if (mixed && roll < 0.25)
+-    return { ...q, baseType: q.type, generated: true, autoMechanic: 'typed' }
+-  if (roll < 0.5) return q
+-  const mode = roll < 0.75 ? 'spelling' : 'tiles'
+-  if (
+-    mode === 'spelling' &&
+-    choiceOptions({ ...w, q: { ...q, autoMechanic: 'spelling' } }).length < 2
+-  )
+-    return q
+-  return { ...q, baseType: q.type, generated: true, autoMechanic: mode }
+-}
+-function eligibleWords (source = words) {
+-  const types = activeTypes()
+-  const now = new Date()
+-  const start = creationPeriodStart($('creationPeriod').value, now)
+-  const includeNewQuestions = $('includeNewQuestions').checked
+-  const includeOldQuestions = $('includeOldQuestions').checked
+-  const tags = [...$('tagFilters').querySelectorAll('input:checked')].map(
+-    x => x.value
+-  )
+-  return source
+-    .filter(w => !tags.length || tags.some(t => (w.tags || []).includes(t)))
+-    .map(w => ({
+-      ...w,
+-      questions: w.questions.filter(
+-        q => q.enabled !== false && questionComponents(q).every(type => types.has(type)) &&
+-          questionInCreationPeriod(w, q, start, now.getTime(), includeNewQuestions, includeOldQuestions)
+-      )
+-    }))
+-    .filter(w => w.questions.length)
+-}
+-function requestedCount () {
+-  const field = $('testWordCount')
+-  if (field.validity.badInput) return 0
+-  if (!field.value) return 100
+-  const n = Number(field.value)
+-  return Number.isSafeInteger(n) && n >= 1 && n <= 100 ? n : 0
+-}
+-function syncCreationQuestionOptions() {
+-  if (!hasManualTesting()) return
+-  const period = $('creationPeriod');
+-  const first = $('includeNewQuestions');
+-  const second = $('includeOldQuestions');
+-  first.disabled = period.value === 'all';
+-  second.disabled = first.disabled || !first.checked;
+-  if (second.disabled) second.checked = false;
+-}
+-function updateAvailability () {
+-  if (!hasManualTesting()) return
+-  syncCreationQuestionOptions()
+-  updateDifficultyButtons()
+-  syncDifficultyOptions()
+-  const eligible = eligibleWords(),
+-    requested = requestedCount(),
+-    count = Math.min(eligible.length, requested)
+-  const total = eligible.reduce((n, w) => n + w.questions.length, 0)
+-  $('testAvailability').textContent = !requested
+-    ? 'Введи ціле число від 1 до 100 або залиш поле порожнім (100).'
+-    : eligible.length
+-    ? `Доступно слів: ${eligible.length} з ${
+-        words.length
+-      } · Запитань: ${total} · У тесті: ${count}${
+-        requested > eligible.length ? ' (усі доступні)' : ''
+-      }`
+-    : 'Немає слів з увімкненими запитаннями за вибраними фільтрами.'
+-  $('startTest').disabled = !count
+-  if (roundOwner !== 'aiTraining') $('restartTest').disabled = !count
+-  for (const b of $('testSetup').querySelectorAll('[data-count]'))
+-    b.setAttribute(
+-      'aria-pressed',
+-      String(requested > 0 && Number(b.dataset.count) === requested)
+-    )
+-}
+-function initManualSetupControls () {
+-  if (!hasManualTesting()) return
+-  $('testWordCount').addEventListener('input', updateAvailability)
+-  for (const id of ['creationPeriod', 'includeNewQuestions', 'includeOldQuestions']) {
+-    $(id).addEventListener('input', syncCreationQuestionOptions)
+-    $(id).addEventListener('change', updateAvailability)
+-  }
+-  syncCreationQuestionOptions()
+-  for (const b of $('testSetup').querySelectorAll('[data-count]'))
+-    b.addEventListener('click', () => {
+-      $('testWordCount').value = b.dataset.count
+-      updateAvailability()
+-    })
+-  for (const [id, value] of [
+-    ['clearTestTags', false],
+-    ['allTestTags', true]
+-  ])
+-    $(id).addEventListener('click', () => {
+-      for (const i of $('tagFilters').querySelectorAll('input[type=checkbox]'))
+-        i.checked = value
+-      updateAvailability()
+-    })
+-  for (const [id, value] of [
+-    ['allTestTypes', true],
+-    ['noTestTypes', false]
+-  ])
+-    $(id).addEventListener('click', () => {
+-      for (const i of $('typeFilters').querySelectorAll('input'))
+-        i.checked = value
+-      saveDifficultySettings()
+-      updateAvailability()
+-    })
+-  for (const [id, level] of [
+-    ['easyTestTypes', 'easy'],
+-    ['hardTestTypes', 'hard']
+-  ])
+-    $(id).addEventListener('click', () => {
+-      for (const i of $('typeFilters').querySelectorAll('input'))
+-        i.checked = difficultyOf(i.value) === level
+-      saveDifficultySettings()
+-      updateAvailability()
+-    })
+-}
+-function updateDifficultyButtons () {
+-  const inputs = [...$('typeFilters').querySelectorAll('input')]
+-  for (const [id, level] of [
+-    ['allTestTypes', 'all'],
+-    ['easyTestTypes', 'easy'],
+-    ['hardTestTypes', 'hard'],
+-    ['noTestTypes', 'none']
+-  ])
+-    $(id).setAttribute(
+-      'aria-pressed',
+-      String(
+-        inputs.length > 0 &&
+-          inputs.every(
+-            i =>
+-              i.checked === (level === 'all' || level === difficultyOf(i.value))
+-          )
+-      )
+-    )
+-}
+-initManualSetupControls()
+ const DIFFICULTY_SETTINGS = languageKey(
+   'language-trainer-difficulty-settings-v1'
+ )
+-let savedTypeSelection = null
+-// Retain legacy preferences independently of the manual setup DOM. Recall
+-// delay is still shared by both modes for backward compatibility.
+-const DEFAULT_ROUND_PREFERENCES = Object.freeze({ typed: false, typedRate: 25, delay: false, seconds: 5 })
++// Keep the old storage key and recall delay for existing users. Old manual-only
++// preferences are no longer used; backup validation still accepts them.
++const DEFAULT_ROUND_PREFERENCES = Object.freeze({ delay: false, seconds: 5 })
+ let savedRoundPreferences = { ...DEFAULT_ROUND_PREFERENCES }
+-const difficultyPreferences = { auto: true, adaptive: false }
+-function delayValue () {
+-  return Math.max(
+-    1,
+-    Math.min(30, Math.round(Number($('delaySeconds').value) || 5))
+-  )
+-}
+ function saveDifficultySettings () {
+-  const current = new Map([...($('typeFilters')?.querySelectorAll('input') || [])].map(i => [i.value, i.checked]))
+-  savedTypeSelection = Object.fromEntries(Object.keys(TYPES).map(id => [id, current.get(id) ?? savedTypeSelection?.[id] ?? true]))
+-  if (hasManualTesting()) savedRoundPreferences = {
+-    typed: $('typedEnabled').checked || (difficultyPreferences.auto && $('typedMixed').checked),
+-    typedRate: $('typedEnabled').checked ? 100 : 25,
+-    delay: $('recallDelay').checked,
+-    seconds: delayValue()
+-  }
+   try {
+-    localStorage.setItem(
+-      DIFFICULTY_SETTINGS,
+-      JSON.stringify({
+-        types: savedTypeSelection,
+-        hiddenTypes: [...hiddenQuestionTypes],
+-        auto: difficultyPreferences.auto,
+-        adaptive: difficultyPreferences.adaptive,
+-        // Preserve the existing backup/settings schema.
+-        ...savedRoundPreferences
+-      })
+-    )
++    localStorage.setItem(DIFFICULTY_SETTINGS, JSON.stringify({
++      hiddenTypes: [...hiddenQuestionTypes], ...savedRoundPreferences
++    }))
+     return true
+   } catch { return false }
+ }
+ function restoreDifficultySettings () {
+   try {
+-    const settings = JSON.parse(
+-      localStorage.getItem(DIFFICULTY_SETTINGS) || 'null'
+-    )
+-    if (settings) {
+-      for (const id of normalizeHiddenTypes(settings.hiddenTypes)) hiddenQuestionTypes.add(id)
+-      if (settings.types && typeof settings.types === 'object')
+-        savedTypeSelection = settings.types
+-      difficultyPreferences.auto = settings.auto !== false
+-      difficultyPreferences.adaptive = !!settings.adaptive
+-      savedRoundPreferences = {
+-        typed: settings.typed === true,
+-        typedRate: settings.typedRate === 100 ? 100 : 25,
+-        delay: !!settings.delay,
+-        seconds: Math.max(1, Math.min(30, Math.round(Number(settings.seconds) || 5)))
+-      }
+-      if (!hasManualTesting()) return
+-      $('typedEnabled').checked = settings.typed === true && settings.typedRate === 100
+-      $('typedMixed').checked = settings.typed === true && settings.typedRate !== 100
+-      // Old standalone 25% mode now belongs to automatic difficulty.
+-      if ($('typedMixed').checked) difficultyPreferences.auto = true
+-      $('autoHard').checked = difficultyPreferences.auto
+-      $('adaptiveDifficulty').checked = difficultyPreferences.adaptive
+-      $('recallDelay').checked = !!settings.delay
+-      $('delaySeconds').value = Math.max(
+-        1,
+-        Math.min(30, Math.round(Number(settings.seconds) || 5))
+-      )
++    const settings = JSON.parse(localStorage.getItem(DIFFICULTY_SETTINGS) || 'null')
++    if (!settings) return
++    for (const id of normalizeHiddenTypes(settings.hiddenTypes)) hiddenQuestionTypes.add(id)
++    savedRoundPreferences = {
++      delay: !!settings.delay,
++      seconds: Math.max(1, Math.min(30, Math.round(Number(settings.seconds) || 5)))
+     }
+   } catch {}
+-  if (!hasManualTesting()) return
+-  $('delaySeconds').disabled = !$('recallDelay').checked
+-  $('typedMixed').disabled = $('typedEnabled').checked || !difficultyPreferences.auto
+-}
+-for (const id of [
+-  'autoHard',
+-  'adaptiveDifficulty',
+-  'recallDelay',
+-  'delaySeconds',
+-  'typedEnabled',
+-  'typedMixed'
+-])
+-  $(id)?.addEventListener('change', () => {
+-    if (id === 'autoHard' && !$(id).disabled)
+-      difficultyPreferences.auto = $(id).checked
+-    if (id === 'adaptiveDifficulty' && !$(id).disabled)
+-      difficultyPreferences.adaptive = $(id).checked
+-    $('delaySeconds').value = delayValue()
+-    $('delaySeconds').disabled = !$('recallDelay').checked
+-    if ((id === 'typedEnabled' && $('typedEnabled').checked) ||
+-        (id === 'autoHard' && !difficultyPreferences.auto))
+-      $('typedMixed').checked = false
+-    saveDifficultySettings()
+-    updateAvailability()
+-  })
++}
+ restoreDifficultySettings()
+ function syncQuestionTypeVisibility() {
+   for (const input of $('questionTypeVisibility').querySelectorAll('input'))
+@@ -3279,7 +2799,7 @@ function initQuestionTypeVisibility() {
+     root.append(label)
+     input.addEventListener('change', () => {
+       const status = $('questionTypeVisibilityStatus')
+-      if (writeBusy || startedAt !== null || pendingResult || hasDraft()) {
++      if (writeBusy || startedAt !== null || hasDraft()) {
+         syncQuestionTypeVisibility()
+         status.textContent = 'Заверши тест і збережи або скасуй чернетку слова.'
+         return
+@@ -3299,7 +2819,6 @@ function initQuestionTypeVisibility() {
+         status.textContent = 'Не вдалося зберегти налаштування.'
+         return
+       }
+-      drawTypeFilters()
+       resetForm() // hasDraft() was checked above; no user content is discarded.
+       render()
+       syncQuestionTypeVisibility()
+@@ -3317,51 +2836,6 @@ function shuffled (arr) {
+   }
+   return a
+ }
+-function buildQueue (source = words) {
+-  const adaptive =
+-      $('adaptiveDifficulty').checked && difficultyOptionsAvailable().adaptive,
+-    latest = new Map()
+-  if (adaptive) {
+-    for (const r of [...testHistory]
+-      .filter(r => r.mode !== 'ai-c1')
+-      .sort((a, b) => b.finishedAt.localeCompare(a.finishedAt)))
+-      for (const a of [...(r.answers || [])].reverse()) {
+-        const key = optionKey(a.term),
+-          list = latest.get(key) || []
+-        // Keep five recent decisive outcomes per word. Alternatives are neutral
+-        // unless a later attempt on that question was explicitly wrong.
+-        if (list.length >= 5 || list.includes(false)) continue
+-        const failed = a.ok !== true || a.verdict === 'wrong' ||
+-          (Array.isArray(a.attempts) && a.attempts.some(attempt => attempt.verdict === 'wrong'))
+-        if (!failed && a.verdict === 'alternative') continue
+-        list.push(!failed)
+-        latest.set(key, list)
+-      }
+-  }
+-  return shuffled(eligibleWords(source))
+-    .slice(0, requestedCount())
+-    .map(w => {
+-      let qs = w.questions
+-      if (adaptive) {
+-        const hits = latest.get(optionKey(w.term)) || [],
+-          streak = hits.includes(false) ? hits.indexOf(false) : hits.length,
+-          hardChance = (30 + 10 * Math.min(5, streak)) / 100,
+-          hard = qs.filter(q => questionDifficulty(q) === 'hard'),
+-          easy = qs.filter(q => questionDifficulty(q) !== 'hard')
+-        // Roll only when both levels exist for this word after filtering.
+-        // Auto mechanics are independent and applied after this choice.
+-        if (hard.length && easy.length)
+-          qs = Math.random() < hardChance ? hard : easy
+-      }
+-      return {
+-        id: w.id,
+-        term: w.term,
+-        tags: [...(w.tags || [])],
+-        extraInfo: w.extraInfo || '',
+-        q: applyAutoMechanic(w, qs[Math.floor(Math.random() * qs.length)])
+-      }
+-    })
+-}
+ function showPerfect (perfect) {
+   const banner = $('perfectBanner'),
+     layer = $('confettiLayer')
+@@ -3383,35 +2857,9 @@ function showPerfect (perfect) {
+   }
+   playCelebration()
+ }
+-function start (source = words) {
+-  if (!hasManualTesting()) return
+-  if (pendingResult) {
+-    if (
+-      !confirm(
+-        'Попередній результат не збережено. Почати новий тест і втратити цей результат?'
+-      )
+-    )
+-      return
+-    pendingResult = null
+-  }
+-  const next = buildQueue(source)
+-  if (!next.length) return
+-  beginRound(next, {
+-    owner: 'test',
+-    adaptive: $('adaptiveDifficulty').checked && difficultyOptionsAvailable().adaptive,
+-    delaySeconds: $('recallDelay').checked ? delayValue() : 0
+-  })
+-}
+-// Read shared persisted preferences, not controls on the manual setup page.
+-function beginAIRound (next) {
+-  beginRound(next, {
+-    owner: 'aiTraining',
+-    delaySeconds: savedRoundPreferences.delay ? savedRoundPreferences.seconds : 0
+-  })
+-}
+ function startAI (request, raw) {
+-  if (startedAt !== null || pendingResult || writeBusy || switchingLanguage || aiSession)
+-    throw new Error('Спочатку заверши поточний тест або збереження результатів.')
++  if (startedAt !== null || writeBusy || switchingLanguage || aiSession)
++    throw new Error('Спочатку заверши поточну AI-сесію.')
+   if (request?.language !== LANGUAGE) throw new Error('Мова словника змінилася. Створи новий промпт.')
+   const next = window.languageTrainerAI.makeAIQueue(request, raw)
+   if (!next.length) throw new Error('Немає імпортованих завдань.')
+@@ -3423,22 +2871,13 @@ function clearAISession () {
+   cancelDelay()
+   aiSession = null
+   startedAt = null
+-  roundAdaptive = false
+   queue = []; errors = []; roundAnswers = []
+-  roundOwner = null
+   roundDelaySeconds = 0
+   $('testRound').hidden = $('testResult').hidden = true
+-  $('viewHistory').hidden = false
+ }
+-function beginRound (next, { owner, adaptive = false, delaySeconds = 0 }) {
+-  roundOwner = owner
+-  roundDelaySeconds = delaySeconds
+-  roundAdaptive = adaptive
+-  $('viewHistory').hidden = owner === 'aiTraining'
++function beginAIRound (next) {
++  roundDelaySeconds = savedRoundPreferences.delay ? savedRoundPreferences.seconds : 0
+   $('restartTest').disabled = false
+-  $('testResult').querySelector('h2').textContent = owner === 'aiTraining' ? 'Результат AI Training' : 'Результат'
+-  roundMusicMuted = false
+-  musicPreview = false
+   primeCelebrationAudio()
+   $('perfectBanner').hidden = true
+   queue = next
+@@ -3450,9 +2889,8 @@ function beginRound (next, { owner, adaptive = false, delaySeconds = 0 }) {
+   startedTick = performance.now()
+   $('testResult').hidden = true
+   $('testRound').hidden = false
+-  showTab(owner)
++  showTab('aiTraining')
+   showQuestion()
+-  syncMusic()
+ }
+ let delayTimer = null,
+   delayReveal = null,
+@@ -3516,9 +2954,9 @@ function splitParts (text) {
+     return Array.from(chunks[0])
+   return chunks
+ }
+-// Only AI phrase exercises use whole-word tiles; ordinary tests retain their settings.
++// Multi-word answers use whole-word tiles.
+ function usesAIWordTiles (w) {
+-  return !!w.q.aiQuestion && /\s/u.test(normalize(answersFor(w, w.q)[0]))
++  return /\s/u.test(normalize(answersFor(w, w.q)[0]))
+ }
+ function buildAIWordTiles (w) {
+   const correct = normalize(answersFor(w, w.q)[0]).split(' '), extras = []
+@@ -3563,18 +3001,6 @@ function buildTiles (w) {
+       extras.push(ch)
+     }
+   }
+-  // If the original candidates are exhausted, add other unique dictionary fragments.
+-  if (!w.q.aiQuestion && extras.length < trainingMechanics.tileExtras) {
+-    for (const word of shuffled(words)) {
+-      if (extras.length >= trainingMechanics.tileExtras) break
+-      for (const candidate of dictionaryCandidates(word, w.q.baseType || w.q.type)) {
+-        for (const part of shuffled(splitParts(candidate))) {
+-          if (extras.length >= trainingMechanics.tileExtras) break
+-          if (part.trim() && !seen.has(part)) { seen.add(part); extras.push(part) }
+-        }
+-      }
+-    }
+-  }
+   // Single characters provide a bounded fallback when the dictionary is tiny.
+   const alphabet = /\p{Script=Cyrillic}/u.test(correct.join(''))
+     ? 'абвгдеєжзиіїйклмнопрстуфхцчшщьюя' : IS_EN ? 'abcdefghijklmnopqrstuvwxyz' : 'abcdefghijklmnopqrstuvwxyzäöüß'
+@@ -3633,7 +3059,7 @@ $('clearTiles').addEventListener('click', () => {
+     renderTiles()
+   }
+ })
+-// Keep manual mode and attempts local to each question.
++// Keep answer-mode changes and attempts local to each question.
+ let alternativePending = false, alternativeAnswer = '', typedAttempts = [], modeChanges = [], choicesSeen = false
+ let plannedMode = 'standard', roundOptions = null, savedTypedDraft = ''
+ function updateAnswerModeButton () {
+@@ -3644,7 +3070,7 @@ function updateAnswerModeButton () {
+ }
+ function changeRoundMode () {
+   if (checked || alternativePending || startedAt === null) return
+-  const next = roundMode === 'typed' ? (plannedMode === 'tiles' ? 'tiles' : plannedMode === 'spelling' ? 'spelling' : 'standard') : 'typed'
++  const next = roundMode === 'typed' ? plannedMode : 'typed'
+   if (roundMode === 'typed') savedTypedDraft = $('answer').value
+   roundMode = next
+   modeChanges.push(next)
+@@ -3706,7 +3132,7 @@ function showQuestion () {
+   const w = queue[index],
+     q = w.q
+   // A typed-only AI request has no generated options to reveal.
+-  $('toggleAnswerMode').hidden = !!q.aiQuestion && q.autoMechanic === 'typed'
++  $('toggleAnswerMode').hidden = q.autoMechanic === 'typed'
+   roundMode = plannedMode = questionMechanic(q)
+   $('progress').textContent = `Запитання ${index + 1} з ${queue.length}`
+   $('testProgress').max = queue.length
+@@ -3715,7 +3141,7 @@ function showQuestion () {
+     questionLabel(q) +
+     ' · ' +
+     questionDifficultyLabel(q) +
+-    (q.aiQuestion ? ' · AI' : q.generated ? ' · Авто' : '')
++    ' · AI'
+   const parts = questionParts(q)
+   const combined = parts.length > 1
+   $('prompt').textContent = combined ? '' : q.prompt
+@@ -3761,7 +3187,7 @@ function showQuestion () {
+ function renderRoundMechanic (manual = false) {
+   cancelDelay()
+   const w = queue[index], q = w.q
+-  $('instruction').textContent = roundMode === 'typed' ? 'Впиши слово або вираз без підказок.' : roundMode === 'tiles' ? 'Склади правильну відповідь із частин.' : roundMode === 'spelling' ? 'Обери правильну відповідь серед схожих за написанням.' : choiceInstruction(hasType(q, 'gap') ? 'gap' : q.type)
++  $('instruction').textContent = roundMode === 'typed' ? 'Впиши слово або вираз без підказок.' : roundMode === 'tiles' ? 'Склади правильну відповідь із частин.' : choiceInstruction(hasType(q, 'gap') ? 'gap' : q.type)
+   updateAnswerModeButton()
+   const input = $('answer'),
+     choices = $('gapChoices')
+@@ -3775,7 +3201,6 @@ function renderRoundMechanic (manual = false) {
+   tileSelected = []
+   tileParts = []
+   tileWordMode = false
+-  $('gapShortage').hidden = true
+   $('checkAnswer').hidden = false
+   $('checkAnswer').disabled = true
+   $('skipAnswer').hidden = false
+@@ -3829,14 +3254,6 @@ function renderRoundMechanic (manual = false) {
+       )
+       choices.append(button)
+     }
+-    if (!q.aiQuestion && options.length < trainingMechanics.choiceMin) {
+-      $('gapShortage').textContent =
+-        'У словнику недостатньо відповідних унікальних відповідей.' +
+-        ' Доступно: ' +
+-        options.length +
+-        '.'
+-      $('gapShortage').hidden = false
+-    }
+     choices.firstElementChild?.focus()
+   })
+ }
+@@ -3951,8 +3368,6 @@ function check (skip = false, acceptAlternative = false) {
+ async function finish () {
+   if (startedAt === null) return
+   if (!checked && alternativeAnswer) check(false, true)
+-  roundAdaptive = false
+-  syncMusic()
+   cancelDelay()
+   const answered = correct + errors.length
+   const finishedAt = new Date().toISOString(),
+@@ -3970,22 +3385,13 @@ async function finish () {
+     answers: roundAnswers
+   }
+   startedAt = null
+-  delete $('resultSaveStatus').dataset.recordId
+   $('resultMeta').textContent =
+     dateText(record.startedAt) +
+     ' · ' +
+     durationText(durationMs) +
+     ' · ' +
+     accuracy(correct, answered)
+-  $('retrySaveResult').hidden = true
+-  $('resultSaveStatus').textContent = aiSession
+-    ? 'AI Training · результат цієї сесії не змінює статистику словника.'
+-    : answered ? '' : 'Тест без відповідей не додається до історії.'
+-  let saving = null
+-  if (answered && !aiSession) {
+-    pendingResult = record
+-    saving = savePendingResult()
+-  }
++  $('resultSaveStatus').textContent = 'AI Training · результат цієї сесії не змінює статистику словника.'
+   $('testRound').hidden = true
+   $('testResult').hidden = false
+   const alternativeCount = roundAnswers.filter(a => a.verdict === 'alternative').length
+@@ -3994,7 +3400,6 @@ async function finish () {
+   $('score').textContent = `Точних: ${correct - alternativeCount - markedCount} · Правильних альтернатив: ${markedCount} · Допустимих: ${alternativeCount} · Помилок: ${errors.length}. Пройдено: ${answered} з ${queue.length}.`
+   $('mistakes').replaceChildren()
+   $('retryMistakes').hidden = !errors.length
+-  if (roundOwner === 'test') updateAvailability()
+   if (errors.length) {
+     const title = element('h3', 'Слова для повторення'),
+       ul = element('ul')
+@@ -4016,26 +3421,18 @@ async function finish () {
+     }
+     $('mistakes').append(title, ul)
+   }
+-  if (saving) await saving
+ }
+-$('startTest')?.addEventListener('click', () => start())
+-$('restartTest').addEventListener('click', () => aiSession ? beginAIRound(aiSession.queue) : start())
++$('restartTest').addEventListener('click', () => {
++  if (aiSession) beginAIRound(aiSession.queue)
++})
+ $('retryMistakes').addEventListener('click', () => {
+-  if (aiSession) {
+-    const next = errors.map(({answer, ...word}) => word)
+-    if (next.length) beginAIRound(next)
+-    return
+-  }
+-  const ids = new Set(errors.map(e => e.id))
+-  const source = words.filter(w => ids.has(w.id))
+-  if (eligibleWords(source).length) start(source)
+-  else alert('Немає доступних запитань для цих слів.')
++  if (!aiSession) return
++  const next = errors.map(({answer, ...word}) => word)
++  if (next.length) beginAIRound(next)
+ })
+ $('backToSetup').addEventListener('click', () => {
+-  if (aiSession) {clearAISession(); showTab('aiTraining'); return}
+-  roundOwner = null
+-  $('testResult').hidden = true
+-  showTab('test')
++  clearAISession()
++  showTab('aiTraining')
+ })
+ $('answerForm').addEventListener('submit', e => {
+   e.preventDefault()
+@@ -4113,7 +3510,7 @@ function renderLearnedList (data = learningData()) {
+   })`
+   $('learnedEmpty').textContent = q
+     ? 'Нічого не знайдено.'
+-    : 'Поки що немає відповідей. Пройди тест, щоб почати.'
++    : 'Поки що немає збережених відповідей.'
+   $('learnedEmpty').hidden = !!filtered.length
+   $('learnedTableWrap').hidden = !filtered.length
+   const body = $('learnedRows')
+@@ -4177,7 +3574,6 @@ $('learnedSort').addEventListener('change', () => renderLearnedList())
+ const WORKSPACE_KEY = languageKey('language-trainer-workspace-v1')
+ const TAB_NAMES = [
+   'dictionary',
+-  'test',
+   'aiTraining',
+   'history',
+   'settings'
+@@ -4187,20 +3583,9 @@ function currentTab () {
+ }
+ function saveWorkspace () {
+   try {
+-    const manual = hasManualTesting() ? {
+-      count: $('testWordCount').value,
+-      creationDefaultsVersion: 2,
+-      creationPeriod: $('creationPeriod').value,
+-      includeNewQuestions: $('includeNewQuestions').checked,
+-      includeOldQuestions: $('creationPeriod').value !== 'all' && $('includeNewQuestions').checked && $('includeOldQuestions').checked,
+-      tags: [...$('tagFilters').querySelectorAll('input:checked')].map(
+-        i => i.value
+-      )
+-    } : readSavedWorkspace()
+     localStorage.setItem(
+       WORKSPACE_KEY,
+       JSON.stringify({
+-        ...manual,
+         dictionaryTag: $('dictionaryTag').value,
+         dictionarySearch: $('dictionarySearch').value,
+         wordRankingSort: $('learnedSort').value,
+@@ -4219,37 +3604,12 @@ function restoreWorkspace () {
+   try {
+     const p = readSavedWorkspace()
+     if (!Object.keys(p).length) return
+-    if (hasManualTesting()) {
+-      // Migrate the previous default combination once; keep other saved choices.
+-      if (p.creationDefaultsVersion !== 2 && p.creationPeriod === 'today' &&
+-          p.includeNewQuestions === false && p.includeOldQuestions !== true) {
+-        p.creationPeriod = 'week'
+-        p.includeNewQuestions = true
+-        p.includeOldQuestions = true
+-      }
+-      if (
+-        typeof p.count === 'string' &&
+-        (p.count === '' ||
+-          (/^\d+$/.test(p.count) &&
+-            Number(p.count) >= 1 &&
+-            Number(p.count) <= 100))
+-      )
+-        $('testWordCount').value = p.count
+-      if (['all', 'today', 'week', 'month'].includes(p.creationPeriod))
+-        $('creationPeriod').value = p.creationPeriod
+-      $('includeNewQuestions').checked = p.includeNewQuestions !== false
+-      $('includeOldQuestions').checked = $('creationPeriod').value !== 'all' && $('includeNewQuestions').checked && p.includeOldQuestions !== false
+-      const tags = new Set(Array.isArray(p.tags) ? p.tags : [])
+-      for (const i of $('tagFilters').querySelectorAll('input'))
+-        i.checked = tags.has(i.value)
+-    }
+     for (const id of ['dictionaryTag', 'learnedSort']) {
+       const value = id === 'learnedSort' ? p.wordRankingSort : p[id]
+       if ([...$(id).options].some(o => o.value === value)) $(id).value = value
+     }
+     for (const id of ['dictionarySearch', 'learnedSearch'])
+       if (typeof p[id] === 'string') $(id).value = p[id]
+-    if (hasManualTesting() && p.creationDefaultsVersion !== 2) saveWorkspace()
+   } catch {}
+   render()
+ }
+@@ -4294,20 +3654,13 @@ async function switchLanguage (target) {
+   if (
+     startedAt !== null &&
+     !confirm(
+-      aiSession ? 'Завершити AI-тест без збереження та перемкнути мову?' : 'Завершити поточний тест, зберегти вже перевірені відповіді та перемкнути мову?'
++      'Завершити AI-тест без збереження та перемкнути мову?'
+     )
+   )
+     return
+   switchingLanguage = true
+   try {
+     if (startedAt !== null) await finish()
+-    if (pendingResult) {
+-      alert(
+-        'Результат тесту ще не збережено. Спочатку повтори збереження результату.'
+-      )
+-      showTab('test')
+-      return
+-    }
+     saveWorkspace()
+     try {
+       localStorage.setItem(LANGUAGE_KEY, target)
+@@ -4333,7 +3686,7 @@ $('languageEN').addEventListener('click', () => switchLanguage('en'))
+ function saveWorkspaceOnChange (e) {
+   if (
+     e.target.closest(
+-      '#testSetup,#dictionarySearch,#dictionaryTag,#learnedSearch,#learnedSort'
++      '#dictionarySearch,#dictionaryTag,#learnedSearch,#learnedSort'
+     )
+   )
+     saveWorkspace()
+@@ -4343,7 +3696,7 @@ document.addEventListener('input', saveWorkspaceOnChange)
+ document.addEventListener('click', e => {
+   if (
+     e.target.closest(
+-      '[data-count],#clearTestTags,#allTestTags,#clearDictionarySearch'
++      '#clearDictionarySearch'
+     )
+   )
+     saveWorkspace()
+@@ -4422,7 +3775,7 @@ if (dictionaryImportButton && dictionaryImportFile) {
+     try {
+       const data = JSON.parse(await file.text())
+       if (!db || !$('storageStatus').hidden || document.querySelector('main').inert ||
+-          writeBusy || switchingLanguage || startedAt !== null || pendingResult)
++          writeBusy || switchingLanguage || startedAt !== null)
+         throw new Error('Дочекайся завантаження словника та завершення поточного тесту.')
+       if (hasDraft()) throw new Error('Спочатку збережи або скасуй редагування слова.')
+       const result = prepareDictionaryImport(data, words, LANGUAGE)
+@@ -4469,8 +3822,8 @@ if (dictionaryImportButton && dictionaryImportFile) {
+ // overwriting restored data before the page reloads.
+ window.languageTrainerBeginBackupRestore = function () {
+   if (!db || !$('storageStatus').hidden || document.querySelector('main').inert ||
+-      writeBusy || switchingLanguage || startedAt !== null || pendingResult)
+-    throw new Error('Спочатку заверши тест і збережи його результат.');
++      writeBusy || switchingLanguage || startedAt !== null)
++    throw new Error('Спочатку заверши поточний AI-тест.');
+   if (typeof dictionaryImportBusy !== 'undefined' && dictionaryImportBusy)
+     throw new Error('Спочатку заверши імпорт словника.');
+   if (hasDraft()) throw new Error('Спочатку збережи або скасуй чернетку слова.');
+diff --git a/src/App.jsx b/src/App.jsx
+index 3ac371c..15b240c 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -5,7 +5,6 @@ import DailySidebar from "./components/DailySidebar.jsx";
+ 
+ 
+ import Dictionary from "./pages/Dictionary.jsx";
+-import Testing from "./pages/Testing.jsx";
+ import TrainingSession from "./components/TrainingSession.jsx";
+ import AITraining from "./pages/AITraining.jsx";
+ import History from "./pages/History.jsx";
+@@ -36,7 +35,6 @@ export default class App extends React.Component {
+           <div className="dashboard-layout">
+             <div className="dashboard-panels">
+               <Dictionary />
+-              <Testing />
+               <AITraining />
+               <TrainingSession />
+               <History />
+diff --git a/src/components/Navigation.jsx b/src/components/Navigation.jsx
+index b8f1e38..6ae28c0 100644
+--- a/src/components/Navigation.jsx
++++ b/src/components/Navigation.jsx
+@@ -2,7 +2,6 @@ import React from "react";
+ 
+ const tabs = [
+   ["dictionary", "Словник"],
+-  ["test", "Тестування"],
+   ["aiTraining", "AI Training"],
+   ["history", "Історія"],
+   ["settings", "Налаштування"],
+@@ -10,12 +9,12 @@ const tabs = [
+ 
+ // React owns the selection state. The compatibility layer owns page visibility.
+ export default class Navigation extends React.Component {
+-  state = { activeTab: "dictionary", sessionOwner: null };
++  state = { activeTab: "dictionary", sessionActive: false };
+ 
+   handleTabChange = (event) => {
+     this.setState({
+       activeTab: event.detail,
+-      sessionOwner: document.getElementById("trainingSession")?.dataset.owner || null,
++      sessionActive: !!window.languageTrainer?.aiRunActive(),
+     });
+   };
+ 
+@@ -36,7 +35,7 @@ export default class Navigation extends React.Component {
+             id={`${id}Tab`}
+             role="tab"
+             aria-selected={this.state.activeTab === id}
+-            aria-controls={this.state.sessionOwner === id ? "trainingSession" : id}
++            aria-controls={id === "aiTraining" && this.state.sessionActive ? "trainingSession" : id}
+             onClick={() => window.languageTrainer?.showTab(id)}
+           >
+             {label}
+diff --git a/src/components/TrainingSession.jsx b/src/components/TrainingSession.jsx
+index 07ca707..f598fa0 100644
+--- a/src/components/TrainingSession.jsx
++++ b/src/components/TrainingSession.jsx
+@@ -1,15 +1,11 @@
+ import React from "react";
+ 
+ // The legacy round engine owns these nodes. Mount exactly once, independently
+-// of either setup page. Both training modes reuse the same round and results.
++// of AI setup. The imported session stays mounted while navigating.
+ export default function TrainingSession() {
+   return (
+     <section id="trainingSession" role="tabpanel" aria-labelledby="aiTrainingTab" hidden>
+       <div className="card" id="testRound" hidden>
+-        <div id="roundMusicControls" className="audio-round-note muted" hidden>
+-          <span>Адаптивний режим · фонова музика</span>
+-          <button id="roundMusicToggle" type="button" aria-pressed="false">Вимкнути музику</button>
+-        </div>
+         <p id="progress" className="muted"></p>
+         <progress id="testProgress" value="0" max="1"></progress>
+         <p id="questionType" className="badge"></p>
+@@ -37,7 +33,6 @@ export default function TrainingSession() {
+             <button id="clearTiles" type="button">Очистити</button>
+           </div>
+           <div id="gapChoices" className="gap-choices" role="group" aria-label="Варіанти відповіді" hidden></div>
+-          <p id="gapShortage" className="hint" role="status" hidden></p>
+           <div className="actions">
+             <button id="checkAnswer" className="primary" type="submit">Перевірити</button>
+             <button id="skipAnswer" type="button">Не знаю</button>
+@@ -62,17 +57,15 @@ export default function TrainingSession() {
+           <strong>100% — ідеально!</strong>
+           <p>Усі відповіді правильні.</p>
+         </div>
+-        <h2>Результат</h2>
++        <h2>Результат AI Training</h2>
+         <p id="score"></p>
+         <p id="resultMeta" className="muted"></p>
+         <p id="resultSaveStatus" role="status" className="muted"></p>
+-        <button id="retrySaveResult" hidden>Повторити збереження</button>
+         <div id="mistakes"></div>
+         <div className="actions">
+           <button id="restartTest" className="primary">Пройти ще раз</button>
+           <button id="retryMistakes">Повторити помилки</button>
+           <button id="backToSetup">Налаштування тесту</button>
+-          <button id="viewHistory">Історія тестів</button>
+         </div>
+       </div>
+     </section>
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+index 9cc494b..114c8bf 100644
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -15,7 +15,7 @@ export function loadLegacy() {
+           const legacyUrl = new URL(`legacy/${file}`, document.baseURI);
+           if (file === 'script.js') legacyUrl.searchParams.set('ui', 'word-info-correct-alternatives-1');
+           if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'multi-question-components-2');
+-          legacyUrl.searchParams.set('trainingSession', '1');
++          legacyUrl.searchParams.set('trainingSession', '2');
+           script.src = legacyUrl.href;
+           script.async = false;
+           script.onload = resolve;
+diff --git a/src/pages/History.jsx b/src/pages/History.jsx
+index 32d4f41..6a5c265 100644
+--- a/src/pages/History.jsx
++++ b/src/pages/History.jsx
+@@ -8,7 +8,7 @@ export default function History() {
+           <h2>Історія тестів</h2>
+           <span className="badge">IndexedDB · локально</span>
+         </div>
+-        <p className="muted">Результати зберігаються автоматично. Найновіші спроби — першими.</p>
++        <p className="muted">Раніше збережені результати. Нові AI-тести поки не додаються до історії. Найновіші спроби — першими.</p>
+         <div className="history-summary">
+           <div className="history-stat">
+             <strong id="historyCount">0</strong>
+@@ -23,7 +23,7 @@ export default function History() {
+             <span>Загальна точність</span>
+           </div>
+         </div>
+-        <p id="historyEmpty" className="muted">Поки що немає збережених тестів. Пройди тест, щоб побачити результат.</p>
++        <p id="historyEmpty" className="muted">Поки що немає збережених тестів.</p>
+         <div id="historyTableWrap" className="history-scroll" hidden>
+           <table className="history-table">
+             <thead>
+@@ -41,7 +41,7 @@ export default function History() {
+             <tbody id="historyRows"></tbody>
+           </table>
+         </div>
+-        <p className="hint">Тривалість — від початку до завершення тесту, включно з паузами. Слова — кількість перевірених / запланованих. Достроково завершені спроби з відповідями також зберігаються.</p>
++        <p className="hint">Тривалість — від початку до завершення тесту, включно з паузами. Слова — кількість перевірених / запланованих. Історія може містити достроково завершені спроби.</p>
+       </div>
+       <div className="card">
+         <div className="list-head learned-list-head">
+diff --git a/src/pages/Settings.jsx b/src/pages/Settings.jsx
+index c259523..9924441 100644
+--- a/src/pages/Settings.jsx
++++ b/src/pages/Settings.jsx
+@@ -32,7 +32,7 @@ export default function Settings () {
+         </div>
+         <div className='setting-block' style={{ marginTop: 12 }}>
+           <h3 className='setting-title'>Типи запитань</h3>
+-          <p className='hint'>Зніми галочку, щоб приховати тип у редакторі нових запитань та тестуванні. Збережені запитання залишаються у словнику.</p>
++          <p className='hint'>Зніми галочку, щоб приховати тип у редакторі нових запитань. Збережені запитання залишаються у словнику.</p>
+           <div id='questionTypeVisibility' role='group' aria-label='Видимі типи запитань'></div>
+           <p id='questionTypeVisibilityStatus' className='hint' role='status'></p>
+         </div>
+@@ -83,37 +83,6 @@ export default function Settings () {
+               </button>
+             </div>
+           </div>
+-          <div className='setting-block'>
+-            <h3 className='setting-title'>Фонова музика</h3>
+-            <label className='sound-toggle'>
+-              <input id='adaptiveMusic' type='checkbox' defaultChecked />
+-              {' Музика під час адаптивного тесту'}
+-            </label>
+-            <p className='hint'>
+-              Спокійна інструментальна мелодія без слів. Грає по колу лише в
+-              адаптивному тесті; при виході з тесту або завершенні вимикається.
+-              Працює без інтернету.
+-            </p>
+-            <div className='audio-volume'>
+-              <label htmlFor='musicVolume'>Гучність музики</label>
+-              <output id='musicVolumeValue' htmlFor='musicVolume'>
+-                25%
+-              </output>
+-              <input
+-                id='musicVolume'
+-                type='range'
+-                min='0'
+-                max='100'
+-                defaultValue='25'
+-              />
+-            </div>
+-            <div className='actions audio-preview'>
+-              <button id='previewMusic' type='button' aria-pressed='false'>
+-                Прослухати мелодію
+-              </button>
+-            </div>
+-            <p id='musicStatus' className='hint' role='status'></p>
+-          </div>
+         </div>
+       </div>
+       <DataManagement />
+diff --git a/src/pages/Testing.jsx b/src/pages/Testing.jsx
+deleted file mode 100644
+index b709b8c..0000000
+--- a/src/pages/Testing.jsx
++++ /dev/null
+@@ -1,110 +0,0 @@
+-import React from "react";
+-
+-export default function Testing() {
+-  return (
+-    <section id="test" role="tabpanel" aria-labelledby="testTab" hidden>
+-      <div className="card" id="testSetup">
+-        <h2>Перевірка знань</h2>
+-        <p>Для кожного слова випадково обирається одне з увімкнених запитань. Обери рівень складності й типи завдань. Відповіді можуть бути у форматі вибору, складання з частин або письмового пригадування.</p>
+-        <div className="test-settings">
+-          <div className="setting-block">
+-            <div className="setting-heading">
+-              <h3>
+-                <label htmlFor="testWordCount">Кількість слів</label>
+-              </h3>
+-            </div>
+-            <div className="count-line">
+-              <input id="testWordCount" type="number" min="1" max="100" step="1" defaultValue="100" placeholder="100" aria-label="Кількість слів у тесті" />
+-              <div className="count-presets">
+-                <button type="button" data-count="5">5</button>
+-                <button type="button" data-count="10">10</button>
+-                <button type="button" data-count="20">20</button>
+-                <button type="button" data-count="30">30</button>
+-                <button type="button" data-count="100">100</button>
+-              </div>
+-            </div>
+-            <p className="hint">Введи кількість від 1 до 100 або вибери готову. Якщо доступно менше слів, тест використає всі доступні.</p>
+-          </div>
+-          <div className="setting-block">
+-            <div className="setting-heading">
+-              <h3><label htmlFor="creationPeriod">Період додавання слів</label></h3>
+-            </div>
+-            <select id="creationPeriod" defaultValue="week" aria-describedby="creationPeriodHint">
+-              <option value="today">Сьогодні</option>
+-              <option value="week">Цей тиждень</option>
+-              <option value="month">Цей місяць</option>
+-              <option value="all">За весь час</option>
+-            </select>
+-            <div className="difficulty-options">
+-              <label className="sound-toggle">
+-                <input id="includeNewQuestions" type="checkbox" defaultChecked />
+-                {" Включати нові запитання до раніше доданих слів"}
+-              </label>
+-              <label className="sound-toggle" style={{ paddingLeft: '1.25rem' }}>
+-                <input id="includeOldQuestions" type="checkbox" defaultChecked />
+-                {" Включати також старі запитання до цих слів"}
+-              </label>
+-              <p id="creationPeriodHint" className="hint">Якщо до старого слова додано нове запитання за вибраний період, друга галочка дозволяє включити також його старі запитання. Теги, типи та активність запитань враховуються. Слова без дати доступні за весь час або через нові запитання. Тиждень починається в понеділок.</p>
+-            </div>
+-          </div>
+-          <div className="setting-block">
+-            <div className="setting-heading">
+-              <h3>Теги слів</h3>
+-              <div className="setting-actions">
+-                <button id="clearTestTags" type="button">Очистити всі</button>
+-                <button id="allTestTags" type="button">Обрати всі</button>
+-              </div>
+-            </div>
+-            <div id="tagFilters"></div>
+-          </div>
+-          <div className="setting-block">
+-            <div className="setting-heading">
+-              <h3>Типи запитань</h3>
+-              <div className="setting-actions">
+-                <button id="allTestTypes" type="button">Усі</button>
+-                <button id="easyTestTypes" type="button">Легкі</button>
+-                <button id="hardTestTypes" type="button">Складні</button>
+-                <button id="noTestTypes" type="button">Жодного</button>
+-              </div>
+-            </div>
+-            <div id="typeFilters"></div>
+-            <p className="hint">Галочки можна змінювати окремо. Рівень кожного типу можна змінити в «Словник → Типи запитань». За потреби увімкни автоматичне ускладнення нижче.</p>
+-          </div>
+-          <div className="setting-block">
+-            <div className="setting-heading">
+-              <h3>Ускладнення та пригадування</h3>
+-            </div>
+-            <div className="difficulty-options">
+-              <label className="sound-toggle">
+-                <input id="autoHard" type="checkbox" aria-describedby="autoHardHint" defaultChecked />
+-                {" Автоматично ускладнювати механіку відповіді"}
+-              </label>
+-              <p id="autoHardHint" className="hint" aria-live="polite">Схожі за написанням слова або складання відповіді з частин для будь-якого вибраного типу.</p>
+-              <label className="sound-toggle lt-test-mixed"><input id="typedMixed" type="checkbox" disabled /> Додати письмові завдання (25%)</label>
+-              <div className="lt-typed-settings">
+-                <label className="sound-toggle"><input id="typedEnabled" type="checkbox" /> Письмове пригадування (100%)</label>
+-              </div>
+-              <label className="sound-toggle">
+-                <input id="adaptiveDifficulty" type="checkbox" aria-describedby="adaptiveHint" />
+-                {" Адаптивна складність за історією відповідей"}
+-              </label>
+-              <p id="adaptiveHint" className="hint" aria-live="polite">Після двох останніх правильних відповідей — перевага складним типам; інакше — легким. Лише серед позначених типів.</p>
+-              <label className="sound-toggle">
+-                <input id="recallDelay" type="checkbox" />
+-                {" Спочатку пригадати слово без варіантів відповіді"}
+-              </label>
+-              <div className="delay-row">
+-                <label htmlFor="delaySeconds" className="delay-label">Затримка показу</label>
+-                <input id="delaySeconds" type="number" min="1" max="30" step="1" defaultValue="5" />
+-                <span className="muted">секунд</span>
+-              </div>
+-              <p className="hint">Поки триває відлік, видно тільки запитання. Варіанти або частини слова з’являться автоматично; їх також можна відкрити раніше. Для письмових завдань затримки немає.</p>
+-            </div>
+-          </div>
+-        </div>
+-        <p id="testAvailability" className="muted" aria-live="polite"></p>
+-        <button id="startTest" className="primary">Почати тест</button>
+-      </div>
+-    </section>
+-  );
+-}
+diff --git a/src/services/backup.js b/src/services/backup.js
+index 8804262..6fc3cf1 100644
+--- a/src/services/backup.js
++++ b/src/services/backup.js
+@@ -209,7 +209,7 @@ function validateSettingGroup(group, value) {
+     difficulty: { auto: bool, adaptive: bool, typed: bool, typedRate: x=>x===25 || x===100, delay: bool, seconds: x=>intRange(x,1,30), types: x=>x===null || (obj(x) && Object.values(x).every(bool)), hiddenTypes: x=>strings(x) && new Set(x).size===x.length },
+     mechanics: { choiceMin: x=>intRange(x,4,10), choiceMax: x=>intRange(x,4,10), tileMin: x=>intRange(x,1,3), tileMax: x=>intRange(x,1,3), tileExtras: x=>intRange(x,0,15) },
+     audio: { answer: bool, celebration: bool, music: bool, effects: x=>range(x,0,100), volume: x=>range(x,0,100) },
+-    workspace: { count: x=>str(x) && (x==='' || (/^\d+$/.test(x) && range(Number(x),1,100))), creationPeriod: x=>['all','today','week','month'].includes(x), includeNewQuestions: bool, includeOldQuestions: bool, tags: strings, dictionaryTag: str, dictionarySearch: str, wordRankingSort: str, learnedSearch: str }
++    workspace: { creationDefaultsVersion: x=>x===2, count: x=>str(x) && (x==='' || (/^\d+$/.test(x) && range(Number(x),1,100))), creationPeriod: x=>['all','today','week','month'].includes(x), includeNewQuestions: bool, includeOldQuestions: bool, tags: strings, dictionaryTag: str, dictionarySearch: str, wordRankingSort: str, learnedSearch: str }
+   };
+   for (const [k,v] of Object.entries(value)) {
+     assert(own(schemas[group], k) && schemas[group][k](v), `Некоректне налаштування ${group}.${k}.`);
+diff --git a/src/styles.css b/src/styles.css
+index 3ca47b8..d2eea7e 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -219,23 +219,7 @@ summary {
+ .word {
+   align-items: start;
+ }
+-#typeFilters {
+-  display: flex;
+-  flex-wrap: wrap;
+-  gap: 8px 18px;
+-  margin: 15px 0;
+-}
+-#typeFilters label {
+-  display: flex;
+-  align-items: center;
+-  gap: 7px;
+-  font-weight: 400;
+-  font-size: 14px;
+-}
+-#typeFilters input {
+-  width: auto;
+-  accent-color: var(--accent);
+-}
++
+ #testProgress {
+   width: 100%;
+   height: 8px;
+@@ -530,23 +514,7 @@ main {
+ .word .tag-list {
+   margin-top: 3px;
+ }
+-#tagFilters {
+-  display: flex;
+-  gap: 8px 14px;
+-  flex-wrap: wrap;
+-  margin: 8px 0 15px;
+-}
+-#tagFilters label {
+-  display: flex;
+-  gap: 6px;
+-  align-items: center;
+-  font-size: 13px;
+-  font-weight: 400;
+-}
+-#tagFilters input {
+-  width: auto;
+-  accent-color: var(--accent);
+-}
++
+ dialog {
+   border: 1px solid var(--line);
+   border-radius: 12px;
+@@ -1095,9 +1063,6 @@ nav button::before {
+ #dictionaryTab {
+   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 4h7c1 0 2 1 2 2 0-1 1-2 2-2h7v15h-7c-1 0-2 1-2 2 0-1-1-2-2-2H3zM12 6v14' fill='none' stroke='black' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E");
+ }
+-#testTab {
+-  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m13 2-9 12h7l-1 8 10-13h-7z' fill='black' stroke='black' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E");
+-}
+ #historyTab {
+   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 3h8v6c0 3-2 5-4 5s-4-2-4-5zM8 5H4v2c0 3 2 5 5 5m7-7h4v2c0 3-2 5-5 5m-3 2v5m-5 2h10' fill='none' stroke='black' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+ }
+@@ -1320,7 +1285,6 @@ input[type='checkbox'] {
+   border-color: var(--line);
+ }
+ #saveButton,
+-#startTest,
+ #checkAnswer,
+ #nextAnswer {
+   min-width: 106px;
+@@ -1405,29 +1369,7 @@ summary {
+   border-radius: 12px;
+   background: #eef4e9;
+ }
+-#typeFilters,
+-#tagFilters {
+-  gap: 8px;
+-}
+-#typeFilters label,
+-#tagFilters label {
+-  padding: 7px 10px;
+-  margin: 0;
+-  border: 2px solid var(--line);
+-  border-radius: 11px;
+-  background: #f9fbf7;
+-  font-weight: 600;
+-  cursor: pointer;
+-}
+-#typeFilters label:has(input:checked),
+-#tagFilters label:has(input:checked) {
+-  border-color: #b7df98;
+-  background: var(--green-soft);
+-  color: #356a0b;
+-}
+-#testSetup > p {
+-  max-width: 76ch;
+-}
++
+ #testRound {
+   max-width: 780px;
+   margin-left: auto;
+@@ -1811,11 +1753,7 @@ main {
+ .week-day b {
+   font-size: 12px;
+ }
+-.test-settings {
+-  display: grid;
+-  gap: 14px;
+-  margin: 20px 0;
+-}
++
+ .setting-block {
+   border: 2px solid var(--line);
+   border-radius: 15px;
+@@ -1823,63 +1761,7 @@ main {
+   background: #fbfcfa;
+   min-width: 0;
+ }
+-.setting-heading {
+-  display: flex;
+-  justify-content: space-between;
+-  align-items: center;
+-  flex-wrap: wrap;
+-  gap: 8px;
+-}
+-.setting-heading h3 {
+-  font-size: 16px;
+-  margin: 0;
+-}
+-.setting-actions {
+-  display: flex;
+-  gap: 6px;
+-  flex-wrap: wrap;
+-}
+-.setting-actions button,
+-.count-presets button {
+-  font-size: 12px;
+-  padding: 5px 10px;
+-  border-radius: 9px;
+-}
+-.setting-block #typeFilters,
+-.setting-block #tagFilters {
+-  margin: 12px 0 3px;
+-}
+-.count-line {
+-  display: flex;
+-  align-items: center;
+-  gap: 12px;
+-  flex-wrap: wrap;
+-  margin-top: 10px;
+-}
+-#testWordCount {
+-  width: 125px;
+-  max-width: 100%;
+-}
+-.count-presets {
+-  display: flex;
+-  gap: 6px;
+-  flex-wrap: wrap;
+-}
+-.count-presets button[aria-pressed='true'] {
+-  color: var(--green-dark);
+-  border-color: #b7df98;
+-  background: var(--green-soft);
+-}
+-#tagFilters .hint {
+-  flex-basis: 100%;
+-}
+-#testAvailability {
+-  background: var(--blue-soft);
+-  border-radius: 12px;
+-  padding: 12px 15px;
+-  color: var(--accent);
+-  font-weight: 700;
+-}
++
+ .sound-toggle {
+   display: flex;
+   align-items: center;
+@@ -2338,48 +2220,7 @@ nav {
+     min-height: 44px;
+   }
+ }
+-/* Difficulty and answer mechanics */
+-.difficulty-group {
+-  flex-basis: 100%;
+-  font-size: 12px;
+-  font-weight: 800;
+-  color: var(--muted);
+-  margin: 7px 0 0;
+-}
+-.difficulty-group:first-child {
+-  margin-top: 0;
+-}
+-#typeFilters label .type-level {
+-  font-size: 11px;
+-  color: var(--muted);
+-}
+-.setting-actions button[aria-pressed='true'] {
+-  background: var(--green-soft);
+-  border-color: #b7df98;
+-  color: var(--green-dark);
+-}
+-.difficulty-options {
+-  display: grid;
+-  gap: 12px;
+-  margin-top: 12px;
+-}
+-.difficulty-options .sound-toggle:has(input:disabled) {
+-  opacity: 0.5;
+-  cursor: not-allowed;
+-}
+-.difficulty-options .sound-toggle input:disabled {
+-  cursor: not-allowed;
+-}
+-.delay-row {
+-  display: flex;
+-  align-items: center;
+-  gap: 10px;
+-  flex-wrap: wrap;
+-}
+-.delay-row input[type='number'] {
+-  width: 86px;
+-  padding: 7px 10px;
+-}
++
+ #delayPanel {
+   margin: 0 0 16px;
+   padding: 14px;
+@@ -2488,22 +2329,7 @@ nav {
+ .audio-preview button {
+   font-size: 13px;
+ }
+-#musicStatus {
+-  min-height: 20px;
+-  margin-top: 8px;
+-}
+-.audio-round-note {
+-  display: flex;
+-  align-items: center;
+-  gap: 8px;
+-  flex-wrap: wrap;
+-  font-size: 12px;
+-  margin-bottom: 12px;
+-}
+-.audio-round-note button {
+-  font-size: 12px;
+-  padding: 4px 9px;
+-}
++
+ /* Compact language selector — outside the content column on wide screens. */
+ .app-header {
+   display: flex;
+@@ -2606,15 +2432,11 @@ nav {
+   font-weight: 400;
+   font-size: 12px;
+ }
+-.delay-row .delay-label {
+-  margin: 0;
+-}
++
+ .setting-block .setting-title {
+   margin: 0 0 8px;
+ }
+ 
+-
+-
+ /* Non-interactive type icon in the editor. */
+ .type-static-badge { display: inline-flex; flex: none; align-items: center; }
+ 
+diff --git a/src/test-setup-ui.css b/src/test-setup-ui.css
+deleted file mode 100644
+index 33dd841..0000000
+--- a/src/test-setup-ui.css
++++ /dev/null
+@@ -1,145 +0,0 @@
+-/* Test setup shares the unified UI tokens and the existing semantic colors. */
+-main.lt-ui .lt-test-difficulty .difficulty-options {
+-  display: grid;
+-  grid-template-columns: repeat(2, minmax(0, 1fr));
+-  gap: 8px;
+-  align-items: start;
+-}
+-main.lt-ui .lt-test-difficulty .lt-test-mode {
+-  display: grid;
+-  gap: 6px;
+-  padding: 10px 12px;
+-  min-width: 0;
+-  border: 1px solid var(--lt-chip-border, #dce4da);
+-  border-bottom-width: 2px;
+-  border-radius: var(--lt-radius, 12px);
+-  background: #fff;
+-  transition: background-color 140ms ease, border-color 140ms ease;
+-}
+-main.lt-ui .lt-test-difficulty .lt-test-mode:has(.lt-test-mode-heading input:checked:not(:disabled)) {
+-  background: var(--lt-chip-active, #effbe3);
+-  border-color: var(--lt-chip-active-border, #b7df98);
+-}
+-main.lt-ui .lt-test-difficulty .lt-test-mode:has(.lt-test-mode-heading input[type='checkbox']:disabled) {
+-  background: #f3f5f1;
+-  border-color: var(--line);
+-}
+-main.lt-ui .lt-test-difficulty .sound-toggle { min-height: 24px; cursor: pointer; }
+-main.lt-ui .lt-test-difficulty .sound-toggle:has(input:disabled) { cursor: not-allowed; }
+-main.lt-ui .lt-test-difficulty .hint { margin: 0; font-size: 11px; }
+-main.lt-ui .lt-test-difficulty .hint:empty { display: none; }
+-/* Optional writing is a nested setting of automatic difficulty. */
+-main.lt-ui .lt-test-difficulty .lt-test-mixed {
+-  border-top: 1px solid var(--lt-chip-active-border, #b7df98);
+-  padding: 8px 0 2px 12px;
+-  font-size: 12px;
+-  font-weight: 650;
+-  overflow-wrap: anywhere;
+-}
+-main.lt-ui .lt-test-difficulty .lt-test-mixed input {
+-  width: 16px !important;
+-  height: 16px;
+-}
+-main.lt-ui .lt-test-difficulty .delay-row { gap: 6px; font-size: 12px; }
+-main.lt-ui .lt-test-difficulty .delay-row input { width: 65px; padding: 5px 8px; }
+-main.lt-ui .lt-test-tag-toolbar {
+-  display: flex;
+-  align-items: center;
+-  gap: 10px;
+-  flex-wrap: wrap;
+-  margin-top: 10px;
+-}
+-main.lt-ui .lt-test-tag-toolbar .lt-test-tag-search {
+-  flex: 1 1 160px;
+-  max-width: 320px;
+-  min-width: 0;
+-  padding: 7px 10px;
+-  font-size: 13px;
+-}
+-main.lt-ui .lt-test-tag-status { color: var(--muted); font-size: 12px; font-weight: 700; }
+-main.lt-ui .lt-test-tags #tagFilters { align-items: start; gap: 6px; margin: 9px 0 0; }
+-main.lt-ui .lt-test-tags #tagFilters > .hint { display: none; }
+-main.lt-ui .lt-test-tags #tagFilters > label {
+-  margin: 0;
+-  min-height: 34px;
+-  padding: 5px 8px;
+-  max-width: 100%;
+-  overflow-wrap: anywhere;
+-}
+-main.lt-ui .lt-test-tag-more {
+-  min-height: 34px;
+-  padding: 5px 10px;
+-  font-size: 12px;
+-  color: var(--accent);
+-  background: var(--blue-soft);
+-  border-color: #bce2f8;
+-  border-bottom-width: 3px;
+-  border-radius: var(--lt-radius, 12px);
+-}
+-main.lt-ui .lt-test-tag-empty { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+-@media (max-width: 650px) {
+-  main.lt-ui .lt-test-difficulty .difficulty-options { grid-template-columns: minmax(0, 1fr); }
+-}
+-@media (prefers-reduced-motion: reduce) {
+-  main.lt-ui .lt-test-difficulty .lt-test-mode { transition: none; }
+-}
+-
+-/* Contextual help uses the same blue accent and rounded geometry as the
+-   existing pickers. It floats over the cards without changing their height. */
+-main.lt-ui .lt-test-mode-heading {
+-  display: grid;
+-  grid-template-columns: minmax(0, 1fr) auto;
+-  align-items: center;
+-  gap: 8px;
+-  position: relative;
+-  min-width: 0;
+-}
+-main.lt-ui .lt-test-mode-heading:has(.lt-test-help-tooltip:not([hidden])) { z-index: 20; }
+-main.lt-ui .lt-test-mode-heading .sound-toggle { min-width: 0; overflow-wrap: anywhere; }
+-main.lt-ui .lt-test-mode-heading .lt-test-help-button {
+-  display: grid;
+-  place-items: center;
+-  flex: none;
+-  width: 26px;
+-  height: 26px;
+-  padding: 0;
+-  margin: 0;
+-  border: 1px solid #bce2f8;
+-  border-bottom-width: 2px;
+-  border-radius: 50%;
+-  background: var(--blue-soft, #e8f6ff);
+-  color: var(--accent, #17699e);
+-  font: 800 14px/1 system-ui, sans-serif;
+-  cursor: help;
+-}
+-main.lt-ui .lt-test-mode-heading .lt-test-help-button:hover,
+-main.lt-ui .lt-test-mode-heading .lt-test-help-button:focus-visible {
+-  background: #d7efff;
+-  border-color: #83ccef;
+-  color: var(--accent, #17699e);
+-}
+-main.lt-ui .lt-test-help-tooltip {
+-  position: absolute;
+-  top: 100%;
+-  right: 0;
+-  width: min(340px, 100%);
+-  z-index: 1;
+-  padding: 11px 13px;
+-  border: 1px solid #bce2f8;
+-  border-bottom-width: 2px;
+-  border-radius: var(--lt-radius, 12px);
+-  background: var(--surface, #fff);
+-  color: var(--ink);
+-  box-shadow: 0 6px 20px #284f4b22;
+-  font-size: 13px;
+-  line-height: 1.5;
+-  overflow-wrap: anywhere;
+-  animation: lt-test-help-in 140ms ease-out both;
+-}
+-main.lt-ui .lt-test-mode-heading[data-help-above] .lt-test-help-tooltip { top: auto; bottom: 100%; }
+-main.lt-ui .lt-test-help-title { display: block; color: var(--accent, #17699e); margin-bottom: 4px; }
+-main.lt-ui .lt-test-help-tooltip p { margin: 0; }
+-@keyframes lt-test-help-in { from { opacity: 0; } to { opacity: 1; } }
+-@media (prefers-reduced-motion: reduce) {
+-  main.lt-ui .lt-test-help-tooltip { animation: none; }
+-}
+diff --git a/src/test-setup-ui.js b/src/test-setup-ui.js
+deleted file mode 100644
+index 5d25872..0000000
+--- a/src/test-setup-ui.js
++++ /dev/null
+@@ -1,233 +0,0 @@
+-// Presentation only: keep native controls and all legacy event handlers intact.
+-const mounted = new WeakSet();
+-const make = (tag, cls, text) => {
+-  const el = document.createElement(tag);
+-  if (cls) el.className = cls;
+-  if (text !== undefined) el.textContent = text;
+-  return el;
+-};
+-function button(cls, text) {
+-  const el = make('button', cls, text);
+-  el.type = 'button';
+-  return el;
+-}
+-function renameLabel(input, text) {
+-  const label = input.closest('label');
+-  // Retain the original checkbox, with its listeners and current value.
+-  if (label) for (const n of [...label.childNodes]) {
+-    if (n.nodeType === Node.TEXT_NODE) n.remove();
+-  }
+-  if (label) label.append(document.createTextNode(' ' + text));
+-  return label;
+-}
+-// Keep the help button separate from the label: opening help must never toggle
+-// the setting, and help remains usable when its checkbox is disabled.
+-function addModeHelp(input, title, description) {
+-  const label = input.closest('label');
+-  const row = make('div', 'lt-test-mode-heading');
+-  const trigger = button('lt-test-help-button', 'i');
+-  const tooltip = make('div', 'lt-test-help-tooltip');
+-  tooltip.id = `${input.id}-mode-help`;
+-  tooltip.setAttribute('role', 'tooltip');
+-  tooltip.append(make('strong', 'lt-test-help-title', title), make('p', '', description));
+-  tooltip.hidden = true;
+-  trigger.setAttribute('aria-label', `Інформація: ${title}`);
+-  trigger.setAttribute('aria-describedby', tooltip.id);
+-  label.before(row);
+-  row.append(label, trigger, tooltip);
+-  let pinned = false;
+-  function show() {
+-    if (!tooltip.hidden) return;
+-    tooltip.hidden = false;
+-    row.removeAttribute('data-help-above');
+-    const bounds = tooltip.getBoundingClientRect();
+-    if (bounds.bottom > document.documentElement.clientHeight &&
+-        row.getBoundingClientRect().top >= bounds.height) {
+-      row.setAttribute('data-help-above', '');
+-    }
+-  }
+-  function hide() {
+-    pinned = false;
+-    tooltip.hidden = true;
+-  }
+-  trigger.addEventListener('pointerenter', event => {
+-    if (event.pointerType !== 'touch') show();
+-  });
+-  row.addEventListener('pointerleave', () => {
+-    if (!pinned && document.activeElement !== trigger) hide();
+-  });
+-  trigger.addEventListener('focus', show);
+-  trigger.addEventListener('blur', hide);
+-  trigger.addEventListener('click', () => {
+-    if (pinned) hide();
+-    else { pinned = true; show(); }
+-  });
+-  document.addEventListener('pointerdown', event => {
+-    if (!row.contains(event.target)) hide();
+-  });
+-  document.addEventListener('keydown', event => {
+-    if (event.key === 'Escape' && !tooltip.hidden) hide();
+-  });
+-}
+-function decorateDifficulty(setup) {
+-  const typed = setup.querySelector('#typedEnabled');
+-  const mixed = setup.querySelector('#typedMixed');
+-  const auto = setup.querySelector('#autoHard');
+-  const adaptive = setup.querySelector('#adaptiveDifficulty');
+-  const delay = setup.querySelector('#recallDelay');
+-  if (!typed || !mixed || !auto || !adaptive || !delay) return;
+-  const block = typed.closest('.setting-block');
+-  const options = typed.closest('.difficulty-options');
+-  const card = typed.closest('.lt-typed-settings');
+-  const mixedLabel = mixed.closest('label');
+-  const delayRow = options.querySelector('.delay-row');
+-  if (!block || !options || !card || !mixedLabel || !delayRow) return;
+-  block.classList.add('lt-test-difficulty');
+-  block.querySelector('h3').textContent = 'Режим відповіді';
+-  const autoLabel = renameLabel(auto, 'Автоматичне ускладнення');
+-  renameLabel(adaptive, 'Адаптивна складність');
+-  renameLabel(delay, 'Затримка показу варіантів');
+-  const autoHint = options.querySelector('#autoHardHint');
+-  const adaptiveHint = options.querySelector('#adaptiveHint');
+-  // Group each control and its availability message in a compact card.
+-  const autoCard = make('div', 'lt-test-mode');
+-  autoLabel.before(autoCard);
+-  autoCard.append(autoLabel, mixedLabel, autoHint);
+-  const adaptiveLabel = adaptive.closest('label');
+-  const adaptiveCard = make('div', 'lt-test-mode');
+-  adaptiveLabel.before(adaptiveCard);
+-  adaptiveCard.append(adaptiveLabel, adaptiveHint);
+-  const delayLabel = delay.closest('label');
+-  const delayCard = make('div', 'lt-test-mode');
+-  delayLabel.before(delayCard);
+-  delayCard.append(delayLabel, delayRow);
+-  // Place writing first, then the mutually exclusive automatic mode.
+-  options.prepend(card);
+-  card.classList.add('lt-test-mode');
+-  addModeHelp(typed, 'Письмове пригадування',
+-    'Усі завдання починаються без готових варіантів: вписуй відповідь самостійно. Автоматичне ускладнення вимикається. Під час тесту можна показати варіанти вручну.');
+-  addModeHelp(auto, 'Автоматичне ускладнення',
+-    'Додає вибір серед схожих слів і складання з частин. За додатковою галочкою приблизно 25% завдань будуть письмовими. Недоступне у режимі 100%.');
+-  addModeHelp(adaptive, 'Адаптивна складність',
+-    'Для кожного слова шанс складного запитання починається з 30% і зростає на 10 в. п. за кожну точну відповідь поспіль: 40%, 50%, 60%, 70%, 80%. Після помилки або пропуску — знову 30%. Допустима альтернатива сама по собі не змінює серію. Потрібні обидва типи запитань.');
+-  addModeHelp(delay, 'Затримка показу варіантів',
+-    'Спочатку видно лише запитання. Варіанти або частини слова з’являться через заданий час, але їх можна відкрити раніше. На письмові завдання затримка не поширюється.');
+-  for (const p of [...card.querySelectorAll('.hint'), ...options.querySelectorAll(':scope > .hint')]) p.hidden = true;
+-  function sync() {
+-    mixedLabel.hidden = !auto.checked || auto.disabled;
+-    delayRow.hidden = !delay.checked;
+-  }
+-  options.addEventListener('change', sync);
+-  // Legacy restore/reset can change checked/value as properties without events.
+-  // Its availability sync writes disabled/hint DOM, which triggers this observer.
+-  new MutationObserver(sync).observe(options, {
+-    subtree: true, childList: true, characterData: true,
+-    attributes: true, attributeFilter: ['disabled', 'checked', 'value']
+-  });
+-  sync();
+-}
+-function decorateTags(setup) {
+-  const tags = setup.querySelector('#tagFilters');
+-  if (!tags) return;
+-  const block = tags.closest('.setting-block');
+-  if (!block) return;
+-  block.classList.add('lt-test-tags');
+-  const toolbar = make('div', 'lt-test-tag-toolbar');
+-  const search = make('input', 'lt-test-tag-search');
+-  search.type = 'search';
+-  search.placeholder = 'Знайти тег…';
+-  search.setAttribute('aria-label', 'Пошук тегів для тесту');
+-  search.autocomplete = 'off';
+-  const status = make('span', 'lt-test-tag-status');
+-  status.setAttribute('role', 'status');
+-  toolbar.append(search, status);
+-  tags.before(toolbar);
+-  const empty = make('p', 'lt-test-tag-empty', 'Тегів не знайдено');
+-  empty.hidden = true;
+-  tags.after(empty);
+-  const more = button('lt-test-tag-more', '…');
+-  more.setAttribute('aria-controls', 'tagFilters');
+-  let expanded = false;
+-  let pending = false;
+-  let lastWidth = -1;
+-  const ranks = new Map();
+-  const normalize = value => value.normalize('NFC').toLocaleLowerCase().trim();
+-  const items = () => [...tags.querySelectorAll(':scope > label')].filter(l => l.querySelector('input[type="checkbox"]'));
+-  function schedule() {
+-    if (pending) return;
+-    pending = true;
+-    requestAnimationFrame(() => { pending = false; layout(); });
+-  }
+-  function layout() {
+-    const labels = items();
+-    const query = normalize(search.value);
+-    const selected = labels.filter(l => l.querySelector('input').checked).length;
+-    status.textContent = selected ? `Обрано: ${selected} / ${labels.length}` : 'Усі слова';
+-    for (const l of labels) {
+-      const value = l.querySelector('input').value;
+-      if (!ranks.has(value)) ranks.set(value, Math.random());
+-      l.hidden = !!query && !normalize(value).includes(query);
+-    }
+-    const matches = labels.filter(l => !l.hidden);
+-    empty.hidden = !query || matches.length > 0;
+-    if (more.parentNode !== tags) tags.append(more);
+-    more.hidden = true;
+-    if (!tags.getClientRects().length || tags.clientWidth === 0) return;
+-    // Use actual flex row geometry; no fixed tag counts or viewport assumptions.
+-    const rowTops = nodes => [...new Set(nodes.map(l => Math.round(l.getBoundingClientRect().top)))].sort((a,b) => a-b);
+-    if (!query && rowTops(matches).length > 2) {
+-      // Random once per tag per page. Never reshuffle on selection or resize.
+-      // DOM order also determines keyboard focus order.
+-      const order = [...labels].sort((a,b) => ranks.get(a.querySelector('input').value) - ranks.get(b.querySelector('input').value));
+-      if (order.some((l,i) => l !== labels[i])) for (const l of order) tags.insertBefore(l, more);
+-      const tops = rowTops(order);
+-      if (tops.length <= 2) {
+-        more.setAttribute('aria-expanded', 'false');
+-        return;
+-      }
+-      if (expanded) {
+-        more.hidden = false;
+-        more.textContent = 'Згорнути';
+-      } else {
+-        const cutoff = tops[1];
+-        const overflow = order.filter(l => Math.round(l.getBoundingClientRect().top) > cutoff);
+-        for (const l of overflow) l.hidden = true;
+-        more.hidden = false;
+-        const updateMore = () => {
+-          const count = order.filter(l => l.hidden).length;
+-          more.textContent = `… +${count}`;
+-          more.setAttribute('aria-label', `Показати ще ${count} тегів`);
+-        };
+-        updateMore();
+-        // Reserve room for the disclosure on row two, not a third row.
+-        while (rowTops([...order.filter(l => !l.hidden), more]).length > 2) {
+-          const last = order.filter(l => !l.hidden).at(-1);
+-          if (!last) break;
+-          last.hidden = true;
+-          updateMore();
+-        }
+-      }
+-    }
+-    more.setAttribute('aria-expanded', String(expanded && !query));
+-    if (expanded) more.setAttribute('aria-label', 'Згорнути список тегів');
+-  }
+-  more.addEventListener('click', () => { expanded = !expanded; layout(); if (more.hidden) search.focus(); });
+-  search.addEventListener('input', layout);
+-  tags.addEventListener('change', schedule);
+-  for (const id of ['clearTestTags', 'allTestTags']) setup.querySelector('#' + id)?.addEventListener('click', schedule);
+-  // Legacy rebuilds tag labels in place; hidden inputs must still participate in filtering.
+-  new MutationObserver(records => {
+-    if (records.some(r => r.target === tags)) schedule();
+-  }).observe(tags, {childList: true});
+-  new ResizeObserver(() => {
+-    if (tags.clientWidth !== lastWidth) { lastWidth = tags.clientWidth; schedule(); }
+-  }).observe(tags);
+-  schedule();
+-}
+-export function installTestSetupUI(root) {
+-  const setup = root.querySelector('#testSetup');
+-  if (!setup || mounted.has(setup)) return;
+-  mounted.add(setup);
+-  decorateDifficulty(setup);
+-  decorateTags(setup);
+-}
+diff --git a/src/typed-answer.css b/src/typed-answer.css
+index d3bb0c0..186fd6c 100644
+--- a/src/typed-answer.css
++++ b/src/typed-answer.css
+@@ -16,12 +16,7 @@
+   --row-tint: var(--lt-alternative-bg);
+   --row-edge: var(--lt-alternative-border);
+ }
+-.lt-typed-settings {
+-  padding: 12px; border: 1px solid #d6e8f0; border-radius: 12px; background: #f0f9fc;
+-  display: grid; gap: 8px;
+-}
+-.lt-typed-rate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+-.lt-typed-rate select { width: auto; min-width: 90px; }
++
+ .lt-answer-mode-row { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+ .lt-answer-mode { display: inline-flex; gap: 8px; align-items: center; border-radius: 12px; font-weight: 700; }
+ .lt-answer-mode[aria-pressed="true"] { background: #e8f6fc; color: #176d91; border-color: #9bd6ef; }
+diff --git a/src/unified-ui.css b/src/unified-ui.css
+index 617e0f6..a24adc4 100644
+--- a/src/unified-ui.css
++++ b/src/unified-ui.css
+@@ -174,7 +174,7 @@ main.lt-ui .lt-tag-head { display: flex; justify-content: space-between; align-i
+ main.lt-ui .lt-tag-count { background: var(--blue-soft, #e8f6ff); color: var(--accent, #17699e); border-radius: 8px; padding: 2px 7px; font-size: 12px; font-weight: 750; }
+ main.lt-ui .lt-tag-search { font-size: 13px; padding: 8px 10px; margin: 0 0 10px; }
+ main.lt-ui .lt-tag-choices { display: flex; flex-wrap: wrap; align-content: start; gap: 6px; max-height: 220px; overflow: auto; padding: 4px; overscroll-behavior: contain; }
+-main.lt-ui .lt-tag-chip, main.lt-ui #tagFilters label, main.lt-ui #typeFilters label:has(input) {
++main.lt-ui .lt-tag-chip {
+   background: var(--lt-chip-bg);
+   border: 2px solid var(--lt-chip-border);
+   border-bottom-width: 3px;
+@@ -184,14 +184,14 @@ main.lt-ui .lt-tag-chip, main.lt-ui #tagFilters label, main.lt-ui #typeFilters l
+   transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+ }
+ main.lt-ui .lt-tag-chip { padding: 5px 9px; text-align: left; max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+-main.lt-ui .lt-tag-chip[aria-pressed='true'], main.lt-ui .lt-tag-trigger[data-filtered], main.lt-ui #tagFilters label:has(input:checked), main.lt-ui #typeFilters label:has(input:checked) {
++main.lt-ui .lt-tag-chip[aria-pressed='true'], main.lt-ui .lt-tag-trigger[data-filtered] {
+   color: var(--lt-chip-ink);
+   background: var(--lt-chip-active);
+   border-color: var(--lt-chip-active-border);
+   border-bottom-color: #91c96b;
+ }
+ main.lt-ui .lt-tag-chip[aria-pressed='true']::before { content: '✓ '; }
+-main.lt-ui .lt-tag-chip:not(:disabled):hover, main.lt-ui #tagFilters label:hover, main.lt-ui #typeFilters label:has(input):hover { border-color: #91c96b; }
++main.lt-ui .lt-tag-chip:not(:disabled):hover { border-color: #91c96b; }
+ main.lt-ui .lt-tag-empty { margin: 6px 0; color: var(--muted); font-size: 12px; }
+ main.lt-ui .lt-tag-clear { width: 100%; margin-top: 8px; color: var(--accent); font-size: 12px; padding: 6px 9px; border-radius: var(--lt-radius); }
+ @media (max-width: 540px) {
+@@ -200,7 +200,7 @@ main.lt-ui .lt-tag-clear { width: 100%; margin-top: 8px; color: var(--accent); f
+   main.lt-ui .lt-tag-panel { left: 0; right: 0; width: 100%; }
+ }
+ @media (prefers-reduced-motion: reduce) {
+-  main.lt-ui .lt-progress-fill, main.lt-ui .goal-fill, main.lt-ui .lt-chevron, main.lt-ui .lt-tag-chip, main.lt-ui #tagFilters label, main.lt-ui #typeFilters label:has(input) { transition: none; }
++  main.lt-ui .lt-progress-fill, main.lt-ui .goal-fill, main.lt-ui .lt-chevron, main.lt-ui .lt-tag-chip { transition: none; }
+   main.lt-ui .lt-tag-panel { animation: none; }
+ }
+ 
+diff --git a/src/unified-ui.js b/src/unified-ui.js
+index 45aaec5..9fccf4e 100644
+--- a/src/unified-ui.js
++++ b/src/unified-ui.js
+@@ -1,8 +1,6 @@
+ // Presentation bridge for the legacy DOM controllers. Native controls remain
+ // the source of truth; never write storage or change the learning algorithm.
+ import { installLanguageMotion } from "./language-motion.js";
+-import { installTestSetupUI } from "./test-setup-ui.js";
+-import "./test-setup-ui.css";
+ 
+ const progressSelector = 'progress.q-answer-progress, #testProgress, #delayProgress';
+ const installed = new WeakSet();
+@@ -201,7 +199,6 @@ export function installUnifiedUI(root) {
+   decorateProgress(root);
+   decorateDictionaryTags(root.querySelector('#dictionaryTag'));
+   installLanguageMotion(root);
+-  installTestSetupUI(root);
+ }
+ 
+ // React can commit asynchronously after createRoot().render(). Wait for the
+diff --git a/tests/ai-training.test.mjs b/tests/ai-training.test.mjs
+index 0c77787..2198690 100644
+--- a/tests/ai-training.test.mjs
++++ b/tests/ai-training.test.mjs
+@@ -109,13 +109,11 @@ test('AI phrase tiles preserve whole words, articles, repeated tokens and spaces
+     s.tileSelected=[];s.renderTiles();assert.equal(controls.answer.value,'');assert.equal(controls.checkAnswer.disabled,true);
+   }
+ });
+-test('single words and ordinary training retain fragment logic; zero extras respected',()=>{
++test('AI single words retain fragment logic; zero extras respected',()=>{
+   const {sandbox:s,controls}=tileRuntime('de',0);
+   const w={term:'abbauen',q:{aiQuestion:true,answers:['abbauen'],type:'gap'}};
+   assert.equal(s.usesAIWordTiles(w),false);assert.ok(s.buildTiles(w).every(p=>p.text.length<=3));
+-  const normal={term:'in Betracht ziehen',q:{answers:['in Betracht ziehen'],type:'gap'}};
+-  assert.equal(s.usesAIWordTiles(normal),false);assert.ok(s.buildTiles(normal).some(p=>p.text===' '));
+-  const phrase={...normal,q:{...normal.q,aiQuestion:true}};
++  const phrase={term:'in Betracht ziehen',q:{aiQuestion:true,answers:['in Betracht ziehen'],type:'gap'}};
+   assert.equal(s.buildTiles(phrase).length,3);
+   s.tileWordMode=false;s.tileParts=s.buildTiles(w);s.tileSelected=Array.from(s.tileParts,p=>p.id).reverse();s.renderTiles();assert.equal(controls.answer.value,'abbauen');
+ });
+diff --git a/tests/combined-questions.test.mjs b/tests/combined-questions.test.mjs
+index ab3f4c2..76fbdd4 100644
+--- a/tests/combined-questions.test.mjs
++++ b/tests/combined-questions.test.mjs
+@@ -30,7 +30,7 @@ function legacy(isEn = false) {
+   const ctx = vm.createContext({ IS_EN: isEn, TYPES: types.getQuestionTypes(isEn), ...types });
+   vm.runInContext([
+     "const hasType = (q, type) => questionComponents(q).includes(type)",
+-    section('function validPhoto (', 'function creationPeriodStart ('),
++    section('function validPhoto (', 'function importedCreationDate ('),
+     section('function importedCreationDate (', 'function createAnswerFormEditor ('),
+     section('function question (', 'async function compressPhoto ('),
+     section('function cleanQuestion (', 'function upgrade ('),
+diff --git a/tests/manual-removal-compatibility.test.mjs b/tests/manual-removal-compatibility.test.mjs
+new file mode 100644
+index 0000000..e60b4b1
+--- /dev/null
++++ b/tests/manual-removal-compatibility.test.mjs
+@@ -0,0 +1,43 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import vm from 'node:vm';
++import { validateBackup, validateSettingsBackup } from '../src/services/backup.js';
++
++const date = '2026-01-02T10:00:00Z';
++test('legacy learning-data backup retains historical attempts, modes and IDs', () => {
++  const record = { id: 'old-round', startedAt: date, finishedAt: date, durationMs: 2000,
++    total: 1, answered: 1, correct: 1, answers: [{term:'Haus', type:'definition', prompt:'Ein Gebäude',
++      answer:'Haus', accepted:['Haus'], ok:true, mechanic:'spelling', attempts:[{answer:'Haus',verdict:'exact'}]}] };
++  const data = { format:'language-trainer-data', version:1, exportedAt:date, languages:{
++    de:{words:[],testHistory:[record]}, en:{words:[],testHistory:[]}
++  }};
++  assert.deepEqual(validateBackup(data).languages, data.languages);
++});
++
++test('old and new settings backup formats remain valid after removing manual controls', () => {
++  const old = { workspace:{count:'20',creationDefaultsVersion:2,creationPeriod:'week',includeNewQuestions:true,includeOldQuestions:false,tags:['tag'],dictionarySearch:'alpha'},
++    difficulty:{auto:true,adaptive:true,typed:true,typedRate:25,types:{gap:true},hiddenTypes:[],delay:true,seconds:7},
++    audio:{answer:true,celebration:false,music:true,effects:40,volume:20}, mechanics:{choiceMin:4,choiceMax:6,tileMin:2,tileMax:3,tileExtras:2} };
++  const current = { workspace:{dictionarySearch:'alpha'}, difficulty:{hiddenTypes:[],delay:true,seconds:7},
++    audio:{answer:true,celebration:false,effects:40}, mechanics:old.mechanics };
++  const data = {format:'language-trainer-settings',version:1,exportedAt:date,languages:{de:old,en:current}};
++  assert.deepEqual(validateSettingsBackup(data).languages, data.languages);
++});
++
++test('answer and celebration audio initializes without adaptive music controls', () => {
++  const handlers = new Map();
++  const nodes = new Map(['answerSound','celebrationSound','effectVolume','effectVolumeValue','previewCorrect','previewWrong','previewCelebration'].map(id => [id, {
++    checked:true, value:'70', disabled:false, textContent:'', addEventListener(event, callback) { handlers.set(id+':'+event,callback); }
++  }]));
++  let saved = JSON.stringify({answer:false,celebration:true,music:true,effects:32,volume:25});
++  const ctx = vm.createContext({ $: id => nodes.get(id) || null, languageKey:key=>key,
++    localStorage:{ getItem:()=>saved, setItem:(_key,value)=>{saved=value;} } });
++  vm.runInContext(readFileSync(new URL('../public/legacy/audio.js',import.meta.url),'utf8'),ctx);
++  assert.equal(nodes.get('answerSound').checked,false);
++  assert.equal(nodes.get('previewCorrect').disabled,true);
++  assert.equal(nodes.get('previewCelebration').disabled,false);
++  assert.equal(nodes.get('effectVolumeValue').textContent,'32%');
++  nodes.get('effectVolume').value='45'; handlers.get('effectVolume:input')();
++  assert.deepEqual(JSON.parse(saved),{answer:false,celebration:true,effects:45});
++});
+diff --git a/tests/training-session.test.mjs b/tests/training-session.test.mjs
+index ff4a201..2c765c6 100644
+--- a/tests/training-session.test.mjs
++++ b/tests/training-session.test.mjs
+@@ -1,6 +1,6 @@
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+-import { readFileSync } from 'node:fs';
++import { readFileSync, existsSync } from 'node:fs';
+ import vm from 'node:vm';
+ import { makeAIRequest, makeAIQueue, buildAIPrompt } from '../src/services/aiTraining.js';
+ import { getQuestionTypes } from '../src/services/questionTypes.js';
+@@ -23,47 +23,39 @@ function node() {
+     querySelector: () => node(), querySelectorAll: () => [], replaceChildren() {}, append() {}, focus() {}
+   };
+ }
+-function runtime(manual = false, language = 'de', settings = {}) {
++function runtime(language = 'de', settings = {}) {
+   const sharedIds = ['dictionary', 'aiTraining', 'history', 'settings', 'trainingSession',
+-    'testRound', 'testResult', 'viewHistory', 'restartTest', 'perfectBanner', 'delayPanel',
+-    'delayProgress', 'delayMessage', 'revealChoices', 'retrySaveResult', 'resultSaveStatus',
++    'testRound', 'testResult', 'restartTest', 'perfectBanner', 'delayPanel',
++    'delayProgress', 'delayMessage', 'revealChoices', 'resultSaveStatus',
+     'resultMeta', 'score', 'mistakes', 'retryMistakes', 'backToSetup', 'answerForm',
+     'skipAnswer', 'nextAnswer', 'stopTest', 'dictionaryTag', 'dictionarySearch', 'learnedSort', 'learnedSearch'];
+-  const manualIds = ['test', 'testSetup', 'startTest', 'testWordCount', 'creationPeriod', 'includeNewQuestions',
+-    'includeOldQuestions', 'tagFilters', 'typeFilters', 'autoHard', 'adaptiveDifficulty', 'recallDelay', 'delaySeconds',
+-    'typedEnabled', 'typedMixed', 'clearTestTags', 'allTestTags', 'allTestTypes', 'noTestTypes', 'easyTestTypes', 'hardTestTypes'];
+-  const nodes = new Map([...sharedIds, ...(manual ? manualIds : [])].map(id => [id, node()]));
++  const nodes = new Map(sharedIds.map(id => [id, node()]));
+   for (const id of ['dictionaryTag', 'learnedSort']) nodes.get(id).options = [];
+-  if (manual) nodes.get('delaySeconds').value = '5';
+   const stored = new Map(Object.entries(settings).map(([k, v]) => [k, JSON.stringify(v)]));
+-  const events = [], calls = { availability: 0, questions: 0, history: 0, saved: 0 };
++  const events = [], calls = { questions: 0, history: 0, writes: 0 };
+   const context = vm.createContext({
+     $: id => nodes.get(id) || null, LANGUAGE: language, TYPES: getQuestionTypes(language === 'en'),
+     window: { languageTrainerAI: { makeAIQueue }, dispatchEvent: event => events.push(event.detail) },
+     CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
+     localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
+     performance: { now: () => 100 }, languageKey: key => key, confirm: () => true,
+-    syncMusic() {}, renderDaily() {}, renderHistory() { calls.history++; }, render() {},
++    renderDaily() {}, renderHistory() { calls.history++; }, render() {},
+     normalizeHiddenTypes: ids => Array.isArray(ids) ? ids : [],
+     primeCelebrationAudio() {}, showPerfect() {}, dateText: String, durationText: String, accuracy: String,
+     showQuestion() { calls.questions++; }, cancelDelay() { nodes.get('delayPanel').hidden = true; },
+-    updateAvailability() { calls.availability++; if (!manual) throw new Error('AI called manual availability'); },
+-    difficultyOptionsAvailable: () => ({ adaptive: true }),
+-    buildQueue: list => list, savePendingResult() { calls.saved++; },
++    dbOperation() { calls.writes++; throw new Error('Unexpected history write'); },
+     check() {}, element: () => node(), questionLabel: q => q.type, combinedPrompt: q => q.prompt,
+     answersFor: (w, q) => q.answers, questionPhotos: () => [],
+-    eligibleWords: list => list,
+   });
+   const run = script => vm.runInContext(script, context);
+-  run(`let startedAt = null, pendingResult = null, writeBusy = false, switchingLanguage = false,
+-    startedTick = 0, roundAnswers = [], db = null, roundAdaptive = false, musicPreview = false,
+-    roundMusicMuted = false, queue = [], errors = [], index = 0, correct = 0, checked = true,
++  run(`let startedAt = null, writeBusy = false, switchingLanguage = false,
++    startedTick = 0, roundAnswers = [], db = null, queue = [], errors = [], index = 0, correct = 0, checked = true,
+     alternativeAnswer = '', words = [], hiddenQuestionTypes = new Set();`);
+   run([
+-    section('// Shared round state belongs', 'function openDatabase ('),
+-    section('function showTab (', "$('viewHistory').addEventListener"),
+-    section('const DIFFICULTY_SETTINGS', 'for (const id of [\n  \'autoHard\''),
+-    section('function start (source', 'let delayTimer'),
++    section('// AI exercises are imported once', 'function openDatabase ('),
++    section('function showTab (', 'const DIFFICULTY_SETTINGS'),
++    section('const DIFFICULTY_SETTINGS', 'function syncQuestionTypeVisibility()'),
++    section('function startAI (', 'let delayTimer'),
+     section('async function finish (', '// Analytics are derived'),
+     section('const WORKSPACE_KEY', 'let switchingLanguage = false'),
+   ].join('\n'));
+@@ -80,17 +72,14 @@ function fixture(language, mode = 'standard') {
+ for (const language of ['de', 'en']) {
+   for (const mode of ['standard', 'tiles', 'typed', 'mixed']) {
+     test(`AI ${language}/${mode}: lifecycle without the manual test page`, async () => {
+-      const { run, nodes, events, calls } = runtime(false, language);
++      const { run, nodes, events, calls } = runtime(language);
+       const { request, raw } = fixture(language, mode);
+       assert.match(buildAIPrompt(request), /session/);
+       run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
+       assert.equal(nodes.get('trainingSession').hidden, false);
+-      assert.equal(nodes.get('trainingSession').getAttribute('aria-labelledby'), 'aiTrainingTab');
+-      assert.equal(nodes.get('trainingSession').dataset.owner, 'aiTraining');
+       assert.equal(nodes.get('aiTraining').hidden, true);
+       assert.equal(nodes.get('testRound').hidden, false);
+       assert.equal(run('queue.length'), 2);
+-      assert.equal(run('roundAdaptive'), false);
+       assert.equal(run('roundDelaySeconds'), 0);
+       assert.throws(() => run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`));
+       run("showTab('history')");
+@@ -102,8 +91,7 @@ for (const language of ['de', 'en']) {
+       await run('finish()');
+       assert.equal(nodes.get('testResult').hidden, false);
+       assert.match(nodes.get('score').textContent, /Допустимих: 1/);
+-      assert.equal(calls.saved, 0);
+-      assert.equal(nodes.get('viewHistory').hidden, true);
++      assert.equal(calls.writes, 0);
+       nodes.get('restartTest').click();
+       assert.equal(run('queue.length'), 2);
+       assert.equal(nodes.get('testRound').hidden, false);
+@@ -116,32 +104,18 @@ for (const language of ['de', 'en']) {
+       assert.equal(run('aiSession'), null);
+       assert.equal(nodes.get('trainingSession').hidden, true);
+       assert.equal(nodes.get('aiTraining').hidden, false);
+-      assert.equal(calls.availability, 0);
+       assert.equal(events.at(-1), 'aiTraining');
+     });
+   }
+ }
+-test('manual testing retains its own setup, shared round, result and navigation', async () => {
+-  const { run, nodes, calls } = runtime(true);
+-  run("showTab('test'); words = [{id:'a', term:'alpha'}]; start()");
+-  assert.equal(nodes.get('test').hidden, true);
+-  assert.equal(nodes.get('trainingSession').hidden, false);
+-  assert.equal(nodes.get('trainingSession').getAttribute('aria-labelledby'), 'testTab');
+-  run('correct = 1');
+-  await run('finish()');
+-  assert.equal(calls.saved, 1);
+-  nodes.get('backToSetup').click();
+-  assert.equal(nodes.get('test').hidden, false);
+-  assert.equal(nodes.get('trainingSession').hidden, true);
+-});
+ test('AI recall delay is restored without reading the manual setup DOM', () => {
+-  const { run } = runtime(false, 'de', {'language-trainer-difficulty-settings-v1': {delay:true, seconds:7, hiddenTypes:[]}});
++  const { run } = runtime('de', {'language-trainer-difficulty-settings-v1': {delay:true, seconds:7, hiddenTypes:[]}});
+   const { request, raw } = fixture('de');
+   run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
+   assert.equal(run('roundDelaySeconds'), 7);
+ });
+ test('removed manual tab falls back safely; shared workspace and visibility preferences remain writable', () => {
+-  const { run, nodes, stored } = runtime(false, 'de', {
++  const { run, nodes, stored } = runtime('de', {
+     'language-trainer-workspace-v1': { count: '30', dictionarySearch: 'alpha' },
+     'language-trainer-difficulty-settings-v1': { hiddenTypes: ['photo'], delay: true, seconds: 6 }
+   });
+@@ -151,28 +125,39 @@ test('removed manual tab falls back safely; shared workspace and visibility pref
+   nodes.get('dictionarySearch').value = 'beta';
+   run('saveWorkspace()');
+   assert.equal(JSON.parse(stored.get('language-trainer-workspace-v1')).dictionarySearch, 'beta');
+-  assert.equal(JSON.parse(stored.get('language-trainer-workspace-v1')).count, '30');
++  assert.equal(JSON.parse(stored.get('language-trainer-workspace-v1')).count, undefined);
+   const difficulty = JSON.parse(stored.get('language-trainer-difficulty-settings-v1'));
+   assert.deepEqual(difficulty.hiddenTypes, ['photo']);
+   assert.equal(difficulty.seconds, 6);
+ });
+-test('round and result nodes are owned by one standalone component, not Testing', () => {
++test('only AI Training can start a session; obsolete setup files and controls are absent', () => {
+   const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+-  const manual = readFileSync(new URL('../src/pages/Testing.jsx', import.meta.url), 'utf8');
++  const nav = readFileSync(new URL('../src/components/Navigation.jsx', import.meta.url), 'utf8');
+   const shared = readFileSync(new URL('../src/components/TrainingSession.jsx', import.meta.url), 'utf8');
+   assert.match(app, /<TrainingSession\s*\/>/);
+-  assert.match(manual, /id="testSetup"/);
+-  assert.doesNotMatch(manual, /id="(?:testRound|testResult|trainingSession)"/);
++  assert.doesNotMatch(app, /<Testing\b|pages\/Testing/);
++  assert.doesNotMatch(nav, /\["test",/);
++  for (const file of ['pages/Testing.jsx','test-setup-ui.js','test-setup-ui.css']) {
++    assert.equal(existsSync(new URL('../src/'+file, import.meta.url)), false);
++  }
++  assert.match(shared, /aria-labelledby="aiTrainingTab"/);
+   for (const id of ['trainingSession', 'testRound', 'testResult', 'answerForm', 'gapChoices', 'tilePanel']) {
+     assert.equal([...shared.matchAll(new RegExp(`id="${id}"`, 'g'))].length, 1);
+   }
++  assert.doesNotMatch(source, /\b(?:buildQueue|hasManualTesting|applyAutoMechanic|updateAvailability|savePendingResult)\b/);
++  assert.doesNotMatch(source, /\$\('(?:testSetup|testWordCount|startTest|typeFilters|tagFilters)'\)/);
+ });
+ 
+-test('manual setup initialization and availability are safe when its DOM is absent', () => {
+-  const run = script => vm.runInContext(script, ctx);
+-  const ctx = vm.createContext({ $: () => null });
+-  run(section('// Shared round state belongs', 'function openDatabase ('));
+-  run(section('function drawTypeFilters (', 'function activeTypes ('));
+-  run(section('function syncCreationQuestionOptions()', 'const DIFFICULTY_SETTINGS'));
+-  assert.doesNotThrow(() => run('drawTypeFilters(); syncCreationQuestionOptions(); updateAvailability(); initManualSetupControls()'));
++test('previously saved history remains available to vocabulary statistics', () => {
++  const history = [{ id: 'legacy', finishedAt: '2026-01-02T10:00:00Z', answers: [
++    { term: 'alpha', ok: true }, { term: 'alpha', ok: false }, { term: 'beta', ok: true }
++  ] }];
++  const original = JSON.stringify(history);
++  const ctx = vm.createContext({ testHistory: history, words: [{ term: 'alpha', tags: ['old-tag'] }], normalize: s => s.trim() });
++  vm.runInContext(section('function learningData ()', 'function renderLearnedList ('), ctx);
++  const result = JSON.parse(JSON.stringify(vm.runInContext('learningData()', ctx)));
++  assert.deepEqual(result.items.map(({term, total, right, tags}) => ({term, total, right, tags})), [
++    {term:'alpha', total:2, right:1, tags:['old-tag']}, {term:'beta', total:1, right:1, tags:[]}
++  ]);
++  assert.equal(JSON.stringify(history), original);
+ });

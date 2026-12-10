@@ -8,7 +8,7 @@ export default function History() {
           <h2>Історія тестів</h2>
           <span className="badge">IndexedDB · локально</span>
         </div>
-        <p className="muted">Результати зберігаються автоматично. Найновіші спроби — першими.</p>
+        <p className="muted">Раніше збережені результати. Нові AI-тести поки не додаються до історії. Найновіші спроби — першими.</p>
         <div className="history-summary">
           <div className="history-stat">
             <strong id="historyCount">0</strong>
@@ -23,7 +23,7 @@ export default function History() {
             <span>Загальна точність</span>
           </div>
         </div>
-        <p id="historyEmpty" className="muted">Поки що немає збережених тестів. Пройди тест, щоб побачити результат.</p>
+        <p id="historyEmpty" className="muted">Поки що немає збережених тестів.</p>
         <div id="historyTableWrap" className="history-scroll" hidden>
           <table className="history-table">
             <thead>
@@ -41,7 +41,7 @@ export default function History() {
             <tbody id="historyRows"></tbody>
           </table>
         </div>
-        <p className="hint">Тривалість — від початку до завершення тесту, включно з паузами. Слова — кількість перевірених / запланованих. Достроково завершені спроби з відповідями також зберігаються.</p>
+        <p className="hint">Тривалість — від початку до завершення тесту, включно з паузами. Слова — кількість перевірених / запланованих. Історія може містити достроково завершені спроби.</p>
       </div>
       <div className="card">
         <div className="list-head learned-list-head">

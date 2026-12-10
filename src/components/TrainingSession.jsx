@@ -1,15 +1,11 @@
 import React from "react";
 
 // The legacy round engine owns these nodes. Mount exactly once, independently
-// of either setup page. Both training modes reuse the same round and results.
+// of AI setup. The imported session stays mounted while navigating.
 export default function TrainingSession() {
   return (
     <section id="trainingSession" role="tabpanel" aria-labelledby="aiTrainingTab" hidden>
       <div className="card" id="testRound" hidden>
-        <div id="roundMusicControls" className="audio-round-note muted" hidden>
-          <span>Адаптивний режим · фонова музика</span>
-          <button id="roundMusicToggle" type="button" aria-pressed="false">Вимкнути музику</button>
-        </div>
         <p id="progress" className="muted"></p>
         <progress id="testProgress" value="0" max="1"></progress>
         <p id="questionType" className="badge"></p>
@@ -37,7 +33,6 @@ export default function TrainingSession() {
             <button id="clearTiles" type="button">Очистити</button>
           </div>
           <div id="gapChoices" className="gap-choices" role="group" aria-label="Варіанти відповіді" hidden></div>
-          <p id="gapShortage" className="hint" role="status" hidden></p>
           <div className="actions">
             <button id="checkAnswer" className="primary" type="submit">Перевірити</button>
             <button id="skipAnswer" type="button">Не знаю</button>
@@ -62,17 +57,15 @@ export default function TrainingSession() {
           <strong>100% — ідеально!</strong>
           <p>Усі відповіді правильні.</p>
         </div>
-        <h2>Результат</h2>
+        <h2>Результат AI Training</h2>
         <p id="score"></p>
         <p id="resultMeta" className="muted"></p>
         <p id="resultSaveStatus" role="status" className="muted"></p>
-        <button id="retrySaveResult" hidden>Повторити збереження</button>
         <div id="mistakes"></div>
         <div className="actions">
           <button id="restartTest" className="primary">Пройти ще раз</button>
           <button id="retryMistakes">Повторити помилки</button>
           <button id="backToSetup">Налаштування тесту</button>
-          <button id="viewHistory">Історія тестів</button>
         </div>
       </div>
     </section>

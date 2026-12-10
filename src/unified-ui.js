@@ -1,8 +1,6 @@
 // Presentation bridge for the legacy DOM controllers. Native controls remain
 // the source of truth; never write storage or change the learning algorithm.
 import { installLanguageMotion } from "./language-motion.js";
-import { installTestSetupUI } from "./test-setup-ui.js";
-import "./test-setup-ui.css";
 
 const progressSelector = 'progress.q-answer-progress, #testProgress, #delayProgress';
 const installed = new WeakSet();
@@ -201,7 +199,6 @@ export function installUnifiedUI(root) {
   decorateProgress(root);
   decorateDictionaryTags(root.querySelector('#dictionaryTag'));
   installLanguageMotion(root);
-  installTestSetupUI(root);
 }
 
 // React can commit asynchronously after createRoot().render(). Wait for the

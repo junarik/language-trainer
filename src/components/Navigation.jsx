@@ -2,7 +2,6 @@ import React from "react";
 
 const tabs = [
   ["dictionary", "Словник"],
-  ["test", "Тестування"],
   ["aiTraining", "AI Training"],
   ["history", "Історія"],
   ["settings", "Налаштування"],
@@ -10,12 +9,12 @@ const tabs = [
 
 // React owns the selection state. The compatibility layer owns page visibility.
 export default class Navigation extends React.Component {
-  state = { activeTab: "dictionary", sessionOwner: null };
+  state = { activeTab: "dictionary", sessionActive: false };
 
   handleTabChange = (event) => {
     this.setState({
       activeTab: event.detail,
-      sessionOwner: document.getElementById("trainingSession")?.dataset.owner || null,
+      sessionActive: !!window.languageTrainer?.aiRunActive(),
     });
   };
 
@@ -36,7 +35,7 @@ export default class Navigation extends React.Component {
             id={`${id}Tab`}
             role="tab"
             aria-selected={this.state.activeTab === id}
-            aria-controls={this.state.sessionOwner === id ? "trainingSession" : id}
+            aria-controls={id === "aiTraining" && this.state.sessionActive ? "trainingSession" : id}
             onClick={() => window.languageTrainer?.showTab(id)}
           >
             {label}

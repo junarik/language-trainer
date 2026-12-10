@@ -189,26 +189,6 @@ function creationDate (value) {
   const time = Date.parse(value)
   return Number.isFinite(time) ? new Date(time).toISOString() : null
 }
-function creationPeriodStart (period, now = new Date()) {
-  if (!['today', 'week', 'month'].includes(period)) return null
-  const start = new Date(now.getTime())
-  start.setHours(0, 0, 0, 0)
-  if (period === 'week') start.setDate(start.getDate() - (start.getDay() + 6) % 7)
-  if (period === 'month') start.setDate(1)
-  return start.getTime()
-}
-function createdWithin (value, start, end) {
-  const date = creationDate(value)
-  if (!date) return false
-  const time = Date.parse(date)
-  return time >= start && time <= end
-}
-function questionInCreationPeriod(w, q, start, end, includeNewQuestions, includeOldQuestions = false) {
-  if (start === null || createdWithin(w.createdAt, start, end)) return true
-  if (!includeNewQuestions) return false
-  if (createdWithin(q.createdAt, start, end)) return true
-  return includeOldQuestions && w.questions.some(item => createdWithin(item.createdAt, start, end))
-}
 function importedCreationDate (value, importedAt) {
   // Explicit null means unknown (e.g. an old record exported by the new app).
   return value === null ? null : creationDate(value) || importedAt
@@ -607,16 +587,11 @@ let db = null,
   writeBusy = false,
   startedAt = null,
   startedTick = 0,
-  roundAnswers = [],
-  pendingResult = null
-// Shared round state belongs to neither setup page. Only one owner at a time.
+  roundAnswers = []
+// AI exercises are imported once and kept in memory until returning to setup.
 let aiSession = null,
-  roundOwner = null,
   selectedTab = 'dictionary',
   roundDelaySeconds = 0
-// Transitional boundary: the manual setup can be removed without removing the
-// shared round DOM or preventing dictionary / AI initialization.
-function hasManualTesting () { return !!$('testSetup') }
 function openDatabase () {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION)
@@ -1016,34 +991,9 @@ async function deleteHistoryRecord (id) {
     await dbOperation('testHistory', 'readwrite', store => store.delete(id))
     testHistory = testHistory.filter(r => r.id !== id)
     $('storageWarning').hidden = true
-    if ($('resultSaveStatus').dataset.recordId === id)
-      $('resultSaveStatus').textContent = 'Результат видалено з історії.'
     renderHistory()
   } catch (err) {
     storageFailure(err)
-  } finally {
-    setWriteBusy(false)
-  }
-}
-async function savePendingResult () {
-  if (!pendingResult || writeBusy) return
-  const record = pendingResult
-  setWriteBusy(true)
-  $('resultSaveStatus').dataset.recordId = record.id
-  $('resultSaveStatus').textContent = 'Зберігаємо результат…'
-  $('retrySaveResult').hidden = true
-  try {
-    await dbOperation('testHistory', 'readwrite', store => store.put(record))
-    if (!testHistory.some(r => r.id === record.id)) testHistory.push(record)
-    pendingResult = null
-    $('storageWarning').hidden = true
-    $('resultSaveStatus').textContent = 'Результат збережено в історії.'
-    renderHistory()
-  } catch (err) {
-    storageFailure(err)
-    $('resultSaveStatus').textContent =
-      'Результат не збережено. Повтори збереження.'
-    $('retrySaveResult').hidden = false
   } finally {
     setWriteBusy(false)
   }
@@ -1116,32 +1066,6 @@ function updateDuplicate () {
     : ''
   return duplicate
 }
-// The answer-choice mechanism is shared by the supported question types.
-function dictionaryCandidates (word, type) {
-  if (explicitType(type)) {
-    const same = uniqueOptions((word.questions || []).filter(q => hasType(q, type)).flatMap(q => q.answers || []))
-    if (same.length) return same
-  }
-  return uniqueOptions([word.term])
-}
-// Offline ranking: same tags first, then spelling proximity when requested.
-function spellingScore (a, b) {
-  a = Array.from(optionKey(a).slice(0, 100))
-  b = Array.from(optionKey(b).slice(0, 100))
-  let prev = Array.from({ length: b.length + 1 }, (_, i) => i)
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i]
-    for (let j = 1; j <= b.length; j++)
-      row[j] = Math.min(
-        row[j - 1] + 1,
-        prev[j] + 1,
-        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
-      )
-    prev = row
-  }
-  return 1 - prev[b.length] / Math.max(1, a.length, b.length)
-}
-
 // User-configurable training mechanics (separate for each language).
 const TRAINING_MECHANICS_KEY = languageKey('language-trainer-mechanics-v1')
 const TRAINING_DEFAULTS = Object.freeze({ choiceMin: 5, choiceMax: 8, tileMin: 2, tileMax: 3, tileExtras: 3 })
@@ -1194,15 +1118,7 @@ function initTrainingMechanics() {
     Object.assign(trainingMechanics, TRAINING_DEFAULTS)
     syncTrainingFields()
     const saved = saveTrainingMechanics()
-    if (hasManualTesting()) {
-      $('testWordCount').value = '100'
-      $('creationPeriod').value = 'week'
-      $('includeNewQuestions').checked = true
-      $('includeOldQuestions').checked = true
-      for (const i of $('tagFilters').querySelectorAll('input[type=checkbox]')) i.checked = false
-    }
     hiddenQuestionTypes.clear()
-    drawTypeFilters()
     syncQuestionTypeVisibility()
     for (const box of editors()) {
       const select = box.querySelector('.q-type')
@@ -1210,89 +1126,21 @@ function initTrainingMechanics() {
       box.refreshCombinationTypes?.()
     }
     $('questionTypeVisibilityStatus').textContent = ''
-    savedTypeSelection = null
-    difficultyPreferences.auto = true
-    difficultyPreferences.adaptive = false
     savedRoundPreferences = { ...DEFAULT_ROUND_PREFERENCES }
-    if (hasManualTesting()) {
-      for (const i of $('typeFilters').querySelectorAll('input[type=checkbox]')) i.checked = true
-      $('typedEnabled').checked = false
-      $('typedMixed').checked = false
-      $('autoHard').checked = true
-      $('adaptiveDifficulty').checked = false
-      $('recallDelay').checked = false
-      $('delaySeconds').value = '5'
-      $('delaySeconds').disabled = true
-    }
     saveDifficultySettings()
     render()
     saveWorkspace()
-    for (const id of ['answerSound', 'celebrationSound', 'adaptiveMusic']) $(id).checked = true
+    for (const id of ['answerSound', 'celebrationSound']) $(id).checked = true
     $('effectVolume').value = '70'
-    $('musicVolume').value = '25'
-    musicPreview = false
     updateSoundControls()
     saveSoundSettings()
-    syncMusic()
     if (saved) $('trainingSettingsStatus').textContent = 'Відновлено стандартні налаштування поточної мови.'
   })
 }
 initTrainingMechanics()
 
-function choiceOptions (w, source = words) {
-  if (w.q.aiQuestion) return shuffled([answersFor(w, w.q)[0], ...w.q.distractors])
-  const accepted = answersFor(w, w.q),
-    main = normalize(accepted[0]),
-    mode = questionMechanic(w.q),
-    baseType = w.q.baseType || w.q.type
-  const excluded = new Set([w.term, ...accepted].map(optionKey)),
-    seen = new Set(excluded),
-    options = [main]
-  const add = value => {
-    const key = optionKey(value)
-    if (!key || seen.has(key)) return false
-    seen.add(key)
-    options.push(normalize(value))
-    return true
-  }
-  for (const value of uniqueOptions(w.q.distractors)
-    .filter(v => !excluded.has(optionKey(v)))
-    .slice(0, trainingMechanics.choiceMax - 1))
-    add(value)
-  const target = Math.max(options.length, randomTrainingCount(trainingMechanics.choiceMin, trainingMechanics.choiceMax))
-  const tags = new Set((w.tags || []).map(optionKey))
-  const ranked = shuffled(source.filter(x => x.id !== w.id))
-    .map(word => {
-      const candidates = dictionaryCandidates(word, baseType).filter(
-        v => !excluded.has(optionKey(v))
-      )
-      if (mode === 'spelling')
-        candidates.sort(
-          (a, b) => spellingScore(main, b) - spellingScore(main, a)
-        )
-      const score = new Set(
-        (word.tags || []).map(optionKey).filter(t => tags.has(t))
-      ).size
-      const similarity =
-        mode === 'spelling'
-          ? Math.max(0, ...candidates.map(v => spellingScore(main, v)))
-          : 0
-      return { word, score, similarity, candidates }
-    })
-    .sort((a, b) => b.score - a.score || b.similarity - a.similarity)
-  const addWord = entry => {
-    for (const value of entry.candidates) if (add(value)) break
-  }
-  for (const entry of ranked) {
-    if (options.length >= target) break
-    if (!tags.size || entry.score > 0) addWord(entry)
-  }
-  if (options.length < trainingMechanics.choiceMin && tags.size)
-    for (const entry of ranked) {
-      if (options.length >= target) break
-      if (!entry.score) addWord(entry)
-    }
-  return shuffled(options)
+function choiceOptions (w) {
+  return shuffled([answersFor(w, w.q)[0], ...w.q.distractors])
 }
 function choiceInstruction (type) { return TYPES[type].instruction }
 const iconPaths = {
@@ -1328,8 +1176,8 @@ function iconButton (name, label, handler, cls = '') {
 function setFlagButton (button, enabled) {
   button.setAttribute('aria-pressed', String(enabled))
   button.title = enabled
-    ? 'У тесті · натисни, щоб вимкнути'
-    : 'Поза тестом · натисни, щоб увімкнути'
+    ? 'Активне запитання · натисни, щоб вимкнути'
+    : 'Неактивне запитання · натисни, щоб увімкнути'
   button.setAttribute('aria-label', button.title)
 }
 function flagButton (enabled, handler) {
@@ -2524,12 +2372,9 @@ $('tagInput').addEventListener('keydown', e => {
     closeTagPicker()
   }
 })
-function renderTagFilters () {
+function renderDictionaryTags () {
   const tags = allTags(),
-    old = $('dictionaryTag').value,
-    checked = new Set(
-      [...($('tagFilters')?.querySelectorAll('input:checked') || [])].map(x => x.value)
-    )
+    old = $('dictionaryTag').value
   $('dictionaryTag').replaceChildren()
   for (const [value, label] of [['', 'Усі теги'], ...tags.map(t => [t, t])]) {
     const o = element('option', label)
@@ -2538,36 +2383,6 @@ function renderTagFilters () {
   }
   $('dictionaryTag').value = tags.includes(old) ? old : ''
   if (!$('tagSuggestions').hidden) renderTagPicker()
-  if (!hasManualTesting()) return
-  $('tagFilters').replaceChildren()
-  if (!tags.length)
-    $('tagFilters').append(
-      element('span', 'Поки немає тегів. Тест охоплює всі слова.', 'muted')
-    )
-  else
-    for (const t of tags) {
-      const l = element('label'),
-        input = document.createElement('input')
-      input.type = 'checkbox'
-      input.value = t
-      input.checked = checked.has(t)
-      input.addEventListener('change', updateAvailability)
-      l.append(
-        input,
-        document.createTextNode(
-          t + ' (' + words.filter(w => (w.tags || []).includes(t)).length + ')'
-        )
-      )
-      $('tagFilters').append(l)
-    }
-  if (tags.length)
-    $('tagFilters').append(
-      element(
-        'span',
-        'Без вибору — усі слова. З вибором — слова з будь-яким із позначених тегів.',
-        'hint'
-      )
-    )
 }
 function historyPhotos (a) { return Array.isArray(a.photos) ? a.photos : a.photo ? [a.photo] : [] }
 function photoPreview (q) {
@@ -2582,7 +2397,7 @@ function updateQuestionSummary (summary, w) {
   const active = w.questions.filter(q => q.enabled !== false && !isHiddenQuestion(q)).length
   summary.replaceChildren(
     element('span', `Запитань: ${w.questions.length}`, 'dictionary-question-count'),
-    element('span', `У тесті: ${active} / ${w.questions.length}`, 'question-summary' + (active ? '' : ' is-empty'))
+    element('span', `Активні: ${active} / ${w.questions.length}`, 'question-summary' + (active ? '' : ' is-empty'))
   )
 }
 async function toggleQuestion (w, q, button, preview, summary) {
@@ -2611,7 +2426,6 @@ async function toggleQuestion (w, q, button, preview, summary) {
       renumber()
     }
   }
-  updateAvailability()
   button.focus({ preventScroll: true })
 }
 function render () {
@@ -2620,7 +2434,7 @@ function render () {
       d => d.dataset.wordId
     )
   )
-  renderTagFilters()
+  renderDictionaryTags()
   const filter = $('dictionaryTag').value,
     query = searchText($('dictionarySearch').value)
   const visible = words.filter(
@@ -2726,7 +2540,6 @@ function render () {
     row.append(details, actions)
     $('wordList').append(row)
   }
-  updateAvailability()
   updateDuplicate()
 }
 function searchText (value) {
@@ -2930,339 +2743,46 @@ $('wordForm').addEventListener('submit', async e => {
 function showTab (name) {
   // Old saved workspaces may point to a page that no longer exists.
   if (!TAB_NAMES.includes(name) || !$(name)) name = 'dictionary'
-  if (name === 'test' && aiSession) {
-    if (startedAt !== null && !confirm('Завершити AI-тест без збереження та перейти до звичайного тестування?')) return
-    clearAISession()
-  }
   selectedTab = name
-  if (name !== 'settings') musicPreview = false
   const session = $('trainingSession')
-  const showSession = roundOwner === name
+  const showSession = name === 'aiTraining' && !!aiSession
   for (const n of TAB_NAMES) {
     const panel = $(n)
     if (panel) panel.hidden = showSession || n !== name
   }
   session.hidden = !showSession
-  if (roundOwner) {
-    session.dataset.owner = roundOwner
-    session.setAttribute('aria-labelledby', roundOwner + 'Tab')
-  } else {
-    delete session.dataset.owner
-    session.setAttribute('aria-labelledby', 'aiTrainingTab')
-  }
-  if (name === 'test' && !showSession) updateAvailability()
   window.dispatchEvent(new CustomEvent('trainer:tab', { detail: name }))
   if (name === 'history') renderHistory()
   else if (db) {
     renderDaily()
   }
-  syncMusic()
 }
-$('viewHistory').addEventListener('click', () => showTab('history'))
-$('retrySaveResult').addEventListener('click', savePendingResult)
-function drawTypeFilters () {
-  if (!hasManualTesting()) return
-  const previous = new Map(
-    [...$('typeFilters').querySelectorAll('input')].map(x => [
-      x.value,
-      x.checked
-    ])
-  )
-  const root = $('typeFilters')
-  root.replaceChildren()
-  for (const level of ['easy', 'hard']) {
-    root.append(
-      element(
-        'p',
-        level === 'easy' ? 'Легкі типи' : 'Складні типи',
-        'difficulty-group'
-      )
-    )
-    for (const [key, t] of Object.entries(TYPES)) {
-      if (hiddenQuestionTypes.has(key) || difficultyOf(key) !== level)
-        continue
-      const l = element('label')
-      const input = document.createElement('input')
-      input.type = 'checkbox'
-      input.value = key
-      input.checked = previous.get(key) ?? savedTypeSelection?.[key] ?? true
-      input.addEventListener('change', () => {
-        saveDifficultySettings()
-        updateAvailability()
-      })
-      l.append(input, document.createTextNode(t.label))
-      root.append(l)
-    }
-  }
-}
-function activeTypes () {
-  return new Set(
-    [...$('typeFilters').querySelectorAll('input:checked')].map(x => x.value).filter(id => !hiddenQuestionTypes.has(id))
-  )
-}
-function difficultyOptionsAvailable (types = activeTypes()) {
-  const levels = new Set([...types].map(difficultyOf))
-  return {
-    adaptive: levels.has('easy') && levels.has('hard'),
-    auto: [...types].some(type => Object.hasOwn(TYPES, type))
-  }
-}
-function syncDifficultyOptions () {
-  const available = difficultyOptionsAvailable()
-  const adaptive = $('adaptiveDifficulty'),
-    auto = $('autoHard')
-  adaptive.disabled = !available.adaptive
-  adaptive.checked = available.adaptive && difficultyPreferences.adaptive
-  const typed = $('typedEnabled').checked
-  auto.disabled = !available.auto || typed
-  auto.checked = !auto.disabled && difficultyPreferences.auto
-  $('typedMixed').disabled = !auto.checked
-  $('adaptiveHint').textContent = available.adaptive
-    ? ''
-    : 'Обери легкі й складні типи.'
-  $('autoHardHint').textContent = typed
-    ? 'Недоступно у режимі 100%.'
-    : available.auto ? '' : 'Обери тип запитань.'
-}
-// Select a response mechanic only after selecting the original question.
-function applyAutoMechanic (w, q) {
-  if ($('typedEnabled').checked)
-    return { ...q, baseType: q.type, generated: true, autoMechanic: 'typed' }
-  if (!$('autoHard').checked || !difficultyOptionsAvailable().auto) return q
-  const roll = Math.random()
-  // In mixed mode, writing replaces half of the standard-choice share.
-  const mixed = $('typedMixed').checked
-  if (mixed && roll < 0.25)
-    return { ...q, baseType: q.type, generated: true, autoMechanic: 'typed' }
-  if (roll < 0.5) return q
-  const mode = roll < 0.75 ? 'spelling' : 'tiles'
-  if (
-    mode === 'spelling' &&
-    choiceOptions({ ...w, q: { ...q, autoMechanic: 'spelling' } }).length < 2
-  )
-    return q
-  return { ...q, baseType: q.type, generated: true, autoMechanic: mode }
-}
-function eligibleWords (source = words) {
-  const types = activeTypes()
-  const now = new Date()
-  const start = creationPeriodStart($('creationPeriod').value, now)
-  const includeNewQuestions = $('includeNewQuestions').checked
-  const includeOldQuestions = $('includeOldQuestions').checked
-  const tags = [...$('tagFilters').querySelectorAll('input:checked')].map(
-    x => x.value
-  )
-  return source
-    .filter(w => !tags.length || tags.some(t => (w.tags || []).includes(t)))
-    .map(w => ({
-      ...w,
-      questions: w.questions.filter(
-        q => q.enabled !== false && questionComponents(q).every(type => types.has(type)) &&
-          questionInCreationPeriod(w, q, start, now.getTime(), includeNewQuestions, includeOldQuestions)
-      )
-    }))
-    .filter(w => w.questions.length)
-}
-function requestedCount () {
-  const field = $('testWordCount')
-  if (field.validity.badInput) return 0
-  if (!field.value) return 100
-  const n = Number(field.value)
-  return Number.isSafeInteger(n) && n >= 1 && n <= 100 ? n : 0
-}
-function syncCreationQuestionOptions() {
-  if (!hasManualTesting()) return
-  const period = $('creationPeriod');
-  const first = $('includeNewQuestions');
-  const second = $('includeOldQuestions');
-  first.disabled = period.value === 'all';
-  second.disabled = first.disabled || !first.checked;
-  if (second.disabled) second.checked = false;
-}
-function updateAvailability () {
-  if (!hasManualTesting()) return
-  syncCreationQuestionOptions()
-  updateDifficultyButtons()
-  syncDifficultyOptions()
-  const eligible = eligibleWords(),
-    requested = requestedCount(),
-    count = Math.min(eligible.length, requested)
-  const total = eligible.reduce((n, w) => n + w.questions.length, 0)
-  $('testAvailability').textContent = !requested
-    ? 'Введи ціле число від 1 до 100 або залиш поле порожнім (100).'
-    : eligible.length
-    ? `Доступно слів: ${eligible.length} з ${
-        words.length
-      } · Запитань: ${total} · У тесті: ${count}${
-        requested > eligible.length ? ' (усі доступні)' : ''
-      }`
-    : 'Немає слів з увімкненими запитаннями за вибраними фільтрами.'
-  $('startTest').disabled = !count
-  if (roundOwner !== 'aiTraining') $('restartTest').disabled = !count
-  for (const b of $('testSetup').querySelectorAll('[data-count]'))
-    b.setAttribute(
-      'aria-pressed',
-      String(requested > 0 && Number(b.dataset.count) === requested)
-    )
-}
-function initManualSetupControls () {
-  if (!hasManualTesting()) return
-  $('testWordCount').addEventListener('input', updateAvailability)
-  for (const id of ['creationPeriod', 'includeNewQuestions', 'includeOldQuestions']) {
-    $(id).addEventListener('input', syncCreationQuestionOptions)
-    $(id).addEventListener('change', updateAvailability)
-  }
-  syncCreationQuestionOptions()
-  for (const b of $('testSetup').querySelectorAll('[data-count]'))
-    b.addEventListener('click', () => {
-      $('testWordCount').value = b.dataset.count
-      updateAvailability()
-    })
-  for (const [id, value] of [
-    ['clearTestTags', false],
-    ['allTestTags', true]
-  ])
-    $(id).addEventListener('click', () => {
-      for (const i of $('tagFilters').querySelectorAll('input[type=checkbox]'))
-        i.checked = value
-      updateAvailability()
-    })
-  for (const [id, value] of [
-    ['allTestTypes', true],
-    ['noTestTypes', false]
-  ])
-    $(id).addEventListener('click', () => {
-      for (const i of $('typeFilters').querySelectorAll('input'))
-        i.checked = value
-      saveDifficultySettings()
-      updateAvailability()
-    })
-  for (const [id, level] of [
-    ['easyTestTypes', 'easy'],
-    ['hardTestTypes', 'hard']
-  ])
-    $(id).addEventListener('click', () => {
-      for (const i of $('typeFilters').querySelectorAll('input'))
-        i.checked = difficultyOf(i.value) === level
-      saveDifficultySettings()
-      updateAvailability()
-    })
-}
-function updateDifficultyButtons () {
-  const inputs = [...$('typeFilters').querySelectorAll('input')]
-  for (const [id, level] of [
-    ['allTestTypes', 'all'],
-    ['easyTestTypes', 'easy'],
-    ['hardTestTypes', 'hard'],
-    ['noTestTypes', 'none']
-  ])
-    $(id).setAttribute(
-      'aria-pressed',
-      String(
-        inputs.length > 0 &&
-          inputs.every(
-            i =>
-              i.checked === (level === 'all' || level === difficultyOf(i.value))
-          )
-      )
-    )
-}
-initManualSetupControls()
 const DIFFICULTY_SETTINGS = languageKey(
   'language-trainer-difficulty-settings-v1'
 )
-let savedTypeSelection = null
-// Retain legacy preferences independently of the manual setup DOM. Recall
-// delay is still shared by both modes for backward compatibility.
-const DEFAULT_ROUND_PREFERENCES = Object.freeze({ typed: false, typedRate: 25, delay: false, seconds: 5 })
+// Keep the old storage key and recall delay for existing users. Old manual-only
+// preferences are no longer used; backup validation still accepts them.
+const DEFAULT_ROUND_PREFERENCES = Object.freeze({ delay: false, seconds: 5 })
 let savedRoundPreferences = { ...DEFAULT_ROUND_PREFERENCES }
-const difficultyPreferences = { auto: true, adaptive: false }
-function delayValue () {
-  return Math.max(
-    1,
-    Math.min(30, Math.round(Number($('delaySeconds').value) || 5))
-  )
-}
 function saveDifficultySettings () {
-  const current = new Map([...($('typeFilters')?.querySelectorAll('input') || [])].map(i => [i.value, i.checked]))
-  savedTypeSelection = Object.fromEntries(Object.keys(TYPES).map(id => [id, current.get(id) ?? savedTypeSelection?.[id] ?? true]))
-  if (hasManualTesting()) savedRoundPreferences = {
-    typed: $('typedEnabled').checked || (difficultyPreferences.auto && $('typedMixed').checked),
-    typedRate: $('typedEnabled').checked ? 100 : 25,
-    delay: $('recallDelay').checked,
-    seconds: delayValue()
-  }
   try {
-    localStorage.setItem(
-      DIFFICULTY_SETTINGS,
-      JSON.stringify({
-        types: savedTypeSelection,
-        hiddenTypes: [...hiddenQuestionTypes],
-        auto: difficultyPreferences.auto,
-        adaptive: difficultyPreferences.adaptive,
-        // Preserve the existing backup/settings schema.
-        ...savedRoundPreferences
-      })
-    )
+    localStorage.setItem(DIFFICULTY_SETTINGS, JSON.stringify({
+      hiddenTypes: [...hiddenQuestionTypes], ...savedRoundPreferences
+    }))
     return true
   } catch { return false }
 }
 function restoreDifficultySettings () {
   try {
-    const settings = JSON.parse(
-      localStorage.getItem(DIFFICULTY_SETTINGS) || 'null'
-    )
-    if (settings) {
-      for (const id of normalizeHiddenTypes(settings.hiddenTypes)) hiddenQuestionTypes.add(id)
-      if (settings.types && typeof settings.types === 'object')
-        savedTypeSelection = settings.types
-      difficultyPreferences.auto = settings.auto !== false
-      difficultyPreferences.adaptive = !!settings.adaptive
-      savedRoundPreferences = {
-        typed: settings.typed === true,
-        typedRate: settings.typedRate === 100 ? 100 : 25,
-        delay: !!settings.delay,
-        seconds: Math.max(1, Math.min(30, Math.round(Number(settings.seconds) || 5)))
-      }
-      if (!hasManualTesting()) return
-      $('typedEnabled').checked = settings.typed === true && settings.typedRate === 100
-      $('typedMixed').checked = settings.typed === true && settings.typedRate !== 100
-      // Old standalone 25% mode now belongs to automatic difficulty.
-      if ($('typedMixed').checked) difficultyPreferences.auto = true
-      $('autoHard').checked = difficultyPreferences.auto
-      $('adaptiveDifficulty').checked = difficultyPreferences.adaptive
-      $('recallDelay').checked = !!settings.delay
-      $('delaySeconds').value = Math.max(
-        1,
-        Math.min(30, Math.round(Number(settings.seconds) || 5))
-      )
+    const settings = JSON.parse(localStorage.getItem(DIFFICULTY_SETTINGS) || 'null')
+    if (!settings) return
+    for (const id of normalizeHiddenTypes(settings.hiddenTypes)) hiddenQuestionTypes.add(id)
+    savedRoundPreferences = {
+      delay: !!settings.delay,
+      seconds: Math.max(1, Math.min(30, Math.round(Number(settings.seconds) || 5)))
     }
   } catch {}
-  if (!hasManualTesting()) return
-  $('delaySeconds').disabled = !$('recallDelay').checked
-  $('typedMixed').disabled = $('typedEnabled').checked || !difficultyPreferences.auto
 }
-for (const id of [
-  'autoHard',
-  'adaptiveDifficulty',
-  'recallDelay',
-  'delaySeconds',
-  'typedEnabled',
-  'typedMixed'
-])
-  $(id)?.addEventListener('change', () => {
-    if (id === 'autoHard' && !$(id).disabled)
-      difficultyPreferences.auto = $(id).checked
-    if (id === 'adaptiveDifficulty' && !$(id).disabled)
-      difficultyPreferences.adaptive = $(id).checked
-    $('delaySeconds').value = delayValue()
-    $('delaySeconds').disabled = !$('recallDelay').checked
-    if ((id === 'typedEnabled' && $('typedEnabled').checked) ||
-        (id === 'autoHard' && !difficultyPreferences.auto))
-      $('typedMixed').checked = false
-    saveDifficultySettings()
-    updateAvailability()
-  })
 restoreDifficultySettings()
 function syncQuestionTypeVisibility() {
   for (const input of $('questionTypeVisibility').querySelectorAll('input'))
@@ -3279,7 +2799,7 @@ function initQuestionTypeVisibility() {
     root.append(label)
     input.addEventListener('change', () => {
       const status = $('questionTypeVisibilityStatus')
-      if (writeBusy || startedAt !== null || pendingResult || hasDraft()) {
+      if (writeBusy || startedAt !== null || hasDraft()) {
         syncQuestionTypeVisibility()
         status.textContent = 'Заверши тест і збережи або скасуй чернетку слова.'
         return
@@ -3299,7 +2819,6 @@ function initQuestionTypeVisibility() {
         status.textContent = 'Не вдалося зберегти налаштування.'
         return
       }
-      drawTypeFilters()
       resetForm() // hasDraft() was checked above; no user content is discarded.
       render()
       syncQuestionTypeVisibility()
@@ -3316,51 +2835,6 @@ function shuffled (arr) {
     ;[a[i], a[j]] = [a[j], a[i]]
   }
   return a
-}
-function buildQueue (source = words) {
-  const adaptive =
-      $('adaptiveDifficulty').checked && difficultyOptionsAvailable().adaptive,
-    latest = new Map()
-  if (adaptive) {
-    for (const r of [...testHistory]
-      .filter(r => r.mode !== 'ai-c1')
-      .sort((a, b) => b.finishedAt.localeCompare(a.finishedAt)))
-      for (const a of [...(r.answers || [])].reverse()) {
-        const key = optionKey(a.term),
-          list = latest.get(key) || []
-        // Keep five recent decisive outcomes per word. Alternatives are neutral
-        // unless a later attempt on that question was explicitly wrong.
-        if (list.length >= 5 || list.includes(false)) continue
-        const failed = a.ok !== true || a.verdict === 'wrong' ||
-          (Array.isArray(a.attempts) && a.attempts.some(attempt => attempt.verdict === 'wrong'))
-        if (!failed && a.verdict === 'alternative') continue
-        list.push(!failed)
-        latest.set(key, list)
-      }
-  }
-  return shuffled(eligibleWords(source))
-    .slice(0, requestedCount())
-    .map(w => {
-      let qs = w.questions
-      if (adaptive) {
-        const hits = latest.get(optionKey(w.term)) || [],
-          streak = hits.includes(false) ? hits.indexOf(false) : hits.length,
-          hardChance = (30 + 10 * Math.min(5, streak)) / 100,
-          hard = qs.filter(q => questionDifficulty(q) === 'hard'),
-          easy = qs.filter(q => questionDifficulty(q) !== 'hard')
-        // Roll only when both levels exist for this word after filtering.
-        // Auto mechanics are independent and applied after this choice.
-        if (hard.length && easy.length)
-          qs = Math.random() < hardChance ? hard : easy
-      }
-      return {
-        id: w.id,
-        term: w.term,
-        tags: [...(w.tags || [])],
-        extraInfo: w.extraInfo || '',
-        q: applyAutoMechanic(w, qs[Math.floor(Math.random() * qs.length)])
-      }
-    })
 }
 function showPerfect (perfect) {
   const banner = $('perfectBanner'),
@@ -3383,35 +2857,9 @@ function showPerfect (perfect) {
   }
   playCelebration()
 }
-function start (source = words) {
-  if (!hasManualTesting()) return
-  if (pendingResult) {
-    if (
-      !confirm(
-        'Попередній результат не збережено. Почати новий тест і втратити цей результат?'
-      )
-    )
-      return
-    pendingResult = null
-  }
-  const next = buildQueue(source)
-  if (!next.length) return
-  beginRound(next, {
-    owner: 'test',
-    adaptive: $('adaptiveDifficulty').checked && difficultyOptionsAvailable().adaptive,
-    delaySeconds: $('recallDelay').checked ? delayValue() : 0
-  })
-}
-// Read shared persisted preferences, not controls on the manual setup page.
-function beginAIRound (next) {
-  beginRound(next, {
-    owner: 'aiTraining',
-    delaySeconds: savedRoundPreferences.delay ? savedRoundPreferences.seconds : 0
-  })
-}
 function startAI (request, raw) {
-  if (startedAt !== null || pendingResult || writeBusy || switchingLanguage || aiSession)
-    throw new Error('Спочатку заверши поточний тест або збереження результатів.')
+  if (startedAt !== null || writeBusy || switchingLanguage || aiSession)
+    throw new Error('Спочатку заверши поточну AI-сесію.')
   if (request?.language !== LANGUAGE) throw new Error('Мова словника змінилася. Створи новий промпт.')
   const next = window.languageTrainerAI.makeAIQueue(request, raw)
   if (!next.length) throw new Error('Немає імпортованих завдань.')
@@ -3423,22 +2871,13 @@ function clearAISession () {
   cancelDelay()
   aiSession = null
   startedAt = null
-  roundAdaptive = false
   queue = []; errors = []; roundAnswers = []
-  roundOwner = null
   roundDelaySeconds = 0
   $('testRound').hidden = $('testResult').hidden = true
-  $('viewHistory').hidden = false
 }
-function beginRound (next, { owner, adaptive = false, delaySeconds = 0 }) {
-  roundOwner = owner
-  roundDelaySeconds = delaySeconds
-  roundAdaptive = adaptive
-  $('viewHistory').hidden = owner === 'aiTraining'
+function beginAIRound (next) {
+  roundDelaySeconds = savedRoundPreferences.delay ? savedRoundPreferences.seconds : 0
   $('restartTest').disabled = false
-  $('testResult').querySelector('h2').textContent = owner === 'aiTraining' ? 'Результат AI Training' : 'Результат'
-  roundMusicMuted = false
-  musicPreview = false
   primeCelebrationAudio()
   $('perfectBanner').hidden = true
   queue = next
@@ -3450,9 +2889,8 @@ function beginRound (next, { owner, adaptive = false, delaySeconds = 0 }) {
   startedTick = performance.now()
   $('testResult').hidden = true
   $('testRound').hidden = false
-  showTab(owner)
+  showTab('aiTraining')
   showQuestion()
-  syncMusic()
 }
 let delayTimer = null,
   delayReveal = null,
@@ -3516,9 +2954,9 @@ function splitParts (text) {
     return Array.from(chunks[0])
   return chunks
 }
-// Only AI phrase exercises use whole-word tiles; ordinary tests retain their settings.
+// Multi-word answers use whole-word tiles.
 function usesAIWordTiles (w) {
-  return !!w.q.aiQuestion && /\s/u.test(normalize(answersFor(w, w.q)[0]))
+  return /\s/u.test(normalize(answersFor(w, w.q)[0]))
 }
 function buildAIWordTiles (w) {
   const correct = normalize(answersFor(w, w.q)[0]).split(' '), extras = []
@@ -3561,18 +2999,6 @@ function buildTiles (w) {
     if (!seen.has(ch)) {
       seen.add(ch)
       extras.push(ch)
-    }
-  }
-  // If the original candidates are exhausted, add other unique dictionary fragments.
-  if (!w.q.aiQuestion && extras.length < trainingMechanics.tileExtras) {
-    for (const word of shuffled(words)) {
-      if (extras.length >= trainingMechanics.tileExtras) break
-      for (const candidate of dictionaryCandidates(word, w.q.baseType || w.q.type)) {
-        for (const part of shuffled(splitParts(candidate))) {
-          if (extras.length >= trainingMechanics.tileExtras) break
-          if (part.trim() && !seen.has(part)) { seen.add(part); extras.push(part) }
-        }
-      }
     }
   }
   // Single characters provide a bounded fallback when the dictionary is tiny.
@@ -3633,7 +3059,7 @@ $('clearTiles').addEventListener('click', () => {
     renderTiles()
   }
 })
-// Keep manual mode and attempts local to each question.
+// Keep answer-mode changes and attempts local to each question.
 let alternativePending = false, alternativeAnswer = '', typedAttempts = [], modeChanges = [], choicesSeen = false
 let plannedMode = 'standard', roundOptions = null, savedTypedDraft = ''
 function updateAnswerModeButton () {
@@ -3644,7 +3070,7 @@ function updateAnswerModeButton () {
 }
 function changeRoundMode () {
   if (checked || alternativePending || startedAt === null) return
-  const next = roundMode === 'typed' ? (plannedMode === 'tiles' ? 'tiles' : plannedMode === 'spelling' ? 'spelling' : 'standard') : 'typed'
+  const next = roundMode === 'typed' ? plannedMode : 'typed'
   if (roundMode === 'typed') savedTypedDraft = $('answer').value
   roundMode = next
   modeChanges.push(next)
@@ -3706,7 +3132,7 @@ function showQuestion () {
   const w = queue[index],
     q = w.q
   // A typed-only AI request has no generated options to reveal.
-  $('toggleAnswerMode').hidden = !!q.aiQuestion && q.autoMechanic === 'typed'
+  $('toggleAnswerMode').hidden = q.autoMechanic === 'typed'
   roundMode = plannedMode = questionMechanic(q)
   $('progress').textContent = `Запитання ${index + 1} з ${queue.length}`
   $('testProgress').max = queue.length
@@ -3715,7 +3141,7 @@ function showQuestion () {
     questionLabel(q) +
     ' · ' +
     questionDifficultyLabel(q) +
-    (q.aiQuestion ? ' · AI' : q.generated ? ' · Авто' : '')
+    ' · AI'
   const parts = questionParts(q)
   const combined = parts.length > 1
   $('prompt').textContent = combined ? '' : q.prompt
@@ -3761,7 +3187,7 @@ function showQuestion () {
 function renderRoundMechanic (manual = false) {
   cancelDelay()
   const w = queue[index], q = w.q
-  $('instruction').textContent = roundMode === 'typed' ? 'Впиши слово або вираз без підказок.' : roundMode === 'tiles' ? 'Склади правильну відповідь із частин.' : roundMode === 'spelling' ? 'Обери правильну відповідь серед схожих за написанням.' : choiceInstruction(hasType(q, 'gap') ? 'gap' : q.type)
+  $('instruction').textContent = roundMode === 'typed' ? 'Впиши слово або вираз без підказок.' : roundMode === 'tiles' ? 'Склади правильну відповідь із частин.' : choiceInstruction(hasType(q, 'gap') ? 'gap' : q.type)
   updateAnswerModeButton()
   const input = $('answer'),
     choices = $('gapChoices')
@@ -3775,7 +3201,6 @@ function renderRoundMechanic (manual = false) {
   tileSelected = []
   tileParts = []
   tileWordMode = false
-  $('gapShortage').hidden = true
   $('checkAnswer').hidden = false
   $('checkAnswer').disabled = true
   $('skipAnswer').hidden = false
@@ -3828,14 +3253,6 @@ function renderRoundMechanic (manual = false) {
         element('span', value)
       )
       choices.append(button)
-    }
-    if (!q.aiQuestion && options.length < trainingMechanics.choiceMin) {
-      $('gapShortage').textContent =
-        'У словнику недостатньо відповідних унікальних відповідей.' +
-        ' Доступно: ' +
-        options.length +
-        '.'
-      $('gapShortage').hidden = false
     }
     choices.firstElementChild?.focus()
   })
@@ -3951,8 +3368,6 @@ function check (skip = false, acceptAlternative = false) {
 async function finish () {
   if (startedAt === null) return
   if (!checked && alternativeAnswer) check(false, true)
-  roundAdaptive = false
-  syncMusic()
   cancelDelay()
   const answered = correct + errors.length
   const finishedAt = new Date().toISOString(),
@@ -3970,22 +3385,13 @@ async function finish () {
     answers: roundAnswers
   }
   startedAt = null
-  delete $('resultSaveStatus').dataset.recordId
   $('resultMeta').textContent =
     dateText(record.startedAt) +
     ' · ' +
     durationText(durationMs) +
     ' · ' +
     accuracy(correct, answered)
-  $('retrySaveResult').hidden = true
-  $('resultSaveStatus').textContent = aiSession
-    ? 'AI Training · результат цієї сесії не змінює статистику словника.'
-    : answered ? '' : 'Тест без відповідей не додається до історії.'
-  let saving = null
-  if (answered && !aiSession) {
-    pendingResult = record
-    saving = savePendingResult()
-  }
+  $('resultSaveStatus').textContent = 'AI Training · результат цієї сесії не змінює статистику словника.'
   $('testRound').hidden = true
   $('testResult').hidden = false
   const alternativeCount = roundAnswers.filter(a => a.verdict === 'alternative').length
@@ -3994,7 +3400,6 @@ async function finish () {
   $('score').textContent = `Точних: ${correct - alternativeCount - markedCount} · Правильних альтернатив: ${markedCount} · Допустимих: ${alternativeCount} · Помилок: ${errors.length}. Пройдено: ${answered} з ${queue.length}.`
   $('mistakes').replaceChildren()
   $('retryMistakes').hidden = !errors.length
-  if (roundOwner === 'test') updateAvailability()
   if (errors.length) {
     const title = element('h3', 'Слова для повторення'),
       ul = element('ul')
@@ -4016,26 +3421,18 @@ async function finish () {
     }
     $('mistakes').append(title, ul)
   }
-  if (saving) await saving
 }
-$('startTest')?.addEventListener('click', () => start())
-$('restartTest').addEventListener('click', () => aiSession ? beginAIRound(aiSession.queue) : start())
+$('restartTest').addEventListener('click', () => {
+  if (aiSession) beginAIRound(aiSession.queue)
+})
 $('retryMistakes').addEventListener('click', () => {
-  if (aiSession) {
-    const next = errors.map(({answer, ...word}) => word)
-    if (next.length) beginAIRound(next)
-    return
-  }
-  const ids = new Set(errors.map(e => e.id))
-  const source = words.filter(w => ids.has(w.id))
-  if (eligibleWords(source).length) start(source)
-  else alert('Немає доступних запитань для цих слів.')
+  if (!aiSession) return
+  const next = errors.map(({answer, ...word}) => word)
+  if (next.length) beginAIRound(next)
 })
 $('backToSetup').addEventListener('click', () => {
-  if (aiSession) {clearAISession(); showTab('aiTraining'); return}
-  roundOwner = null
-  $('testResult').hidden = true
-  showTab('test')
+  clearAISession()
+  showTab('aiTraining')
 })
 $('answerForm').addEventListener('submit', e => {
   e.preventDefault()
@@ -4113,7 +3510,7 @@ function renderLearnedList (data = learningData()) {
   })`
   $('learnedEmpty').textContent = q
     ? 'Нічого не знайдено.'
-    : 'Поки що немає відповідей. Пройди тест, щоб почати.'
+    : 'Поки що немає збережених відповідей.'
   $('learnedEmpty').hidden = !!filtered.length
   $('learnedTableWrap').hidden = !filtered.length
   const body = $('learnedRows')
@@ -4177,7 +3574,6 @@ $('learnedSort').addEventListener('change', () => renderLearnedList())
 const WORKSPACE_KEY = languageKey('language-trainer-workspace-v1')
 const TAB_NAMES = [
   'dictionary',
-  'test',
   'aiTraining',
   'history',
   'settings'
@@ -4187,20 +3583,9 @@ function currentTab () {
 }
 function saveWorkspace () {
   try {
-    const manual = hasManualTesting() ? {
-      count: $('testWordCount').value,
-      creationDefaultsVersion: 2,
-      creationPeriod: $('creationPeriod').value,
-      includeNewQuestions: $('includeNewQuestions').checked,
-      includeOldQuestions: $('creationPeriod').value !== 'all' && $('includeNewQuestions').checked && $('includeOldQuestions').checked,
-      tags: [...$('tagFilters').querySelectorAll('input:checked')].map(
-        i => i.value
-      )
-    } : readSavedWorkspace()
     localStorage.setItem(
       WORKSPACE_KEY,
       JSON.stringify({
-        ...manual,
         dictionaryTag: $('dictionaryTag').value,
         dictionarySearch: $('dictionarySearch').value,
         wordRankingSort: $('learnedSort').value,
@@ -4219,37 +3604,12 @@ function restoreWorkspace () {
   try {
     const p = readSavedWorkspace()
     if (!Object.keys(p).length) return
-    if (hasManualTesting()) {
-      // Migrate the previous default combination once; keep other saved choices.
-      if (p.creationDefaultsVersion !== 2 && p.creationPeriod === 'today' &&
-          p.includeNewQuestions === false && p.includeOldQuestions !== true) {
-        p.creationPeriod = 'week'
-        p.includeNewQuestions = true
-        p.includeOldQuestions = true
-      }
-      if (
-        typeof p.count === 'string' &&
-        (p.count === '' ||
-          (/^\d+$/.test(p.count) &&
-            Number(p.count) >= 1 &&
-            Number(p.count) <= 100))
-      )
-        $('testWordCount').value = p.count
-      if (['all', 'today', 'week', 'month'].includes(p.creationPeriod))
-        $('creationPeriod').value = p.creationPeriod
-      $('includeNewQuestions').checked = p.includeNewQuestions !== false
-      $('includeOldQuestions').checked = $('creationPeriod').value !== 'all' && $('includeNewQuestions').checked && p.includeOldQuestions !== false
-      const tags = new Set(Array.isArray(p.tags) ? p.tags : [])
-      for (const i of $('tagFilters').querySelectorAll('input'))
-        i.checked = tags.has(i.value)
-    }
     for (const id of ['dictionaryTag', 'learnedSort']) {
       const value = id === 'learnedSort' ? p.wordRankingSort : p[id]
       if ([...$(id).options].some(o => o.value === value)) $(id).value = value
     }
     for (const id of ['dictionarySearch', 'learnedSearch'])
       if (typeof p[id] === 'string') $(id).value = p[id]
-    if (hasManualTesting() && p.creationDefaultsVersion !== 2) saveWorkspace()
   } catch {}
   render()
 }
@@ -4294,20 +3654,13 @@ async function switchLanguage (target) {
   if (
     startedAt !== null &&
     !confirm(
-      aiSession ? 'Завершити AI-тест без збереження та перемкнути мову?' : 'Завершити поточний тест, зберегти вже перевірені відповіді та перемкнути мову?'
+      'Завершити AI-тест без збереження та перемкнути мову?'
     )
   )
     return
   switchingLanguage = true
   try {
     if (startedAt !== null) await finish()
-    if (pendingResult) {
-      alert(
-        'Результат тесту ще не збережено. Спочатку повтори збереження результату.'
-      )
-      showTab('test')
-      return
-    }
     saveWorkspace()
     try {
       localStorage.setItem(LANGUAGE_KEY, target)
@@ -4333,7 +3686,7 @@ $('languageEN').addEventListener('click', () => switchLanguage('en'))
 function saveWorkspaceOnChange (e) {
   if (
     e.target.closest(
-      '#testSetup,#dictionarySearch,#dictionaryTag,#learnedSearch,#learnedSort'
+      '#dictionarySearch,#dictionaryTag,#learnedSearch,#learnedSort'
     )
   )
     saveWorkspace()
@@ -4343,7 +3696,7 @@ document.addEventListener('input', saveWorkspaceOnChange)
 document.addEventListener('click', e => {
   if (
     e.target.closest(
-      '[data-count],#clearTestTags,#allTestTags,#clearDictionarySearch'
+      '#clearDictionarySearch'
     )
   )
     saveWorkspace()
@@ -4422,7 +3775,7 @@ if (dictionaryImportButton && dictionaryImportFile) {
     try {
       const data = JSON.parse(await file.text())
       if (!db || !$('storageStatus').hidden || document.querySelector('main').inert ||
-          writeBusy || switchingLanguage || startedAt !== null || pendingResult)
+          writeBusy || switchingLanguage || startedAt !== null)
         throw new Error('Дочекайся завантаження словника та завершення поточного тесту.')
       if (hasDraft()) throw new Error('Спочатку збережи або скасуй редагування слова.')
       const result = prepareDictionaryImport(data, words, LANGUAGE)
@@ -4469,8 +3822,8 @@ if (dictionaryImportButton && dictionaryImportFile) {
 // overwriting restored data before the page reloads.
 window.languageTrainerBeginBackupRestore = function () {
   if (!db || !$('storageStatus').hidden || document.querySelector('main').inert ||
-      writeBusy || switchingLanguage || startedAt !== null || pendingResult)
-    throw new Error('Спочатку заверши тест і збережи його результат.');
+      writeBusy || switchingLanguage || startedAt !== null)
+    throw new Error('Спочатку заверши поточний AI-тест.');
   if (typeof dictionaryImportBusy !== 'undefined' && dictionaryImportBusy)
     throw new Error('Спочатку заверши імпорт словника.');
   if (hasDraft()) throw new Error('Спочатку збережи або скасуй чернетку слова.');

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import vm from 'node:vm';
 import { makeAIRequest, makeAIQueue, buildAIPrompt } from '../src/services/aiTraining.js';
 import { getQuestionTypes } from '../src/services/questionTypes.js';
@@ -23,47 +23,39 @@ function node() {
     querySelector: () => node(), querySelectorAll: () => [], replaceChildren() {}, append() {}, focus() {}
   };
 }
-function runtime(manual = false, language = 'de', settings = {}) {
+function runtime(language = 'de', settings = {}) {
   const sharedIds = ['dictionary', 'aiTraining', 'history', 'settings', 'trainingSession',
-    'testRound', 'testResult', 'viewHistory', 'restartTest', 'perfectBanner', 'delayPanel',
-    'delayProgress', 'delayMessage', 'revealChoices', 'retrySaveResult', 'resultSaveStatus',
+    'testRound', 'testResult', 'restartTest', 'perfectBanner', 'delayPanel',
+    'delayProgress', 'delayMessage', 'revealChoices', 'resultSaveStatus',
     'resultMeta', 'score', 'mistakes', 'retryMistakes', 'backToSetup', 'answerForm',
     'skipAnswer', 'nextAnswer', 'stopTest', 'dictionaryTag', 'dictionarySearch', 'learnedSort', 'learnedSearch'];
-  const manualIds = ['test', 'testSetup', 'startTest', 'testWordCount', 'creationPeriod', 'includeNewQuestions',
-    'includeOldQuestions', 'tagFilters', 'typeFilters', 'autoHard', 'adaptiveDifficulty', 'recallDelay', 'delaySeconds',
-    'typedEnabled', 'typedMixed', 'clearTestTags', 'allTestTags', 'allTestTypes', 'noTestTypes', 'easyTestTypes', 'hardTestTypes'];
-  const nodes = new Map([...sharedIds, ...(manual ? manualIds : [])].map(id => [id, node()]));
+  const nodes = new Map(sharedIds.map(id => [id, node()]));
   for (const id of ['dictionaryTag', 'learnedSort']) nodes.get(id).options = [];
-  if (manual) nodes.get('delaySeconds').value = '5';
   const stored = new Map(Object.entries(settings).map(([k, v]) => [k, JSON.stringify(v)]));
-  const events = [], calls = { availability: 0, questions: 0, history: 0, saved: 0 };
+  const events = [], calls = { questions: 0, history: 0, writes: 0 };
   const context = vm.createContext({
     $: id => nodes.get(id) || null, LANGUAGE: language, TYPES: getQuestionTypes(language === 'en'),
     window: { languageTrainerAI: { makeAIQueue }, dispatchEvent: event => events.push(event.detail) },
     CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
     localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
     performance: { now: () => 100 }, languageKey: key => key, confirm: () => true,
-    syncMusic() {}, renderDaily() {}, renderHistory() { calls.history++; }, render() {},
+    renderDaily() {}, renderHistory() { calls.history++; }, render() {},
     normalizeHiddenTypes: ids => Array.isArray(ids) ? ids : [],
     primeCelebrationAudio() {}, showPerfect() {}, dateText: String, durationText: String, accuracy: String,
     showQuestion() { calls.questions++; }, cancelDelay() { nodes.get('delayPanel').hidden = true; },
-    updateAvailability() { calls.availability++; if (!manual) throw new Error('AI called manual availability'); },
-    difficultyOptionsAvailable: () => ({ adaptive: true }),
-    buildQueue: list => list, savePendingResult() { calls.saved++; },
+    dbOperation() { calls.writes++; throw new Error('Unexpected history write'); },
     check() {}, element: () => node(), questionLabel: q => q.type, combinedPrompt: q => q.prompt,
     answersFor: (w, q) => q.answers, questionPhotos: () => [],
-    eligibleWords: list => list,
   });
   const run = script => vm.runInContext(script, context);
-  run(`let startedAt = null, pendingResult = null, writeBusy = false, switchingLanguage = false,
-    startedTick = 0, roundAnswers = [], db = null, roundAdaptive = false, musicPreview = false,
-    roundMusicMuted = false, queue = [], errors = [], index = 0, correct = 0, checked = true,
+  run(`let startedAt = null, writeBusy = false, switchingLanguage = false,
+    startedTick = 0, roundAnswers = [], db = null, queue = [], errors = [], index = 0, correct = 0, checked = true,
     alternativeAnswer = '', words = [], hiddenQuestionTypes = new Set();`);
   run([
-    section('// Shared round state belongs', 'function openDatabase ('),
-    section('function showTab (', "$('viewHistory').addEventListener"),
-    section('const DIFFICULTY_SETTINGS', 'for (const id of [\n  \'autoHard\''),
-    section('function start (source', 'let delayTimer'),
+    section('// AI exercises are imported once', 'function openDatabase ('),
+    section('function showTab (', 'const DIFFICULTY_SETTINGS'),
+    section('const DIFFICULTY_SETTINGS', 'function syncQuestionTypeVisibility()'),
+    section('function startAI (', 'let delayTimer'),
     section('async function finish (', '// Analytics are derived'),
     section('const WORKSPACE_KEY', 'let switchingLanguage = false'),
   ].join('\n'));
@@ -80,17 +72,14 @@ function fixture(language, mode = 'standard') {
 for (const language of ['de', 'en']) {
   for (const mode of ['standard', 'tiles', 'typed', 'mixed']) {
     test(`AI ${language}/${mode}: lifecycle without the manual test page`, async () => {
-      const { run, nodes, events, calls } = runtime(false, language);
+      const { run, nodes, events, calls } = runtime(language);
       const { request, raw } = fixture(language, mode);
       assert.match(buildAIPrompt(request), /session/);
       run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
       assert.equal(nodes.get('trainingSession').hidden, false);
-      assert.equal(nodes.get('trainingSession').getAttribute('aria-labelledby'), 'aiTrainingTab');
-      assert.equal(nodes.get('trainingSession').dataset.owner, 'aiTraining');
       assert.equal(nodes.get('aiTraining').hidden, true);
       assert.equal(nodes.get('testRound').hidden, false);
       assert.equal(run('queue.length'), 2);
-      assert.equal(run('roundAdaptive'), false);
       assert.equal(run('roundDelaySeconds'), 0);
       assert.throws(() => run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`));
       run("showTab('history')");
@@ -102,8 +91,7 @@ for (const language of ['de', 'en']) {
       await run('finish()');
       assert.equal(nodes.get('testResult').hidden, false);
       assert.match(nodes.get('score').textContent, /Допустимих: 1/);
-      assert.equal(calls.saved, 0);
-      assert.equal(nodes.get('viewHistory').hidden, true);
+      assert.equal(calls.writes, 0);
       nodes.get('restartTest').click();
       assert.equal(run('queue.length'), 2);
       assert.equal(nodes.get('testRound').hidden, false);
@@ -116,32 +104,18 @@ for (const language of ['de', 'en']) {
       assert.equal(run('aiSession'), null);
       assert.equal(nodes.get('trainingSession').hidden, true);
       assert.equal(nodes.get('aiTraining').hidden, false);
-      assert.equal(calls.availability, 0);
       assert.equal(events.at(-1), 'aiTraining');
     });
   }
 }
-test('manual testing retains its own setup, shared round, result and navigation', async () => {
-  const { run, nodes, calls } = runtime(true);
-  run("showTab('test'); words = [{id:'a', term:'alpha'}]; start()");
-  assert.equal(nodes.get('test').hidden, true);
-  assert.equal(nodes.get('trainingSession').hidden, false);
-  assert.equal(nodes.get('trainingSession').getAttribute('aria-labelledby'), 'testTab');
-  run('correct = 1');
-  await run('finish()');
-  assert.equal(calls.saved, 1);
-  nodes.get('backToSetup').click();
-  assert.equal(nodes.get('test').hidden, false);
-  assert.equal(nodes.get('trainingSession').hidden, true);
-});
 test('AI recall delay is restored without reading the manual setup DOM', () => {
-  const { run } = runtime(false, 'de', {'language-trainer-difficulty-settings-v1': {delay:true, seconds:7, hiddenTypes:[]}});
+  const { run } = runtime('de', {'language-trainer-difficulty-settings-v1': {delay:true, seconds:7, hiddenTypes:[]}});
   const { request, raw } = fixture('de');
   run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
   assert.equal(run('roundDelaySeconds'), 7);
 });
 test('removed manual tab falls back safely; shared workspace and visibility preferences remain writable', () => {
-  const { run, nodes, stored } = runtime(false, 'de', {
+  const { run, nodes, stored } = runtime('de', {
     'language-trainer-workspace-v1': { count: '30', dictionarySearch: 'alpha' },
     'language-trainer-difficulty-settings-v1': { hiddenTypes: ['photo'], delay: true, seconds: 6 }
   });
@@ -151,28 +125,39 @@ test('removed manual tab falls back safely; shared workspace and visibility pref
   nodes.get('dictionarySearch').value = 'beta';
   run('saveWorkspace()');
   assert.equal(JSON.parse(stored.get('language-trainer-workspace-v1')).dictionarySearch, 'beta');
-  assert.equal(JSON.parse(stored.get('language-trainer-workspace-v1')).count, '30');
+  assert.equal(JSON.parse(stored.get('language-trainer-workspace-v1')).count, undefined);
   const difficulty = JSON.parse(stored.get('language-trainer-difficulty-settings-v1'));
   assert.deepEqual(difficulty.hiddenTypes, ['photo']);
   assert.equal(difficulty.seconds, 6);
 });
-test('round and result nodes are owned by one standalone component, not Testing', () => {
+test('only AI Training can start a session; obsolete setup files and controls are absent', () => {
   const app = readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
-  const manual = readFileSync(new URL('../src/pages/Testing.jsx', import.meta.url), 'utf8');
+  const nav = readFileSync(new URL('../src/components/Navigation.jsx', import.meta.url), 'utf8');
   const shared = readFileSync(new URL('../src/components/TrainingSession.jsx', import.meta.url), 'utf8');
   assert.match(app, /<TrainingSession\s*\/>/);
-  assert.match(manual, /id="testSetup"/);
-  assert.doesNotMatch(manual, /id="(?:testRound|testResult|trainingSession)"/);
+  assert.doesNotMatch(app, /<Testing\b|pages\/Testing/);
+  assert.doesNotMatch(nav, /\["test",/);
+  for (const file of ['pages/Testing.jsx','test-setup-ui.js','test-setup-ui.css']) {
+    assert.equal(existsSync(new URL('../src/'+file, import.meta.url)), false);
+  }
+  assert.match(shared, /aria-labelledby="aiTrainingTab"/);
   for (const id of ['trainingSession', 'testRound', 'testResult', 'answerForm', 'gapChoices', 'tilePanel']) {
     assert.equal([...shared.matchAll(new RegExp(`id="${id}"`, 'g'))].length, 1);
   }
+  assert.doesNotMatch(source, /\b(?:buildQueue|hasManualTesting|applyAutoMechanic|updateAvailability|savePendingResult)\b/);
+  assert.doesNotMatch(source, /\$\('(?:testSetup|testWordCount|startTest|typeFilters|tagFilters)'\)/);
 });
 
-test('manual setup initialization and availability are safe when its DOM is absent', () => {
-  const run = script => vm.runInContext(script, ctx);
-  const ctx = vm.createContext({ $: () => null });
-  run(section('// Shared round state belongs', 'function openDatabase ('));
-  run(section('function drawTypeFilters (', 'function activeTypes ('));
-  run(section('function syncCreationQuestionOptions()', 'const DIFFICULTY_SETTINGS'));
-  assert.doesNotThrow(() => run('drawTypeFilters(); syncCreationQuestionOptions(); updateAvailability(); initManualSetupControls()'));
+test('previously saved history remains available to vocabulary statistics', () => {
+  const history = [{ id: 'legacy', finishedAt: '2026-01-02T10:00:00Z', answers: [
+    { term: 'alpha', ok: true }, { term: 'alpha', ok: false }, { term: 'beta', ok: true }
+  ] }];
+  const original = JSON.stringify(history);
+  const ctx = vm.createContext({ testHistory: history, words: [{ term: 'alpha', tags: ['old-tag'] }], normalize: s => s.trim() });
+  vm.runInContext(section('function learningData ()', 'function renderLearnedList ('), ctx);
+  const result = JSON.parse(JSON.stringify(vm.runInContext('learningData()', ctx)));
+  assert.deepEqual(result.items.map(({term, total, right, tags}) => ({term, total, right, tags})), [
+    {term:'alpha', total:2, right:1, tags:['old-tag']}, {term:'beta', total:1, right:1, tags:[]}
+  ]);
+  assert.equal(JSON.stringify(history), original);
 });

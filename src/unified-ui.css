@@ -174,7 +174,7 @@ main.lt-ui .lt-tag-head { display: flex; justify-content: space-between; align-i
 main.lt-ui .lt-tag-count { background: var(--blue-soft, #e8f6ff); color: var(--accent, #17699e); border-radius: 8px; padding: 2px 7px; font-size: 12px; font-weight: 750; }
 main.lt-ui .lt-tag-search { font-size: 13px; padding: 8px 10px; margin: 0 0 10px; }
 main.lt-ui .lt-tag-choices { display: flex; flex-wrap: wrap; align-content: start; gap: 6px; max-height: 220px; overflow: auto; padding: 4px; overscroll-behavior: contain; }
-main.lt-ui .lt-tag-chip, main.lt-ui #tagFilters label, main.lt-ui #typeFilters label:has(input) {
+main.lt-ui .lt-tag-chip {
   background: var(--lt-chip-bg);
   border: 2px solid var(--lt-chip-border);
   border-bottom-width: 3px;
@@ -184,14 +184,14 @@ main.lt-ui .lt-tag-chip, main.lt-ui #tagFilters label, main.lt-ui #typeFilters l
   transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
 }
 main.lt-ui .lt-tag-chip { padding: 5px 9px; text-align: left; max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
-main.lt-ui .lt-tag-chip[aria-pressed='true'], main.lt-ui .lt-tag-trigger[data-filtered], main.lt-ui #tagFilters label:has(input:checked), main.lt-ui #typeFilters label:has(input:checked) {
+main.lt-ui .lt-tag-chip[aria-pressed='true'], main.lt-ui .lt-tag-trigger[data-filtered] {
   color: var(--lt-chip-ink);
   background: var(--lt-chip-active);
   border-color: var(--lt-chip-active-border);
   border-bottom-color: #91c96b;
 }
 main.lt-ui .lt-tag-chip[aria-pressed='true']::before { content: '✓ '; }
-main.lt-ui .lt-tag-chip:not(:disabled):hover, main.lt-ui #tagFilters label:hover, main.lt-ui #typeFilters label:has(input):hover { border-color: #91c96b; }
+main.lt-ui .lt-tag-chip:not(:disabled):hover { border-color: #91c96b; }
 main.lt-ui .lt-tag-empty { margin: 6px 0; color: var(--muted); font-size: 12px; }
 main.lt-ui .lt-tag-clear { width: 100%; margin-top: 8px; color: var(--accent); font-size: 12px; padding: 6px 9px; border-radius: var(--lt-radius); }
 @media (max-width: 540px) {
@@ -200,7 +200,7 @@ main.lt-ui .lt-tag-clear { width: 100%; margin-top: 8px; color: var(--accent); f
   main.lt-ui .lt-tag-panel { left: 0; right: 0; width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  main.lt-ui .lt-progress-fill, main.lt-ui .goal-fill, main.lt-ui .lt-chevron, main.lt-ui .lt-tag-chip, main.lt-ui #tagFilters label, main.lt-ui #typeFilters label:has(input) { transition: none; }
+  main.lt-ui .lt-progress-fill, main.lt-ui .goal-fill, main.lt-ui .lt-chevron, main.lt-ui .lt-tag-chip { transition: none; }
   main.lt-ui .lt-tag-panel { animation: none; }
 }
 

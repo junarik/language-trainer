@@ -109,13 +109,11 @@ test('AI phrase tiles preserve whole words, articles, repeated tokens and spaces
     s.tileSelected=[];s.renderTiles();assert.equal(controls.answer.value,'');assert.equal(controls.checkAnswer.disabled,true);
   }
 });
-test('single words and ordinary training retain fragment logic; zero extras respected',()=>{
+test('AI single words retain fragment logic; zero extras respected',()=>{
   const {sandbox:s,controls}=tileRuntime('de',0);
   const w={term:'abbauen',q:{aiQuestion:true,answers:['abbauen'],type:'gap'}};
   assert.equal(s.usesAIWordTiles(w),false);assert.ok(s.buildTiles(w).every(p=>p.text.length<=3));
-  const normal={term:'in Betracht ziehen',q:{answers:['in Betracht ziehen'],type:'gap'}};
-  assert.equal(s.usesAIWordTiles(normal),false);assert.ok(s.buildTiles(normal).some(p=>p.text===' '));
-  const phrase={...normal,q:{...normal.q,aiQuestion:true}};
+  const phrase={term:'in Betracht ziehen',q:{aiQuestion:true,answers:['in Betracht ziehen'],type:'gap'}};
   assert.equal(s.buildTiles(phrase).length,3);
   s.tileWordMode=false;s.tileParts=s.buildTiles(w);s.tileSelected=Array.from(s.tileParts,p=>p.id).reverse();s.renderTiles();assert.equal(controls.answer.value,'abbauen');
 });

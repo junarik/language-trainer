@@ -16,12 +16,7 @@
   --row-tint: var(--lt-alternative-bg);
   --row-edge: var(--lt-alternative-border);
 }
-.lt-typed-settings {
-  padding: 12px; border: 1px solid #d6e8f0; border-radius: 12px; background: #f0f9fc;
-  display: grid; gap: 8px;
-}
-.lt-typed-rate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.lt-typed-rate select { width: auto; min-width: 90px; }
+
 .lt-answer-mode-row { display: flex; justify-content: flex-end; margin-bottom: 12px; }
 .lt-answer-mode { display: inline-flex; gap: 8px; align-items: center; border-radius: 12px; font-weight: 700; }
 .lt-answer-mode[aria-pressed="true"] { background: #e8f6fc; color: #176d91; border-color: #9bd6ef; }

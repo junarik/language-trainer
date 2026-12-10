@@ -30,7 +30,7 @@ function legacy(isEn = false) {
   const ctx = vm.createContext({ IS_EN: isEn, TYPES: types.getQuestionTypes(isEn), ...types });
   vm.runInContext([
     "const hasType = (q, type) => questionComponents(q).includes(type)",
-    section('function validPhoto (', 'function creationPeriodStart ('),
+    section('function validPhoto (', 'function importedCreationDate ('),
     section('function importedCreationDate (', 'function createAnswerFormEditor ('),
     section('function question (', 'async function compressPhoto ('),
     section('function cleanQuestion (', 'function upgrade ('),
