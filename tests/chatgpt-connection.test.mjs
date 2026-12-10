@@ -85,3 +85,28 @@ test('identity login without plan permission does not connect',async()=>{
  const c=createConnection({store:{load:async()=>data,save:async()=>{}},fetcher:async url=>url.endsWith('jwks.json')?json({keys:[jwk]}):json({access_token:'x',token_type:'Bearer',expires_in:3600,scope:'openid',id_token:jwt(nonce)})});
  const {url}=await c.begin(origin);const u=new URL(url);nonce=u.searchParams.get('nonce');await assert.rejects(c.complete(params(u.searchParams.get('state'))),/permission_denied/);assert.equal((await c.status()).connected,false);
 });
+
+test('cancelling generation aborts the upstream request without disconnecting the account', async()=>{
+ const profile={clientId,accessToken:'token',expiresAt:Date.now()+3600000,scopes:[PLAN_SCOPE]};
+ const data={hostId,activeId:clientId,profiles:[profile]};
+ let started;const ready=new Promise(resolve=>{started=resolve;});let calls=0;
+ const c=createConnection({store:{load:async()=>data,save:async()=>{}},fetcher:async(url,options)=>{
+  if(url.endsWith('/models'))return json({models:[{slug:'test-model',display_name:'Test',visibility:'list'}]});
+  if(url.endsWith('/responses')){
+   calls++;
+   if(calls===2)return stream();
+   started();return new Promise((resolve,reject)=>{
+    options.signal.addEventListener('abort',()=>reject(options.signal.reason),{once:true});
+   });
+  }
+  throw Error('unexpected upstream');
+ }});
+ const abort=new AbortController();const generation=c.generate('test prompt','test-model',clientId,abort.signal);
+ const rejection=assert.rejects(generation,/network_error/);
+ await ready;abort.abort();await rejection;
+ assert.equal((await c.status()).connected,true);
+ assert.equal(await c.generate('test prompt','test-model',clientId),'{"ok":true}');
+ const cancelled=new AbortController();cancelled.abort();
+ await assert.rejects(c.generate('test prompt','test-model',clientId,cancelled.signal),{name:'AbortError'});
+ assert.equal(calls,2);
+});

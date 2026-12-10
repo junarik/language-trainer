@@ -10,8 +10,10 @@ export function createConnection({ store = createStore(), fetcher = globalThis.f
   const active = d => d.profiles.find(p => p.clientId === d.activeId);
   const sharing = p => Boolean(p?.accessToken && p.scopes?.includes(PLAN_SCOPE) && (p.refreshToken || p.expiresAt > Date.now()));
   async function upstream(url, options = {}, timeout = 30_000) {
+    const timeoutSignal = AbortSignal.timeout(timeout);
+    const signal = options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
     let response;
-    try { response = await fetcher(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(timeout) }); }
+    try { response = await fetcher(url, { ...options, redirect: 'error', signal }); }
     catch { throw new ConnectionError('network_error', 502); }
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
@@ -35,20 +37,26 @@ export function createConnection({ store = createStore(), fetcher = globalThis.f
     if (!sharing(p)) throw new ConnectionError('permission_denied', 403);
     return p;
   }
-  async function models(p) {
-    const response = await upstream(RESOURCE + '/models', { headers:{ Authorization:`Bearer ${p.accessToken}` } });
+  async function models(p, signal) {
+    const response = await upstream(RESOURCE + '/models', { headers:{ Authorization:`Bearer ${p.accessToken}` }, signal });
     const result = await response.json();
     if (!Array.isArray(result.models)) throw new ConnectionError('no_models', 502);
     const list = result.models.filter(m => m.visibility === 'list' && typeof m.slug === 'string' && typeof m.display_name === 'string').map(m => ({ slug:m.slug, name:m.display_name }));
     if (!list.length) throw new ConnectionError('no_models', 502);
     return list;
   }
-  async function infer(input, model, profileId) {
+  async function infer(input, model, profileId, signal) {
+    signal?.throwIfAborted();
     const d=await data();
+    signal?.throwIfAborted();
     if (!profileId || d.activeId!==profileId) throw new ConnectionError('account_changed',409);
-    const p=await access(d); const list=await models(p);
+    const p=await access(d);
+    // Do not interrupt a rotating token exchange before it has been persisted.
+    signal?.throwIfAborted();
+    const list=await models(p, signal);
+    signal?.throwIfAborted();
     if (!list.some(m=>m.slug===model)) throw new ConnectionError('invalid_model');
-    const response=await upstream(RESOURCE+'/responses',{method:'POST',headers:{Authorization:`Bearer ${p.accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({model,input,store:false,stream:true})},300_000);
+    const response=await upstream(RESOURCE+'/responses',{method:'POST',headers:{Authorization:`Bearer ${p.accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({model,input,store:false,stream:true}),signal},300_000);
     return collectResponse(response.body);
   }
   return {
@@ -104,9 +112,9 @@ export function createConnection({ store = createStore(), fetcher = globalThis.f
       await store.save(d);
     }),
     listModels: () => serial(async () => models(await access(await data()))),
-    generate: (prompt, model, profileId) => serial(async () => {
+    generate: (prompt, model, profileId, signal) => serial(async () => {
       if (typeof prompt !== 'string' || !prompt.trim() || Buffer.byteLength(prompt) > 1024 * 1024) throw new ConnectionError('invalid_prompt');
-      return infer([{role:'user',content:prompt}], model, profileId);
+      return infer([{role:'user',content:prompt}], model, profileId, signal);
     }),
     extractWords: (image, language, model, profileId) => serial(async () => {
       const input = wordImageInput(image, language);

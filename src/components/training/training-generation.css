@@ -1,0 +1,56 @@
+/* Animation is bound to the selected card's live generation state.
+   No layout shifts, external assets or timers that fake AI progress. */
+.training-mode-card.is-generating {
+  border-color: color-mix(in srgb, var(--mode-ink) 55%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mode-ink) 12%, transparent);
+}
+.training-mode-art { overflow: visible; }
+.training-mode-art .art-sparkles,
+.training-mode-art .art-written-caret { opacity: 0; }
+.training-generation-status { margin-top: 7px; min-width: 0; }
+.training-generation-track {
+  height: 4px; background: color-mix(in srgb, var(--mode-ink) 14%, transparent);
+  border-radius: 6px; overflow: hidden;
+}
+.training-generation-track > span {
+  display: block; width: 36%; height: 100%; background: var(--mode-ink);
+  border-radius: inherit; animation: training-sweep 1.65s ease-in-out infinite;
+}
+.training-generation-actions { display: flex; align-items: center; justify-content: space-between; gap: 7px; min-height: 40px; }
+.training-generation-actions > span { font-size: 12px; line-height: 1.4; font-weight: 650; }
+.trainer-shell .training-generation-status button {
+  flex: 0 0 auto; padding: 5px 9px; min-height: 36px; border: 1px solid transparent;
+  background: transparent; color: var(--mode-ink); font-size: 12px; font-weight: 650;
+}
+.trainer-shell .training-generation-status button:not(:disabled):hover { background: #ffffffb3; border-color: var(--mode-ink); }
+.training-generation-error p { font-size: 12px; color: var(--ink); margin: 0 0 4px; overflow-wrap: anywhere; }
+.training-generation-error { border-top: 1px solid color-mix(in srgb, var(--mode-ink) 22%, transparent); padding-top: 7px; }
+.is-generating .art-subject { transform-box: fill-box; transform-origin: center; animation: training-float 2.4s ease-in-out infinite; }
+.is-generating .art-ground { transform-box: fill-box; transform-origin: center; animation: training-shadow 2.4s ease-in-out infinite; }
+.is-generating .art-sparkles { transform-box: fill-box; transform-origin: center; animation: training-sparkle 2.4s ease-in-out infinite; }
+.is-generating .art-clock-hand { transform-origin: 65px 70px; animation: training-spin 2.4s linear infinite; }
+.is-generating .art-mixed-back { transform-origin: 71px 64px; animation: training-fan 2.4s ease-in-out infinite; }
+.is-generating .art-mixed-front { transform-origin: 56px 72px; animation: training-fan-front 2.4s ease-in-out infinite; }
+.is-generating .art-check-one { animation: training-check 2.4s ease-in-out infinite; }
+.is-generating .art-check-two { animation: training-check 2.4s .35s ease-in-out infinite; }
+.is-generating .art-written-letters { animation: training-type 2.4s steps(3,end) infinite; }
+.is-generating .art-written-caret { animation: training-caret .85s step-end infinite; }
+.is-generating .art-book-top { animation: training-book 2.4s ease-in-out infinite; }
+.is-generating .art-target-arrow { animation: training-arrow 2.4s ease-in-out infinite; }
+.is-generating .art-gear { transform-origin: 65px 62px; animation: training-spin 5s linear infinite; }
+@keyframes training-sweep { 0% { transform: translateX(-105%); } 100% { transform: translateX(380%); } }
+@keyframes training-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes training-shadow { 0%,100% { transform: scaleX(1); opacity:.12; } 50% { transform: scaleX(.78); opacity:.06; } }
+@keyframes training-sparkle { 0%,100% { opacity:.15; transform: scale(.85); } 50% { opacity:.75; transform: scale(1.05); } }
+@keyframes training-spin { to { transform: rotate(360deg); } }
+@keyframes training-fan { 0%,100% { transform: rotate(0); } 50% { transform: translate(3px,-4px) rotate(9deg); } }
+@keyframes training-fan-front { 0%,100% { transform: rotate(0); } 50% { transform: translate(-4px,2px) rotate(-5deg); } }
+@keyframes training-check { 0%,100% { opacity:.5; } 35%,75% { opacity:1; } }
+@keyframes training-type { 0% { clip-path: inset(0 100% 0 0); } 65%,100% { clip-path: inset(0); } }
+@keyframes training-caret { 0%,100% { opacity:1; } 50% { opacity:0; } }
+@keyframes training-book { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+@keyframes training-arrow { 0%,100% { transform: translate(0,0); } 30% { transform: translate(8px,-8px); } 60% { transform: translate(0,0); } }
+@media (prefers-reduced-motion: reduce) {
+  .is-generating .training-mode-art *, .training-generation-track > span { animation: none !important; }
+  .training-generation-track > span { width: 36%; transform: translateX(90%); opacity: .65; }
+}

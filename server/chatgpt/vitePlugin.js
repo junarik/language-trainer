@@ -13,7 +13,7 @@ async function readBody(req, limit = 2*1024*1024) {
   for await (const chunk of req) { length+=chunk.length; if(length>limit) throw new ConnectionError('invalid_request',413); chunks.push(chunk); }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new ConnectionError('invalid_request'); }
 }
-function reply(res, status, value) { res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value)); }
+function reply(res, status, value) { if (res.destroyed || res.writableEnded) return; res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value)); }
 export function chatgptLocalPlugin() {
   const connection=createConnection();
   return { name:'language-trainer-chatgpt-local', apply:'serve', configureServer(server) {
@@ -40,7 +40,14 @@ export function chatgptLocalPlugin() {
         if(action==='select') await connection.select(body.profileId);
         else if(action==='disconnect') await connection.disconnect();
         else if(action==='cancel') await connection.cancel();
-        else if(action==='generate') return reply(res,200,{text:await connection.generate(body.prompt,body.model,body.profileId)});
+        else if(action==='generate') {
+          const controller = new AbortController();
+          const abort = () => controller.abort();
+          res.once('close', abort);
+          if (res.destroyed) abort();
+          try { return reply(res,200,{text:await connection.generate(body.prompt,body.model,body.profileId,controller.signal)}); }
+          finally { res.removeListener('close', abort); }
+        }
         else if(action==='extract-words') return reply(res,200,{text:await connection.extractWords(body.image,body.language,body.model,body.profileId)});
         else return reply(res,404,{error:'invalid_request'});
         return reply(res,200,await connection.status());

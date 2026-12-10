@@ -1,0 +1,493 @@
+diff --git a/server/chatgpt/connection.js b/server/chatgpt/connection.js
+index 8df3517..f34fe40 100644
+--- a/server/chatgpt/connection.js
++++ b/server/chatgpt/connection.js
+@@ -10,8 +10,10 @@ export function createConnection({ store = createStore(), fetcher = globalThis.f
+   const active = d => d.profiles.find(p => p.clientId === d.activeId);
+   const sharing = p => Boolean(p?.accessToken && p.scopes?.includes(PLAN_SCOPE) && (p.refreshToken || p.expiresAt > Date.now()));
+   async function upstream(url, options = {}, timeout = 30_000) {
++    const timeoutSignal = AbortSignal.timeout(timeout);
++    const signal = options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
+     let response;
+-    try { response = await fetcher(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(timeout) }); }
++    try { response = await fetcher(url, { ...options, redirect: 'error', signal }); }
+     catch { throw new ConnectionError('network_error', 502); }
+     if (!response.ok) {
+       await response.body?.cancel().catch(() => {});
+@@ -35,20 +37,26 @@ export function createConnection({ store = createStore(), fetcher = globalThis.f
+     if (!sharing(p)) throw new ConnectionError('permission_denied', 403);
+     return p;
+   }
+-  async function models(p) {
+-    const response = await upstream(RESOURCE + '/models', { headers:{ Authorization:`Bearer ${p.accessToken}` } });
++  async function models(p, signal) {
++    const response = await upstream(RESOURCE + '/models', { headers:{ Authorization:`Bearer ${p.accessToken}` }, signal });
+     const result = await response.json();
+     if (!Array.isArray(result.models)) throw new ConnectionError('no_models', 502);
+     const list = result.models.filter(m => m.visibility === 'list' && typeof m.slug === 'string' && typeof m.display_name === 'string').map(m => ({ slug:m.slug, name:m.display_name }));
+     if (!list.length) throw new ConnectionError('no_models', 502);
+     return list;
+   }
+-  async function infer(input, model, profileId) {
++  async function infer(input, model, profileId, signal) {
++    signal?.throwIfAborted();
+     const d=await data();
++    signal?.throwIfAborted();
+     if (!profileId || d.activeId!==profileId) throw new ConnectionError('account_changed',409);
+-    const p=await access(d); const list=await models(p);
++    const p=await access(d);
++    // Do not interrupt a rotating token exchange before it has been persisted.
++    signal?.throwIfAborted();
++    const list=await models(p, signal);
++    signal?.throwIfAborted();
+     if (!list.some(m=>m.slug===model)) throw new ConnectionError('invalid_model');
+-    const response=await upstream(RESOURCE+'/responses',{method:'POST',headers:{Authorization:`Bearer ${p.accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({model,input,store:false,stream:true})},300_000);
++    const response=await upstream(RESOURCE+'/responses',{method:'POST',headers:{Authorization:`Bearer ${p.accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({model,input,store:false,stream:true}),signal},300_000);
+     return collectResponse(response.body);
+   }
+   return {
+@@ -104,9 +112,9 @@ export function createConnection({ store = createStore(), fetcher = globalThis.f
+       await store.save(d);
+     }),
+     listModels: () => serial(async () => models(await access(await data()))),
+-    generate: (prompt, model, profileId) => serial(async () => {
++    generate: (prompt, model, profileId, signal) => serial(async () => {
+       if (typeof prompt !== 'string' || !prompt.trim() || Buffer.byteLength(prompt) > 1024 * 1024) throw new ConnectionError('invalid_prompt');
+-      return infer([{role:'user',content:prompt}], model, profileId);
++      return infer([{role:'user',content:prompt}], model, profileId, signal);
+     }),
+     extractWords: (image, language, model, profileId) => serial(async () => {
+       const input = wordImageInput(image, language);
+diff --git a/server/chatgpt/vitePlugin.js b/server/chatgpt/vitePlugin.js
+index c37480d..e031ec7 100644
+--- a/server/chatgpt/vitePlugin.js
++++ b/server/chatgpt/vitePlugin.js
+@@ -13,7 +13,7 @@ async function readBody(req, limit = 2*1024*1024) {
+   for await (const chunk of req) { length+=chunk.length; if(length>limit) throw new ConnectionError('invalid_request',413); chunks.push(chunk); }
+   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new ConnectionError('invalid_request'); }
+ }
+-function reply(res, status, value) { res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value)); }
++function reply(res, status, value) { if (res.destroyed || res.writableEnded) return; res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value)); }
+ export function chatgptLocalPlugin() {
+   const connection=createConnection();
+   return { name:'language-trainer-chatgpt-local', apply:'serve', configureServer(server) {
+@@ -40,7 +40,14 @@ export function chatgptLocalPlugin() {
+         if(action==='select') await connection.select(body.profileId);
+         else if(action==='disconnect') await connection.disconnect();
+         else if(action==='cancel') await connection.cancel();
+-        else if(action==='generate') return reply(res,200,{text:await connection.generate(body.prompt,body.model,body.profileId)});
++        else if(action==='generate') {
++          const controller = new AbortController();
++          const abort = () => controller.abort();
++          res.once('close', abort);
++          if (res.destroyed) abort();
++          try { return reply(res,200,{text:await connection.generate(body.prompt,body.model,body.profileId,controller.signal)}); }
++          finally { res.removeListener('close', abort); }
++        }
+         else if(action==='extract-words') return reply(res,200,{text:await connection.extractWords(body.image,body.language,body.model,body.profileId)});
+         else return reply(res,404,{error:'invalid_request'});
+         return reply(res,200,await connection.status());
+diff --git a/src/components/training/TrainingArtwork.jsx b/src/components/training/TrainingArtwork.jsx
+index 39ceffd..218f25e 100644
+--- a/src/components/training/TrainingArtwork.jsx
++++ b/src/components/training/TrainingArtwork.jsx
+@@ -10,12 +10,12 @@ export default function TrainingArtwork({ kind, className = '' }) {
+     <path d="M199 37V14" stroke="#138f83" strokeWidth="3"/><circle cx="199" cy="10" r="7" fill="#20bfa9"/><rect x="147" y="29" width="100" height="69" rx="31" fill="#f8fbff" stroke="#b8c9e2" strokeWidth="2" transform="rotate(8 197 63)"/><rect x="155" y="40" width="84" height="48" rx="22" fill="#203c62" transform="rotate(8 197 63)"/><path d="M172 61q8-11 15 0m18 4q8-10 15 1" fill="none" stroke="#75eddf" strokeWidth="4"/><rect x="239" y="55" width="13" height="27" rx="6" fill="#20bfa9" transform="rotate(8 245 68)"/><ellipse cx="209" cy="128" rx="11" ry="7" fill="#203c62"/><path d="m111 35-8-10m1 26-13-5m30-13 2-12" stroke="#1cb6a1" strokeWidth="3"/></g>
+   </svg>;
+   const shapes = {
+-    quick: <><path d="M57 25h18m-9 0v12m27 6 7-8" stroke="#168e80" strokeWidth="7" strokeLinecap="round"/><circle cx="65" cy="73" r="38" fill="#119d8b"/><circle cx="65" cy="70" r="32" fill="#f4fffc" stroke="#5bd0bf" strokeWidth="4"/><path d="M65 47v23l15-11" stroke="#168e80" strokeWidth="5" fill="none" strokeLinecap="round"/><path d="M65 40v5m0 50v5M35 70h5m50 0h5M16 45l-8-4m9 20H7" stroke="#168e80" strokeWidth="3" strokeLinecap="round"/><circle cx="65" cy="70" r="4" fill="#168e80"/></>,
+-    mixed: <><rect x="39" y="23" width="64" height="82" rx="12" fill="#8b6ce9" transform="rotate(9 71 64)"/><rect x="22" y="38" width="68" height="68" rx="12" fill="#fbf9ff" stroke="#d0c0fb" strokeWidth="2" transform="rotate(-8 56 72)"/><g fill="none" stroke="#7753db" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><path d="m32 58 5 5 9-11m4 8h23M34 79l5 5 9-11m4 8h23"/></g><path d="m77 21 7-9m16 13 8-4" stroke="#a58cf0" strokeWidth="3" strokeLinecap="round"/></>,
+-    written: <><rect x="22" y="29" width="78" height="60" rx="8" fill="#378ed8"/><rect x="29" y="36" width="64" height="45" rx="4" fill="#effaff"/><path d="m41 68 9-22 9 22m-15-7h12m15 7v-15m0 8q5-7 11 0v7" fill="none" stroke="#237cce" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/><path d="m22 86-12 15q-2 6 7 6h89q9 0 7-6l-13-15Z" fill="#60afea"/><path d="M45 98h32" stroke="#257dc3" strokeWidth="3" strokeLinecap="round"/><path d="m108 35 6-7m-2 17 10-1" stroke="#60afea" strokeWidth="3" strokeLinecap="round"/></>,
+-    new: <><path d="M20 78 71 58l37 13-51 23Z" fill="#e6a223"/><path d="M20 78q-7 4-6 15t9 11l34 13 51-23V71L57 94Z" fill="#efb42d"/><path d="m57 98 49-22v14l-49 22Z" fill="#fff3d4"/><path d="M30 50 80 30l32 12-51 22Z" fill="#ffd66f"/><path d="M30 50q-7 5-6 15t8 11l29 12 51-23V42L61 64Z" fill="#edb234"/><path d="m61 68 49-22v15L61 83Z" fill="#fffaf0"/><path d="m73 105 0 14 7-6 7 2v-16" fill="#db8e16"/><path d="m96 18 2-9m11 13 7-6" stroke="#e9ab31" strokeWidth="3" strokeLinecap="round"/></>,
+-    mistakes: <><circle cx="58" cy="74" r="40" fill="#de5475"/><circle cx="58" cy="72" r="35" fill="#ffb5c6"/><circle cx="58" cy="72" r="27" fill="#fff0f4"/><circle cx="58" cy="72" r="18" fill="#ee6788"/><circle cx="58" cy="72" r="8" fill="#fff0f4"/><path d="m58 72 43-43" stroke="#a83259" strokeWidth="5" strokeLinecap="round"/><path d="m90 40 1-15 16-12 1 12 12 2-14 14Z" fill="#ee6788"/></>,
+-    custom: <><path d="m52 27 7-13h12l7 13 10 5 15-1 8 13-8 12v12l8 12-8 13-15-1-10 5-7 13H59l-7-13-10-5-15 1-8-13 8-12V56l-8-12 8-13 15 1Z" fill="#31b8a5"/><circle cx="65" cy="62" r="25" fill="#15978b"/><circle cx="65" cy="62" r="19" fill="#e9fbf7"/><path d="m105 20 7-7m-3 17 11-2" stroke="#31b8a5" strokeWidth="3" strokeLinecap="round"/></>
++    quick: <><path d="M57 25h18m-9 0v12m27 6 7-8" stroke="#168e80" strokeWidth="7" strokeLinecap="round"/><circle cx="65" cy="73" r="38" fill="#119d8b"/><circle cx="65" cy="70" r="32" fill="#f4fffc" stroke="#5bd0bf" strokeWidth="4"/><g className="art-clock-hand"><path d="M65 47v23l15-11" stroke="#168e80" strokeWidth="5" fill="none" strokeLinecap="round"/></g><path d="M65 40v5m0 50v5M35 70h5m50 0h5M16 45l-8-4m9 20H7" stroke="#168e80" strokeWidth="3" strokeLinecap="round"/><circle cx="65" cy="70" r="4" fill="#168e80"/></>,
++    mixed: <><g className="art-mixed-back"><rect x="39" y="23" width="64" height="82" rx="12" fill="#8b6ce9" transform="rotate(9 71 64)"/></g><g className="art-mixed-front"><rect x="22" y="38" width="68" height="68" rx="12" fill="#fbf9ff" stroke="#d0c0fb" strokeWidth="2" transform="rotate(-8 56 72)"/><g fill="none" stroke="#7753db" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><path className="art-check-one" d="m32 58 5 5 9-11m4 8h23"/><path className="art-check-two" d="M34 79l5 5 9-11m4 8h23"/></g></g><path d="m77 21 7-9m16 13 8-4" stroke="#a58cf0" strokeWidth="3" strokeLinecap="round"/></>,
++    written: <><rect x="22" y="29" width="78" height="60" rx="8" fill="#378ed8"/><rect x="29" y="36" width="64" height="45" rx="4" fill="#effaff"/><path className="art-written-letters" d="m41 68 9-22 9 22m-15-7h12m15 7v-15m0 8q5-7 11 0v7" fill="none" stroke="#237cce" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/><path className="art-written-caret" d="M86 46v24" stroke="#237cce" strokeWidth="2.5" strokeLinecap="round"/><path d="m22 86-12 15q-2 6 7 6h89q9 0 7-6l-13-15Z" fill="#60afea"/><path d="M45 98h32" stroke="#257dc3" strokeWidth="3" strokeLinecap="round"/><path d="m108 35 6-7m-2 17 10-1" stroke="#60afea" strokeWidth="3" strokeLinecap="round"/></>,
++    new: <><path d="M20 78 71 58l37 13-51 23Z" fill="#e6a223"/><path d="M20 78q-7 4-6 15t9 11l34 13 51-23V71L57 94Z" fill="#efb42d"/><path d="m57 98 49-22v14l-49 22Z" fill="#fff3d4"/><g className="art-book-top"><path d="M30 50 80 30l32 12-51 22Z" fill="#ffd66f"/><path d="M30 50q-7 5-6 15t8 11l29 12 51-23V42L61 64Z" fill="#edb234"/><path d="m61 68 49-22v15L61 83Z" fill="#fffaf0"/></g><path d="m73 105 0 14 7-6 7 2v-16" fill="#db8e16"/><path d="m96 18 2-9m11 13 7-6" stroke="#e9ab31" strokeWidth="3" strokeLinecap="round"/></>,
++    mistakes: <><circle cx="58" cy="74" r="40" fill="#de5475"/><circle cx="58" cy="72" r="35" fill="#ffb5c6"/><circle cx="58" cy="72" r="27" fill="#fff0f4"/><circle cx="58" cy="72" r="18" fill="#ee6788"/><circle cx="58" cy="72" r="8" fill="#fff0f4"/><g className="art-target-arrow"><path d="m58 72 43-43" stroke="#a83259" strokeWidth="5" strokeLinecap="round"/><path d="m90 40 1-15 16-12 1 12 12 2-14 14Z" fill="#ee6788"/></g></>,
++    custom: <><g className="art-gear"><path d="m52 27 7-13h12l7 13 10 5 15-1 8 13-8 12v12l8 12-8 13-15-1-10 5-7 13H59l-7-13-10-5-15 1-8-13 8-12V56l-8-12 8-13 15 1Z" fill="#31b8a5"/><circle cx="65" cy="62" r="25" fill="#15978b"/><circle cx="65" cy="62" r="19" fill="#e9fbf7"/></g><path d="m105 20 7-7m-3 17 11-2" stroke="#31b8a5" strokeWidth="3" strokeLinecap="round"/></>
+   };
+-  return <svg className={className} viewBox="0 0 126 128" aria-hidden="true" focusable="false"><ellipse cx="65" cy="118" rx="41" ry="5" fill="currentColor" opacity=".1"/>{shapes[kind]}</svg>;
++  return <svg className={className} viewBox="0 0 126 128" aria-hidden="true" focusable="false"><ellipse className="art-ground" cx="65" cy="118" rx="41" ry="5" fill="currentColor" opacity=".1"/><g className="art-subject">{shapes[kind]}</g><g className="art-sparkles" fill="currentColor"><path d="M12 12q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8Z"/><path d="M113 48q0 6 6 6-6 0-6 6 0-6-6-6 6 0 6-6Z"/><circle cx="23" cy="97" r="2.5"/><circle cx="91" cy="10" r="2"/></g></svg>;
+ }
+diff --git a/src/components/training/TrainingGenerationStatus.jsx b/src/components/training/TrainingGenerationStatus.jsx
+new file mode 100644
+index 0000000..4f5f270
+--- /dev/null
++++ b/src/components/training/TrainingGenerationStatus.jsx
+@@ -0,0 +1,17 @@
++import React from 'react';
++import { uiText } from '../../i18n/index.js';
++
++// A real request state, not a timed simulation of progress.
++export default function TrainingGenerationStatus({ status, busy, onCancel, onManual }) {
++  if (status.phase === 'loading') return <div className="training-generation-status">
++    <div className="training-generation-track" aria-hidden="true"><span /></div>
++    <div className="training-generation-actions">
++      <span role="status">{uiText('Generating your test with ChatGPT…')}</span>
++      <button type="button" className="training-generation-cancel" onClick={onCancel}>{uiText('Cancel')}</button>
++    </div>
++  </div>;
++  return <div className="training-generation-status training-generation-error">
++    <p role="alert">{status.message || uiText('Automatic generation did not finish.')}</p>
++    {status.canUseManual && <button type="button" disabled={busy} onClick={onManual}>{uiText('Use manual generation')}</button>}
++  </div>;
++}
+diff --git a/src/components/training/TrainingPresetGrid.jsx b/src/components/training/TrainingPresetGrid.jsx
+index e623073..32067b2 100644
+--- a/src/components/training/TrainingPresetGrid.jsx
++++ b/src/components/training/TrainingPresetGrid.jsx
+@@ -2,8 +2,9 @@ import React from 'react';
+ import { uiText } from '../../i18n/index.js';
+ import { TRAINING_PRESETS, presetAvailability } from '../../services/trainingPresets.js';
+ import TrainingArtwork from './TrainingArtwork.jsx';
++import TrainingGenerationStatus from './TrainingGenerationStatus.jsx';
+ 
+-export default function TrainingPresetGrid({ source, configs, busy, onGenerate, onSettings, connected, onConnect, manualCount = null, children }) {
++export default function TrainingPresetGrid({ source, configs, busy, onGenerate, onSettings, connected, onConnect, manualCount = null, generation, onCancel, onManual, children }) {
+   return <>
+     <header className="training-hero">
+       <div><div className="training-eyebrow"><span aria-hidden="true">✧</span><h2>{uiText('AI Training')}</h2>{source && <span className="badge">{source.language.toUpperCase()}</span>}</div>
+@@ -19,13 +20,16 @@ export default function TrainingPresetGrid({ source, configs, busy, onGenerate,
+         const config = configs[p.id];
+         const available = source ? (manualCount ?? presetAvailability(p.id, config, source.words)) : 0;
+         const count = manualCount === null ? Math.min(config.count, available) : available;
++        const status = generation?.id === p.id ? generation : null;
++        const loading = status?.phase === 'loading';
+         const disabled = busy || !source || !p.available || !available;
+-        return <article className={`training-mode-card training-mode-${p.id}`} key={p.id}>
++        return <article className={`training-mode-card training-mode-${p.id}${loading ? ' is-generating' : ''}`} key={p.id}>
+           <div className="training-mode-copy"><h3 id={`training-mode-${p.id}-title`}>{uiText(p.name)}</h3><p>{uiText(p.id === 'new' && manualCount !== null ? 'Practice the words you enter.' : p.description)}</p></div>
+           <div className="training-mode-detail"><span>{!p.available ? uiText('Available when AI results are saved.') : !source ? uiText('Loading dictionary…') : available ? uiText('{0} words', count) : uiText(manualCount === null ? 'No matching words.' : 'Enter words to begin.')}</span>
+             <TrainingArtwork kind={p.id} className="training-mode-art" />
+           </div>
+-          <button type="button" aria-describedby={`training-mode-${p.id}-title`} disabled={disabled} onClick={() => onGenerate(p.id)}>{p.available ? uiText(connected?'Start practice':'Generate prompt') : uiText('Coming later')} <span aria-hidden="true">→</span></button>
++          {status && <TrainingGenerationStatus status={status} busy={busy} onCancel={onCancel} onManual={onManual} />}
++          {!loading && <button type="button" aria-describedby={`training-mode-${p.id}-title`} disabled={disabled} onClick={() => onGenerate(p.id)}>{status?.phase === 'error' ? uiText('Try again') : p.available ? uiText(connected?'Start practice':'Generate prompt') : uiText('Coming later')} <span aria-hidden="true">→</span></button>}
+         </article>;
+       })}
+     </div>
+diff --git a/src/components/training/training-generation.css b/src/components/training/training-generation.css
+new file mode 100644
+index 0000000..1222a18
+--- /dev/null
++++ b/src/components/training/training-generation.css
+@@ -0,0 +1,56 @@
++/* Animation is bound to the selected card's live generation state.
++   No layout shifts, external assets or timers that fake AI progress. */
++.training-mode-card.is-generating {
++  border-color: color-mix(in srgb, var(--mode-ink) 55%, transparent);
++  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mode-ink) 12%, transparent);
++}
++.training-mode-art { overflow: visible; }
++.training-mode-art .art-sparkles,
++.training-mode-art .art-written-caret { opacity: 0; }
++.training-generation-status { margin-top: 7px; min-width: 0; }
++.training-generation-track {
++  height: 4px; background: color-mix(in srgb, var(--mode-ink) 14%, transparent);
++  border-radius: 6px; overflow: hidden;
++}
++.training-generation-track > span {
++  display: block; width: 36%; height: 100%; background: var(--mode-ink);
++  border-radius: inherit; animation: training-sweep 1.65s ease-in-out infinite;
++}
++.training-generation-actions { display: flex; align-items: center; justify-content: space-between; gap: 7px; min-height: 40px; }
++.training-generation-actions > span { font-size: 12px; line-height: 1.4; font-weight: 650; }
++.trainer-shell .training-generation-status button {
++  flex: 0 0 auto; padding: 5px 9px; min-height: 36px; border: 1px solid transparent;
++  background: transparent; color: var(--mode-ink); font-size: 12px; font-weight: 650;
++}
++.trainer-shell .training-generation-status button:not(:disabled):hover { background: #ffffffb3; border-color: var(--mode-ink); }
++.training-generation-error p { font-size: 12px; color: var(--ink); margin: 0 0 4px; overflow-wrap: anywhere; }
++.training-generation-error { border-top: 1px solid color-mix(in srgb, var(--mode-ink) 22%, transparent); padding-top: 7px; }
++.is-generating .art-subject { transform-box: fill-box; transform-origin: center; animation: training-float 2.4s ease-in-out infinite; }
++.is-generating .art-ground { transform-box: fill-box; transform-origin: center; animation: training-shadow 2.4s ease-in-out infinite; }
++.is-generating .art-sparkles { transform-box: fill-box; transform-origin: center; animation: training-sparkle 2.4s ease-in-out infinite; }
++.is-generating .art-clock-hand { transform-origin: 65px 70px; animation: training-spin 2.4s linear infinite; }
++.is-generating .art-mixed-back { transform-origin: 71px 64px; animation: training-fan 2.4s ease-in-out infinite; }
++.is-generating .art-mixed-front { transform-origin: 56px 72px; animation: training-fan-front 2.4s ease-in-out infinite; }
++.is-generating .art-check-one { animation: training-check 2.4s ease-in-out infinite; }
++.is-generating .art-check-two { animation: training-check 2.4s .35s ease-in-out infinite; }
++.is-generating .art-written-letters { animation: training-type 2.4s steps(3,end) infinite; }
++.is-generating .art-written-caret { animation: training-caret .85s step-end infinite; }
++.is-generating .art-book-top { animation: training-book 2.4s ease-in-out infinite; }
++.is-generating .art-target-arrow { animation: training-arrow 2.4s ease-in-out infinite; }
++.is-generating .art-gear { transform-origin: 65px 62px; animation: training-spin 5s linear infinite; }
++@keyframes training-sweep { 0% { transform: translateX(-105%); } 100% { transform: translateX(380%); } }
++@keyframes training-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
++@keyframes training-shadow { 0%,100% { transform: scaleX(1); opacity:.12; } 50% { transform: scaleX(.78); opacity:.06; } }
++@keyframes training-sparkle { 0%,100% { opacity:.15; transform: scale(.85); } 50% { opacity:.75; transform: scale(1.05); } }
++@keyframes training-spin { to { transform: rotate(360deg); } }
++@keyframes training-fan { 0%,100% { transform: rotate(0); } 50% { transform: translate(3px,-4px) rotate(9deg); } }
++@keyframes training-fan-front { 0%,100% { transform: rotate(0); } 50% { transform: translate(-4px,2px) rotate(-5deg); } }
++@keyframes training-check { 0%,100% { opacity:.5; } 35%,75% { opacity:1; } }
++@keyframes training-type { 0% { clip-path: inset(0 100% 0 0); } 65%,100% { clip-path: inset(0); } }
++@keyframes training-caret { 0%,100% { opacity:1; } 50% { opacity:0; } }
++@keyframes training-book { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
++@keyframes training-arrow { 0%,100% { transform: translate(0,0); } 30% { transform: translate(8px,-8px); } 60% { transform: translate(0,0); } }
++@media (prefers-reduced-motion: reduce) {
++  .is-generating .training-mode-art *, .training-generation-track > span { animation: none !important; }
++  .training-generation-track > span { width: 36%; transform: translateX(90%); opacity: .65; }
++}
+diff --git a/src/pages/AITraining.jsx b/src/pages/AITraining.jsx
+index 8756bf5..8c430b1 100644
+--- a/src/pages/AITraining.jsx
++++ b/src/pages/AITraining.jsx
+@@ -10,6 +10,7 @@ import { parseManualTrainingWords, makeManualTrainingRequest } from '../services
+ import { readWordImage, mergeExtractedWords } from '../services/wordImageImport.js';
+ import { readPresets, presetRequestOptions } from '../services/trainingPresets.js';
+ import '../components/training/training-presets.css';
++import '../components/training/training-generation.css';
+ 
+ // Keep only metadata in React state; large photo blobs are never retained by this page.
+ function metadata(data) {
+@@ -37,12 +38,14 @@ export default function AITraining() {
+   const [raw, setRaw] = useState('');
+   const [questions, setQuestions] = useState(null);
+   const [busy, setBusy] = useState(false);
++  const [generation, setGeneration] = useState(null);
+   const [error, setError] = useState('');
+   const [notice, setNotice] = useState('');
+   const promptRef = useRef(null);
+   const promptDetailsRef = useRef(null);
+   const requestRef = useRef(null);
+   const busyRef = useRef(false);
++  const generationRef = useRef(null);
+   useEffect(() => {
+     let alive = true, sequence = 0;
+     const refresh = async () => {
+@@ -50,37 +53,65 @@ export default function AITraining() {
+       try { const data = await window.languageTrainer.aiTrainingSource(); if (alive && token === sequence) setSource(metadata(data)); }
+       catch (err) { if (alive && token === sequence) {setSource(null);setError(err.message);} }
+     };
+-    const onTab = event => { const selected = event.detail === 'aiTraining' && !window.languageTrainer?.aiRunActive(); setActive(selected); setHasPaused(!!window.languageTrainer?.hasPausedAI()); if (selected) {setConfigs(readPresets());refresh();} else sequence++; };
++    const onTab = event => { const selected = event.detail === 'aiTraining' && !window.languageTrainer?.aiRunActive(); if (event.detail !== 'aiTraining' && generationRef.current) cancelGeneration(); setActive(selected); setHasPaused(!!window.languageTrainer?.hasPausedAI()); if (selected) {setConfigs(readPresets());refresh();} else sequence++; };
+     window.addEventListener('trainer:tab', onTab);
+     // The legacy runtime restores a saved tab after initialization.
+     if (!document.getElementById('aiTraining')?.hidden) {setActive(true);setHasPaused(!!window.languageTrainer?.hasPausedAI());refresh();}
+-    return () => {alive = false;window.removeEventListener('trainer:tab', onTab);};
++    return () => {alive = false;generationRef.current?.abort();generationRef.current = null;window.removeEventListener('trainer:tab', onTab);};
+   }, []);
+   const prompt = useMemo(() => request ? buildAIPrompt(request) : '', [request]);
+-  useEffect(() => { if (request) document.getElementById('aiTraining')?.scrollIntoView?.({ block: 'start' }); }, [request]);
++  useEffect(() => { if (request && !automatic) document.getElementById('aiTraining')?.scrollIntoView?.({ block: 'start' }); }, [request, automatic]);
+   function resetImport() { setRaw('');setQuestions(null);setNotice('');setError(''); }
++  function clearRequest() {
++    requestRef.current = null;setRequest(null);resetImport();
++  }
++  function cancelGeneration() {
++    const controller = generationRef.current;
++    if (!controller) return;
++    generationRef.current = null;controller.abort();
++    busyRef.current = false;setBusy(false);setGeneration(null);clearRequest();
++  }
++  function useManualGeneration() {
++    if (busyRef.current || !requestRef.current) return;
++    setGeneration(null);setAutomatic(false);resetImport();
++  }
+   async function generate(presetId) {
+     if (busyRef.current || window.languageTrainer?.hasPausedAI() || !source || (manual && (manualInput.error || !manualInput.words.length))) return;
+-    if (request && !confirm(uiText("Create a new selection? The current prompt and imported exercises will be replaced."))) return;
+-    busyRef.current = true;setBusy(true);setError('');
++    if (request && !automatic && !confirm(uiText("Create a new selection? The current prompt and imported exercises will be replaced."))) return;
++    const controller = new AbortController();
++    generationRef.current = controller;
++    const current = () => generationRef.current === controller && !controller.signal.aborted;
++    busyRef.current = true;setBusy(true);setAutomatic(true);clearRequest();
++    setGeneration({id:presetId, phase:'loading'});
+     try {
+-      const data = await window.languageTrainer.aiTrainingSource();setSource(metadata(data));
++      const data = await window.languageTrainer.aiTrainingSource();
++      if (!current()) return;
++      setSource(metadata(data));
+       const latest = readPresets();setConfigs(latest);
+       const config = presetRequestOptions(presetId, latest[presetId], data.mechanics);
+       const options = {...config,language:data.language,requestId:globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`};
+       const next = manual ? makeManualTrainingRequest(manualInput.words, options) : makeAIRequest(data.words, options);
+-      requestRef.current = next;setRequest(next);resetImport();
+-      const state=await chatgptStatus();setConnection(state);setAutomatic(state.connected);
+-      if(state.connected){
+-        const value=await generateWithChatGPT(buildAIPrompt(next),state.activeId);
+-        if(requestRef.current!==next)return;
+-        const result=parseAIExercises(value,next);
+-        setRaw(value);setQuestions(result);
+-        // Use the existing validator and training engine, with no new storage path.
+-        if(!document.getElementById('aiTraining')?.hidden){window.languageTrainer.startAI(next,value);}
+-        else setNotice(uiText('Test ready. You can start it in AI Training.'));
++      requestRef.current = next;setRequest(next);
++      const state=await chatgptStatus(controller.signal);
++      if (!current()) return;
++      setConnection(state);
++      if (!state.connected) {
++        if (connection.connected) throw Error(uiText('Connect ChatGPT in Settings first.'));
++        setAutomatic(false);setGeneration(null);return;
+       }
+-    } catch (err) {setError(err.message);} finally {busyRef.current = false;setBusy(false);}
++      const value=await generateWithChatGPT(buildAIPrompt(next),state.activeId,controller.signal);
++      if (!current()) return;
++      parseAIExercises(value,next);
++      if (document.getElementById('aiTraining')?.hidden) {cancelGeneration();return;}
++      // Starting the round owns persistence and validation. No ready screen,
++      // duplicate start button or stale generated request remains afterward.
++      window.languageTrainer.startAI(next,value);
++      clearRequest();setGeneration(null);
++    } catch (err) {
++      if (current()) setGeneration({id:presetId, phase:'error', message:err.message, canUseManual:!!requestRef.current});
++    } finally {
++      if (current()) {generationRef.current = null;busyRef.current = false;setBusy(false);}
++    }
+   }
+   async function importWordImage(file) {
+     if (!file || busyRef.current || !manual || !source) return;
+@@ -119,7 +150,7 @@ export default function AITraining() {
+   }
+   function startRun() {
+     if (busyRef.current) return;
+-    try {window.languageTrainer.startAI(request, raw);setError('');}
++    try {window.languageTrainer.startAI(request, raw);clearRequest();}
+     catch (err) {setError(err.message);}
+   }
+   return <section id="aiTraining" role="tabpanel" aria-labelledby="aiTrainingTab" hidden={!active}>
+@@ -137,11 +168,11 @@ export default function AITraining() {
+         <label htmlFor="aiJSON">{uiText("Paste the JSON response")}</label><textarea id="aiJSON" rows={6} value={raw} disabled={busy || photoBusy} onChange={e=>{setRaw(e.target.value);setQuestions(null);setNotice('');setError('');}} spellCheck={false} placeholder="{ ... }" />
+         <p className="hint">{uiText("Import does not add or modify words in the dictionary.")}</p>
+       </div>}
+-      {request && automatic && <div className="card ai-training"><p role="status">{uiText(busy?'Generating your test with ChatGPT…':questions?'Your test is ready.':'Automatic generation did not finish.')}</p><div className="actions">{questions&&<button className="primary" disabled={busy || photoBusy || hasPaused} onClick={startRun}>{uiText('Start AI test ·')} {questions.length}</button>}<button disabled={busy || photoBusy} onClick={()=>setAutomatic(false)}>{uiText('Use manual generation')}</button></div></div>}
+       <div className="ai-training training-home">
+         <TrainingPresetGrid manualCount={manual ? manualInput.words.length : null}
+           connected={connection.connected} onConnect={()=>window.languageTrainer.showTab('settings')}
+           source={source} configs={configs} busy={busy || photoBusy || hasPaused} onGenerate={generate}
++          generation={generation} onCancel={cancelGeneration} onManual={useManualGeneration}
+           onSettings={() => {window.languageTrainer.showTab('trainingSettings');document.getElementById('trainingSettings')?.scrollIntoView?.({block:'start'});}}>
+           <TrainingWordSource mode={wordSource} onMode={setWordSource} draft={manualDraft}
+             onDraft={setManualDraft} count={manualInput.words.length} error={manualInput.error}
+diff --git a/src/services/chatgptConnection.js b/src/services/chatgptConnection.js
+index bb4d720..3e5c98e 100644
+--- a/src/services/chatgptConnection.js
++++ b/src/services/chatgptConnection.js
+@@ -4,24 +4,26 @@ export const MODEL_KEY='language-trainer-chatgpt-model';
+ const messages={word_image_rejected:'ChatGPT could not process the image. Try another image or a model that supports images.',invalid_word_image:'Choose a JPEG, PNG or WebP image.',word_image_too_large:'Image too large: maximum 5 MB.',account_changed:'The ChatGPT account changed. Start the test again.',sign_in_pending:'A ChatGPT sign-in is already in progress.',not_connected:'Connect ChatGPT in Settings first.', permission_denied:'ChatGPT plan usage permission is missing.', reauthorize:'Sign in to ChatGPT again.', usage_limit:'ChatGPT usage limit reached. Manage your usage in ChatGPT.', network_error:'Could not reach OpenAI. Check your connection.', generation_failed:'ChatGPT did not finish generating the test.', sign_in_expired:'Sign-in expired. Try again.', consent_denied:'ChatGPT authorization was declined.', revocation_unconfirmed:'Signed out locally. Remote revocation was not confirmed; disconnect in ChatGPT settings.', no_models:'No eligible ChatGPT models are available.', invalid_model:'Select an available ChatGPT model.', invalid_identity:'ChatGPT identity verification failed.'};
+ export const connectionMessage=code=>uiText(messages[code]||'ChatGPT connection failed. Try again.');
+ export function isLocalChatGPT() { return ['127.0.0.1','localhost'].includes(globalThis.location?.hostname) && globalThis.location?.port==='5173'; }
+-export async function chatgptCall(action, body) {
++export async function chatgptCall(action, body, signal) {
+   if(!isLocalChatGPT()) throw Error(uiText('Local ChatGPT connection is unavailable.'));
+-  const response=await fetch('/api/chatgpt/'+action,{method:body===undefined?'GET':'POST',headers:{'X-Language-Trainer':'1',...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),cache:'no-store'});
++  const response=await fetch('/api/chatgpt/'+action,{method:body===undefined?'GET':'POST',headers:{'X-Language-Trainer':'1',...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),cache:'no-store',signal});
+   if(!response.headers.get('content-type')?.includes('application/json')) throw Error(uiText('Local ChatGPT connection is unavailable.'));
+   const data=await response.json();if(!response.ok) throw Error(connectionMessage(data.error));return data;
+ }
+-export async function chatgptStatus() { try {return await chatgptCall('status');} catch{return {available:false,connected:false,profiles:[]};} }
++export async function chatgptStatus(signal) { try {return await chatgptCall('status',undefined,signal);} catch{return {available:false,connected:false,profiles:[]};} }
+ export function announceConnection() { window.dispatchEvent(new Event(EVENT)); }
+ export function watchConnection(callback) { window.addEventListener(EVENT,callback);window.addEventListener('focus',callback);return ()=>{window.removeEventListener(EVENT,callback);window.removeEventListener('focus',callback);}; }
+-async function selectedModel() {
+-  const models=await chatgptCall('models');
++async function selectedModel(signal) {
++  const models=await chatgptCall('models',undefined,signal);
+   const selected=localStorage.getItem(MODEL_KEY);
+   const model=models.find(m=>m.slug===selected)||models[0];
+   if(!model) throw Error(connectionMessage('no_models'));
+   return model.slug;
+ }
+-export async function generateWithChatGPT(prompt, profileId) {
+-  return (await chatgptCall('generate',{prompt,model:await selectedModel(),profileId})).text;
++export async function generateWithChatGPT(prompt, profileId, signal) {
++  const model=await selectedModel(signal);
++  signal?.throwIfAborted();
++  return (await chatgptCall('generate',{prompt,model,profileId},signal)).text;
+ }
+ export async function extractWordsWithChatGPT(image, language, profileId) {
+   return (await chatgptCall('extract-words',{image,language,model:await selectedModel(),profileId})).text;
+diff --git a/tests/chatgpt-connection.test.mjs b/tests/chatgpt-connection.test.mjs
+index 8bd3f83..4488e39 100644
+--- a/tests/chatgpt-connection.test.mjs
++++ b/tests/chatgpt-connection.test.mjs
+@@ -85,3 +85,28 @@ test('identity login without plan permission does not connect',async()=>{
+  const c=createConnection({store:{load:async()=>data,save:async()=>{}},fetcher:async url=>url.endsWith('jwks.json')?json({keys:[jwk]}):json({access_token:'x',token_type:'Bearer',expires_in:3600,scope:'openid',id_token:jwt(nonce)})});
+  const {url}=await c.begin(origin);const u=new URL(url);nonce=u.searchParams.get('nonce');await assert.rejects(c.complete(params(u.searchParams.get('state'))),/permission_denied/);assert.equal((await c.status()).connected,false);
+ });
++
++test('cancelling generation aborts the upstream request without disconnecting the account', async()=>{
++ const profile={clientId,accessToken:'token',expiresAt:Date.now()+3600000,scopes:[PLAN_SCOPE]};
++ const data={hostId,activeId:clientId,profiles:[profile]};
++ let started;const ready=new Promise(resolve=>{started=resolve;});let calls=0;
++ const c=createConnection({store:{load:async()=>data,save:async()=>{}},fetcher:async(url,options)=>{
++  if(url.endsWith('/models'))return json({models:[{slug:'test-model',display_name:'Test',visibility:'list'}]});
++  if(url.endsWith('/responses')){
++   calls++;
++   if(calls===2)return stream();
++   started();return new Promise((resolve,reject)=>{
++    options.signal.addEventListener('abort',()=>reject(options.signal.reason),{once:true});
++   });
++  }
++  throw Error('unexpected upstream');
++ }});
++ const abort=new AbortController();const generation=c.generate('test prompt','test-model',clientId,abort.signal);
++ const rejection=assert.rejects(generation,/network_error/);
++ await ready;abort.abort();await rejection;
++ assert.equal((await c.status()).connected,true);
++ assert.equal(await c.generate('test prompt','test-model',clientId),'{"ok":true}');
++ const cancelled=new AbortController();cancelled.abort();
++ await assert.rejects(c.generate('test prompt','test-model',clientId,cancelled.signal),{name:'AbortError'});
++ assert.equal(calls,2);
++});
+diff --git a/tests/training-generation.test.mjs b/tests/training-generation.test.mjs
+new file mode 100644
+index 0000000..b2d2a3d
+--- /dev/null
++++ b/tests/training-generation.test.mjs
+@@ -0,0 +1,52 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { translate } from '../src/i18n/index.js';
++const read = file => readFileSync(new URL('../'+file,import.meta.url),'utf8');
++const page=read('src/pages/AITraining.jsx');
++const grid=read('src/components/training/TrainingPresetGrid.jsx');
++const style=read('src/components/training/training-generation.css');
++const art=read('src/components/training/TrainingArtwork.jsx');
++test('automatic generation validates then launches and clears the pending request',()=>{
++ assert.match(page,/parseAIExercises\(value,next\);[\s\S]*?startAI\(next,value\);\s*clearRequest\(\);setGeneration\(null\)/);
++ assert.doesNotMatch(page,/Your test is ready\./);
++ assert.match(page,/request && !automatic/);
++ assert.match(page,/phase:'error'/);
++});
++test('only the selected mode displays real loading state and per-mode animation',()=>{
++ assert.match(grid,/generation\?\.id === p\.id/);
++ assert.match(grid,/loading \? ' is-generating'/);
++ for(const name of ['clock-hand','mixed-front','written-letters','book-top','gear','target-arrow']){
++  assert.ok(art.includes('art-'+name));assert.ok(style.includes('.is-generating .art-'+name));
++ }
++ assert.match(style,/prefers-reduced-motion: reduce/);
++});
++test('generation cancellation guards stale responses and preserves localization',()=>{
++ assert.match(page,/generationRef\.current === controller && !controller\.signal\.aborted/);
++ assert.match(page,/generationRef\.current = null;controller\.abort\(\)/);
++ assert.match(page,/generateWithChatGPT\(buildAIPrompt\(next\),state\.activeId,controller\.signal\)/);
++ for(const locale of ['de','uk'])for(const key of ['Cancel','Try again','Generating your test with ChatGPT…','Use manual generation'])assert.notEqual(translate(locale,key),key);
++});
++
++test('client abort signal reaches the generation fetch',async()=>{
++ const {generateWithChatGPT}=await import('../src/services/chatgptConnection.js');
++ const controller=new AbortController();let requests=0;
++ let entered;const started=new Promise(resolve=>{entered=resolve;});
++ const oldFetch=globalThis.fetch,oldLocation=globalThis.location,oldStorage=globalThis.localStorage;
++ globalThis.location={hostname:'localhost',port:'5173'};
++ globalThis.localStorage={getItem:()=>null};
++ globalThis.fetch=async(url,options)=>{
++  requests++;assert.equal(options.signal,controller.signal);
++  if(url.endsWith('/models'))return Response.json([{slug:'mock'}]);
++  entered();return new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(options.signal.reason),{once:true}));
++ };
++ try {
++  const pending=generateWithChatGPT('prompt','profile',controller.signal);
++  const rejected=assert.rejects(pending,{name:'AbortError'});
++  await started;controller.abort();await rejected;assert.equal(requests,2);
++ } finally {
++  globalThis.fetch=oldFetch;
++  if(oldLocation===undefined)delete globalThis.location;else globalThis.location=oldLocation;
++  if(oldStorage===undefined)delete globalThis.localStorage;else globalThis.localStorage=oldStorage;
++ }
++});

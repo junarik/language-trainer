@@ -10,6 +10,7 @@ import { parseManualTrainingWords, makeManualTrainingRequest } from '../services
 import { readWordImage, mergeExtractedWords } from '../services/wordImageImport.js';
 import { readPresets, presetRequestOptions } from '../services/trainingPresets.js';
 import '../components/training/training-presets.css';
+import '../components/training/training-generation.css';
 
 // Keep only metadata in React state; large photo blobs are never retained by this page.
 function metadata(data) {
@@ -37,12 +38,14 @@ export default function AITraining() {
   const [raw, setRaw] = useState('');
   const [questions, setQuestions] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [generation, setGeneration] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const promptRef = useRef(null);
   const promptDetailsRef = useRef(null);
   const requestRef = useRef(null);
   const busyRef = useRef(false);
+  const generationRef = useRef(null);
   useEffect(() => {
     let alive = true, sequence = 0;
     const refresh = async () => {
@@ -50,37 +53,65 @@ export default function AITraining() {
       try { const data = await window.languageTrainer.aiTrainingSource(); if (alive && token === sequence) setSource(metadata(data)); }
       catch (err) { if (alive && token === sequence) {setSource(null);setError(err.message);} }
     };
-    const onTab = event => { const selected = event.detail === 'aiTraining' && !window.languageTrainer?.aiRunActive(); setActive(selected); setHasPaused(!!window.languageTrainer?.hasPausedAI()); if (selected) {setConfigs(readPresets());refresh();} else sequence++; };
+    const onTab = event => { const selected = event.detail === 'aiTraining' && !window.languageTrainer?.aiRunActive(); if (event.detail !== 'aiTraining' && generationRef.current) cancelGeneration(); setActive(selected); setHasPaused(!!window.languageTrainer?.hasPausedAI()); if (selected) {setConfigs(readPresets());refresh();} else sequence++; };
     window.addEventListener('trainer:tab', onTab);
     // The legacy runtime restores a saved tab after initialization.
     if (!document.getElementById('aiTraining')?.hidden) {setActive(true);setHasPaused(!!window.languageTrainer?.hasPausedAI());refresh();}
-    return () => {alive = false;window.removeEventListener('trainer:tab', onTab);};
+    return () => {alive = false;generationRef.current?.abort();generationRef.current = null;window.removeEventListener('trainer:tab', onTab);};
   }, []);
   const prompt = useMemo(() => request ? buildAIPrompt(request) : '', [request]);
-  useEffect(() => { if (request) document.getElementById('aiTraining')?.scrollIntoView?.({ block: 'start' }); }, [request]);
+  useEffect(() => { if (request && !automatic) document.getElementById('aiTraining')?.scrollIntoView?.({ block: 'start' }); }, [request, automatic]);
   function resetImport() { setRaw('');setQuestions(null);setNotice('');setError(''); }
+  function clearRequest() {
+    requestRef.current = null;setRequest(null);resetImport();
+  }
+  function cancelGeneration() {
+    const controller = generationRef.current;
+    if (!controller) return;
+    generationRef.current = null;controller.abort();
+    busyRef.current = false;setBusy(false);setGeneration(null);clearRequest();
+  }
+  function useManualGeneration() {
+    if (busyRef.current || !requestRef.current) return;
+    setGeneration(null);setAutomatic(false);resetImport();
+  }
   async function generate(presetId) {
     if (busyRef.current || window.languageTrainer?.hasPausedAI() || !source || (manual && (manualInput.error || !manualInput.words.length))) return;
-    if (request && !confirm(uiText("Create a new selection? The current prompt and imported exercises will be replaced."))) return;
-    busyRef.current = true;setBusy(true);setError('');
+    if (request && !automatic && !confirm(uiText("Create a new selection? The current prompt and imported exercises will be replaced."))) return;
+    const controller = new AbortController();
+    generationRef.current = controller;
+    const current = () => generationRef.current === controller && !controller.signal.aborted;
+    busyRef.current = true;setBusy(true);setAutomatic(true);clearRequest();
+    setGeneration({id:presetId, phase:'loading'});
     try {
-      const data = await window.languageTrainer.aiTrainingSource();setSource(metadata(data));
+      const data = await window.languageTrainer.aiTrainingSource();
+      if (!current()) return;
+      setSource(metadata(data));
       const latest = readPresets();setConfigs(latest);
       const config = presetRequestOptions(presetId, latest[presetId], data.mechanics);
       const options = {...config,language:data.language,requestId:globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`};
       const next = manual ? makeManualTrainingRequest(manualInput.words, options) : makeAIRequest(data.words, options);
-      requestRef.current = next;setRequest(next);resetImport();
-      const state=await chatgptStatus();setConnection(state);setAutomatic(state.connected);
-      if(state.connected){
-        const value=await generateWithChatGPT(buildAIPrompt(next),state.activeId);
-        if(requestRef.current!==next)return;
-        const result=parseAIExercises(value,next);
-        setRaw(value);setQuestions(result);
-        // Use the existing validator and training engine, with no new storage path.
-        if(!document.getElementById('aiTraining')?.hidden){window.languageTrainer.startAI(next,value);}
-        else setNotice(uiText('Test ready. You can start it in AI Training.'));
+      requestRef.current = next;setRequest(next);
+      const state=await chatgptStatus(controller.signal);
+      if (!current()) return;
+      setConnection(state);
+      if (!state.connected) {
+        if (connection.connected) throw Error(uiText('Connect ChatGPT in Settings first.'));
+        setAutomatic(false);setGeneration(null);return;
       }
-    } catch (err) {setError(err.message);} finally {busyRef.current = false;setBusy(false);}
+      const value=await generateWithChatGPT(buildAIPrompt(next),state.activeId,controller.signal);
+      if (!current()) return;
+      parseAIExercises(value,next);
+      if (document.getElementById('aiTraining')?.hidden) {cancelGeneration();return;}
+      // Starting the round owns persistence and validation. No ready screen,
+      // duplicate start button or stale generated request remains afterward.
+      window.languageTrainer.startAI(next,value);
+      clearRequest();setGeneration(null);
+    } catch (err) {
+      if (current()) setGeneration({id:presetId, phase:'error', message:err.message, canUseManual:!!requestRef.current});
+    } finally {
+      if (current()) {generationRef.current = null;busyRef.current = false;setBusy(false);}
+    }
   }
   async function importWordImage(file) {
     if (!file || busyRef.current || !manual || !source) return;
@@ -119,7 +150,7 @@ export default function AITraining() {
   }
   function startRun() {
     if (busyRef.current) return;
-    try {window.languageTrainer.startAI(request, raw);setError('');}
+    try {window.languageTrainer.startAI(request, raw);clearRequest();}
     catch (err) {setError(err.message);}
   }
   return <section id="aiTraining" role="tabpanel" aria-labelledby="aiTrainingTab" hidden={!active}>
@@ -137,11 +168,11 @@ export default function AITraining() {
         <label htmlFor="aiJSON">{uiText("Paste the JSON response")}</label><textarea id="aiJSON" rows={6} value={raw} disabled={busy || photoBusy} onChange={e=>{setRaw(e.target.value);setQuestions(null);setNotice('');setError('');}} spellCheck={false} placeholder="{ ... }" />
         <p className="hint">{uiText("Import does not add or modify words in the dictionary.")}</p>
       </div>}
-      {request && automatic && <div className="card ai-training"><p role="status">{uiText(busy?'Generating your test with ChatGPT…':questions?'Your test is ready.':'Automatic generation did not finish.')}</p><div className="actions">{questions&&<button className="primary" disabled={busy || photoBusy || hasPaused} onClick={startRun}>{uiText('Start AI test ·')} {questions.length}</button>}<button disabled={busy || photoBusy} onClick={()=>setAutomatic(false)}>{uiText('Use manual generation')}</button></div></div>}
       <div className="ai-training training-home">
         <TrainingPresetGrid manualCount={manual ? manualInput.words.length : null}
           connected={connection.connected} onConnect={()=>window.languageTrainer.showTab('settings')}
           source={source} configs={configs} busy={busy || photoBusy || hasPaused} onGenerate={generate}
+          generation={generation} onCancel={cancelGeneration} onManual={useManualGeneration}
           onSettings={() => {window.languageTrainer.showTab('trainingSettings');document.getElementById('trainingSettings')?.scrollIntoView?.({block:'start'});}}>
           <TrainingWordSource mode={wordSource} onMode={setWordSource} draft={manualDraft}
             onDraft={setManualDraft} count={manualInput.words.length} error={manualInput.error}
