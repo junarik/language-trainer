@@ -1,91 +1,7 @@
 import React from 'react'
-import DictionaryExport from '../components/DictionaryExport.jsx'
 export default function Dictionary () {
   return (
     <section id='dictionary' role='tabpanel' aria-labelledby='dictionaryTab'>
-      <div className='card'>
-        <h2 id='formTitle'>Додати слово</h2>
-        <form id='wordForm' noValidate>
-          <div className='editor-top'>
-            <div>
-              <label htmlFor='term'>Слово або вираз</label>
-              <input
-                id='term'
-                placeholder='Наприклад, sich bemühen'
-                required
-                aria-describedby='termDuplicate'
-              />
-              <p id='termDuplicate' className='bad' role='alert' hidden></p>
-            </div>
-            <div>
-              <label htmlFor='tagInput'>
-                {'Теги слова '}
-                <span className='muted optional-label'>· необов’язково</span>
-              </label>
-              <div className='tag-entry'>
-                <div className='type-picker tag-picker' id='tagPicker'>
-                  <input
-                    id='tagInput'
-                    type='text'
-                    placeholder='Пошук або новий тег…'
-                    autoComplete='off'
-                    spellCheck={false}
-                    role='combobox'
-                    aria-autocomplete='list'
-                    aria-expanded='false'
-                    aria-controls='tagSuggestions'
-                  />
-                  <button
-                    type='button'
-                    className='type-picker-toggle'
-                    id='tagPickerToggle'
-                    aria-label='Відкрити список тегів'
-                    aria-controls='tagSuggestions'
-                    aria-expanded='false'
-                  >
-                    <span className='icon' aria-hidden='true'>
-                      <svg viewBox='0 0 24 24'>
-                        <path d='m6 9 6 6 6-6'></path>
-                      </svg>
-                    </span>
-                  </button>
-                  <div
-                    id='tagSuggestions'
-                    className='type-picker-menu'
-                    role='listbox'
-                    aria-label='Доступні теги'
-                    hidden
-                  ></div>
-                </div>
-                <button
-                  type='button'
-                  className='icon-btn'
-                  id='addTag'
-                  title='Додати тег'
-                  aria-label='Додати тег'
-                >
-                  +
-                </button>
-              </div>
-              <div id='wordTags' className='tag-list'></div>
-            </div>
-          </div>
-          <p className='hint dictionary-editor-hint'>Словник зберігає слова та їхній контекст. Нові запитання створюються в AI Training.</p>
-          <div className='editor-footer'>
-            <span id='formStatus' className='muted' role='status'>
-              Зміни зберігаються кнопкою праворуч.
-            </span>
-            <div className='actions'>
-              <button type='button' id='cancelEdit' hidden>
-                Скасувати
-              </button>
-              <button className='primary' id='saveButton' type='submit'>
-                Додати
-              </button>
-            </div>
-          </div>
-        </form>
-      </div>
       <div className='card'>
         <div className='list-head dictionary-head'>
           <h2>
@@ -127,18 +43,6 @@ export default function Dictionary () {
               id='dictionaryTag'
               aria-label='Фільтр словника за тегом'
             ></select>
-          </div>
-          <div className='dictionary-file-actions'>
-            <button
-              id='importDictionary'
-              type='button'
-              style={{ whiteSpace: 'nowrap', fontSize: 13, padding: '6px 9px' }}
-              title='Додати нові слова з JSON-файлу, не замінюючи словник'
-            >
-              ↑ Додати з файлу
-            </button>
-            <input id='dictionaryImportFile' type='file' accept='.json,application/json' hidden />
-            <DictionaryExport />
           </div>
         </div>
         <p id='empty' className='muted' role='status'>

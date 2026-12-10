@@ -217,29 +217,13 @@ summary {
   padding-top: 12px;
 }
 
-/* Compact editing workspace */
+/* Shared workspace */
 main {
   max-width: 1100px;
   margin: 30px auto;
 }
 .card {
   padding: 20px;
-}
-#wordForm {
-  margin: 0;
-}
-.editor-top {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
-  gap: 18px;
-  align-items: start;
-}
-.tag-entry {
-  display: flex;
-  gap: 6px;
-}
-.tag-entry input {
-  min-width: 0;
 }
 .tag-list {
   display: flex;
@@ -258,13 +242,6 @@ main {
   font-size: 12px;
   font-weight: 550;
   overflow-wrap: anywhere;
-}
-.tag button {
-  padding: 0 2px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  line-height: 1.2;
 }
 .icon {
   display: inline-flex;
@@ -304,18 +281,6 @@ main {
   font-size: 11px;
   line-height: 1.4;
   margin: 5px 0 0;
-}
-.editor-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 14px;
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-}
-.editor-footer .muted {
-  font-size: 12px;
 }
 .list-head {
   display: flex;
@@ -367,19 +332,12 @@ dialog label {
   .card {
     padding: 14px;
   }
-  .editor-top {
-    grid-template-columns: 1fr;
-    gap: 9px;
-  }
   .word {
     grid-template-columns: minmax(0, 1fr) auto;
   }
   .word details {
     grid-column: 1/-1;
     grid-row: 2;
-  }
-  .editor-footer {
-    flex-wrap: wrap;
   }
 }
 /* Photo questions */
@@ -409,84 +367,6 @@ dialog label {
     max-height: 330px;
   }
 }
-/* Searchable tag picker */
-.type-picker {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-}
-.type-picker input {
-  font-size: 14px;
-  padding: 8px 36px 8px 10px;
-}
-.type-picker-toggle {
-  position: absolute;
-  right: 3px;
-  top: 3px;
-  height: 30px;
-  width: 30px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-}
-.type-picker-menu {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 5px);
-  left: 0;
-  right: 0;
-  background: #fff;
-  border: 1px solid #bfc9d7;
-  border-radius: 9px;
-  box-shadow: 0 6px 20px #17233420;
-  padding: 4px;
-  max-height: 250px;
-  overflow: auto;
-}
-.type-picker-option {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 6px 8px;
-  width: 100%;
-  text-align: left;
-  font-size: 13px;
-  border: 0;
-  border-radius: 5px;
-  background: #fff;
-  cursor: pointer;
-}
-.type-picker-option[aria-selected='true'],
-.type-picker-option:hover {
-  background: #edf3ff;
-  color: var(--accent);
-}
-.type-picker-option .type-icon {
-  width: 27px;
-  height: 26px;
-}
-.type-picker-empty {
-  padding: 9px;
-  font-size: 12px;
-  color: var(--muted);
-}
-/* Question type picker */
-.type-picker-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 2;
-  cursor: pointer;
-}
-.type-picker-toggle:hover {
-  background: #e9effb;
-  color: var(--accent);
-}
-.type-picker-toggle[aria-expanded='true'] svg {
-  transform: rotate(180deg);
-}
-
 /* Local test history */
 nav {
   flex-wrap: wrap;
@@ -882,12 +762,6 @@ input[type='checkbox'] {
   font-weight: 700;
   padding: 2px 8px;
 }
-.tag button,
-.tag button:hover {
-  border: 0;
-  background: transparent;
-  color: inherit;
-}
 .badge {
   color: var(--accent);
   background: var(--blue-soft);
@@ -905,33 +779,6 @@ input[type='checkbox'] {
   border-radius: 10px;
   border-bottom-width: 2px;
 }
-.type-picker-menu {
-  border: 2px solid #cfe0e8;
-  border-radius: 12px;
-  box-shadow: 0 5px 16px #284f4b22;
-}
-.type-picker-option {
-  border-radius: 8px;
-}
-.type-picker-option[aria-selected='true'],
-.type-picker-option:hover {
-  background: var(--blue-soft);
-  color: var(--accent);
-}
-.type-picker-toggle,
-.type-picker-toggle:not(:disabled):hover {
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  transform: none;
-}
-.type-picker-toggle:not(:disabled):hover {
-  background: var(--blue-soft);
-}
-.editor-footer {
-  border-color: var(--line);
-}
-#saveButton,
 #checkAnswer,
 #nextAnswer {
   min-width: 106px;
@@ -1559,38 +1406,6 @@ main {
   }
 }
 
-/* Searchable word tags: same visual language as the question type picker. */
-.tag-picker #tagInput {
-  padding-right: 40px;
-}
-.tag-picker .type-picker-toggle {
-  top: 50%;
-  right: 5px;
-  transform: translateY(-50%) !important;
-}
-.tag-picker .type-picker-menu {
-  max-height: 220px;
-  z-index: 40;
-}
-.tag-picker .type-picker-option {
-  padding: 9px 10px;
-  overflow-wrap: anywhere;
-}
-.tag-picker .tag-option-create {
-  color: var(--green-dark);
-  font-weight: 750;
-  border-top: 1px solid var(--line);
-}
-.tag-picker .tag-option-name {
-  min-width: 0;
-  flex: 1;
-}
-.tag-picker .tag-option-count {
-  color: var(--muted);
-  font-size: 11px;
-  flex: none;
-}
-
 #learnedTab {
   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 3v18h18M6 15l4-4 4 3 6-7m-5 0h5v5' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
@@ -2042,17 +1857,9 @@ nav {
   }
 }
 /* Presentation rules moved from HTML attributes. */
-.optional-label {
-  font-weight: 400;
-  font-size: 12px;
-}
-
 .setting-block .setting-title {
   margin: 0 0 8px;
 }
-
-/* Non-interactive type icon in the editor. */
-.type-static-badge { display: inline-flex; flex: none; align-items: center; }
 
 /* Dictionary disclosure polish */
 #dictionary .dictionary-head {
@@ -2065,20 +1872,6 @@ nav {
 #dictionary .dictionary-head h2 { flex: 0 0 auto; }
 #dictionary .dictionary-tools { flex: 1 1 250px; justify-content: flex-end; }
 #dictionary .word-search { max-width: 100%; }
-#dictionary .dictionary-file-actions {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 7px;
-}
-#dictionary #importDictionary {
-  background: var(--green-soft, #effbe3);
-  color: var(--green-dark, #367d07);
-  border-color: #c4dfa9;
-  font-weight: 750;
-}
-#dictionary #importDictionary:not(:disabled):hover { background: #e2f5cf; border-color: #a9d38c; }
 #dictionary #wordList > .word {
   grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr) auto;
   align-items: start;
@@ -2209,7 +2002,6 @@ nav {
 @media (max-width: 540px) {
   #dictionary .dictionary-tools { order: 3; flex-basis: 100%; justify-content: stretch; }
   #dictionary .dictionary-head h2 { flex-basis: 100%; }
-  #dictionary .dictionary-file-actions { flex: 1 1 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   #dictionary .dictionary-questions,

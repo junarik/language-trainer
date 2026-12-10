@@ -18,7 +18,7 @@ const record = (primary, secondary) => ({
 const word = q => ({ id: 'word-id', term: 'abbauen', tags: [], questions: [q] });
 const backup = q => ({ format: 'language-trainer-data', version: 1, exportedAt: '2026-12-08T12:00:00.000Z', languages: { de: { words: [word(q)], testHistory: [] }, en: { words: [], testHistory: [] } } });
 
-// Exercise the real legacy constructor, normalizer, grading and import validator
+// Exercise the real legacy constructor, normalizer and grading
 // without requiring a DOM or a running Vite server.
 const source = readFileSync(new URL('../public/legacy/script.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 function section(start, end) {
@@ -30,20 +30,16 @@ function legacy(isEn = false) {
   const ctx = vm.createContext({ IS_EN: isEn, TYPES: types.getQuestionTypes(isEn), ...types });
   vm.runInContext([
     "const hasType = (q, type) => questionComponents(q).includes(type)",
-    section('function validPhoto (', 'function importedCreationDate ('),
-    section('function importedCreationDate (', 'function showAnswerFormHint ('),
+    section('function validPhoto (', 'function showAnswerFormHint ('),
     section('function question (', 'function starterQuestions ('),
     section('function cleanQuestion (', 'function upgrade ('),
-    section('function answersFor (', 'function duplicateTerm ('),
-    section('function explicitType (', 'let draftTags ='),
-    section('function normalize (', 'function check ('),
-    section('function prepareDictionaryImport (', 'const dictionaryImportButton')
+    section('function answersFor (', '// User-configurable training mechanics'),
+    section('function normalize (', 'function check (')
   ].join('\n'), ctx);
   return ctx;
 }
 const plain = x => JSON.parse(JSON.stringify(x));
 const ctx = legacy();
-const importDictionary = q => ctx.prepareDictionaryImport({ format: 'language-trainer-dictionary', version: 1, language: 'de', words: [word(q)] }, [], 'de');
 for (const primary of Object.keys(prompts)) {
   test(`legacy single: ${primary}`, () => {
     const q = record(primary);
@@ -61,7 +57,6 @@ for (const primary of Object.keys(prompts)) {
       assert.equal(types.combinedPrompt(q), [prompts[primary], prompts[secondary]].filter(Boolean).join('\n\n'));
       if ([primary, secondary].includes('gap')) assert.equal(types.promptForType(q, 'gap'), prompts.gap);
       assert.deepEqual(plain(ctx.cleanQuestion(q)), q);
-      assert.deepEqual(plain(importDictionary(q).next[0].questions[0]), q);
       assert.deepEqual(validateBackup(backup(q)).languages.de.words[0].questions[0], q);
       const original = [word(q)];
       const migrated = types.migrateStoredWords(original);
@@ -87,7 +82,6 @@ for (const [name, q] of [
     assert.ok(types.combinationError(q));
     assert.throws(() => types.migrateStoredWords([word(q)]));
     assert.throws(() => validateBackup(backup(q)));
-    assert.throws(() => importDictionary(q));
   });
 }
 test('English infinitive: optional to only if no gap context', () => {
@@ -119,7 +113,6 @@ test('five additional clues, repeated types, one shared answer and backup round 
   assert.equal(types.questionPhotos(multi).length, 2);
   assert.equal(types.promptForType(multi,'gap'), multi.prompt+'\n\n'+multi.components[0].prompt);
   assert.deepEqual(plain(ctx.cleanQuestion(multi)), multi);
-  assert.deepEqual(plain(importDictionary(multi).next[0].questions[0]), multi);
   assert.deepEqual(validateBackup(backup(multi)).languages.de.words[0].questions[0], multi);
   assert.equal(ctx.answerVerdict(multi.answers,'abzubauen',true,false,multi.correctAlternatives,multi),'exact');
 });
@@ -139,7 +132,6 @@ for (const [name, components] of [
   assert.ok(types.combinationError(q));
   assert.throws(()=>validateBackup(backup(q)));
   assert.throws(()=>types.migrateStoredWords([word(q)]));
-  assert.throws(()=>importDictionary(q));
 });
 
 

@@ -8,9 +8,7 @@ window.languageTrainer = Object.freeze({ showTab, startAI, aiRunActive: () => !!
 } });
 // Запуск програми після завантаження script.js, audio.js.
 
-$('addTag').replaceChildren(icon('plus'));
 initializeStorage().then(() => {
-  resetForm();
   render();
   restoreWorkspace();
   renderHistory();

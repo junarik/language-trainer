@@ -77,7 +77,7 @@ const starterWords = [
   }
 ]
 const TYPES = window.languageTrainerQuestionTypes.getQuestionTypes(IS_EN)
-const { questionComponents, promptForType, combinedPrompt, combinationError, questionParts, questionPhotos } = window.languageTrainerQuestionTypes
+const { questionComponents, combinedPrompt, questionParts, questionPhotos } = window.languageTrainerQuestionTypes
 const hasType = (q, type) => questionComponents(q).includes(type)
 const questionLabel = q => questionComponents(q).map(type => TYPES[type].label).join(' + ')
 const isHiddenQuestion = q => questionComponents(q).some(type => hiddenQuestionTypes.has(type))
@@ -187,10 +187,6 @@ function creationDate (value) {
   if (typeof value !== 'string' || !value.trim()) return null
   const time = Date.parse(value)
   return Number.isFinite(time) ? new Date(time).toISOString() : null
-}
-function importedCreationDate (value, importedAt) {
-  // Explicit null means unknown (e.g. an old record exported by the new app).
-  return value === null ? null : creationDate(value) || importedAt
 }
 // Grammatical instructions belong to a question, not to the dictionary term.
 function answerFormPresets () {
@@ -355,7 +351,6 @@ function seeded (i) {
   return qs
 }
 let words = [],
-  editing = null,
   queue = [],
   index = 0,
   correct = 0,
@@ -904,23 +899,6 @@ function uniqueOptions (values) {
   }
   return out
 }
-function duplicateTerm (term, exceptId = editing) {
-  const key = optionKey(term)
-  return (
-    !!key && words.some(w => w.id !== exceptId && optionKey(w.term) === key)
-  )
-}
-function updateDuplicate () {
-  const term = $('term'),
-    duplicate = duplicateTerm(term.value)
-  $('saveButton').disabled = duplicate
-  term.setAttribute('aria-invalid', String(duplicate))
-  $('termDuplicate').hidden = !duplicate
-  $('termDuplicate').textContent = duplicate
-    ? 'Це слово або вираз уже існує у твоєму словнику.'
-    : ''
-  return duplicate
-}
 // User-configurable training mechanics (separate for each language).
 const TRAINING_MECHANICS_KEY = languageKey('language-trainer-mechanics-v1')
 const TRAINING_DEFAULTS = Object.freeze({ choiceMin: 5, choiceMax: 8, tileMin: 2, tileMax: 3, tileExtras: 3 })
@@ -996,9 +974,7 @@ function choiceInstruction (type) { return TYPES[type].instruction }
 const iconPaths = {
   photo:
     '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 17 5-5 4 4 4-6 5 6"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
-  edit: '<path d="m14 5 5 5M4 20l5-1L20 8l-5-5L4 14z"/>',
   definition: '<path d="M4 5h16M4 10h16M4 15h11M4 20h8"/>',
   gap: '<path d="M3 7h6m6 0h6M3 13h18M3 19h12"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
@@ -1028,8 +1004,6 @@ function typeIcon (type) {
   el.append(icon(Object.hasOwn(iconPaths, type) ? type : 'definition'))
   return el
 }
-function explicitType (type) { return TYPES[type]?.explicitAnswer === true }
-let draftTags = []
 function appendExtraInfo (parent, value) {
   if (typeof value !== 'string' || !value.trim()) return
   const card = element('div', '', 'lt-extra-info')
@@ -1055,229 +1029,11 @@ function partOfSpeechOptions () {
 function cleanPartOfSpeech (value) {
   return partOfSpeechOptions().some(option => option[0] === value) ? value : ''
 }
-function mountPartOfSpeech (value = '') {
-  $('wordPartOfSpeechRow')?.remove()
-  const row = element('div', '', 'q-word-pos')
-  row.id = 'wordPartOfSpeechRow'
-  row.lang = IS_EN ? 'en' : 'de'
-  const label = element('span', IS_EN ? 'Part of speech' : 'Wortart', 'q-pos-label')
-  label.id = 'wordPartOfSpeechLabel'
-  const input = document.createElement('input')
-  input.type = 'hidden'
-  input.id = 'wordPartOfSpeech'
-  input.value = cleanPartOfSpeech(value)
-  const chips = element('div', '', 'q-grammar-chips')
-  chips.setAttribute('role', 'group')
-  chips.setAttribute('aria-labelledby', label.id)
-  const choices = partOfSpeechOptions().filter(([key]) => key).map(([key, caption]) => {
-    const choice = element('button', caption, 'q-grammar-chip')
-    choice.type = 'button'
-    choice.setAttribute('aria-label', choice.textContent)
-    choice.addEventListener('click', () => {
-      input.value = input.value === key ? '' : key
-      sync()
-    })
-    chips.append(choice)
-    return [key, choice]
-  })
-  function sync () {
-    for (const [key, choice] of choices) choice.setAttribute('aria-pressed', String(input.value === key))
-  }
-  row.append(label, input, chips)
-  $('wordForm').querySelector('.editor-top').after(row)
-  sync()
-}
 function allTags () {
   return [...new Set(words.flatMap(w => w.tags || []))].sort((a, b) =>
     a.localeCompare(b, 'uk')
   )
 }
-function drawDraftTags () {
-  $('wordTags').replaceChildren()
-  for (const tag of draftTags) {
-    const el = element('span', tag, 'tag')
-    const b = makeButton('×', () => {
-      draftTags = draftTags.filter(t => t !== tag)
-      drawDraftTags()
-    })
-    b.title = 'Видалити тег ' + tag
-    b.setAttribute('aria-label', b.title)
-    el.append(b)
-    $('wordTags').append(el)
-  }
-  if (!$('tagSuggestions').hidden) renderTagPicker()
-}
-function addDraftTag (value = $('tagInput').value) {
-  for (const tag of value
-    .split(',')
-    .map(t => t.trim())
-    .filter(Boolean)) {
-    if (!draftTags.some(t => searchText(t) === searchText(tag)))
-      draftTags.push(
-        allTags().find(t => searchText(t) === searchText(tag)) || tag
-      )
-  }
-  $('tagInput').value = ''
-  drawDraftTags()
-}
-let tagOptions = [],
-  tagActive = -1
-function highlightTag (i) {
-  tagActive = i
-  const input = $('tagInput'),
-    menu = $('tagSuggestions')
-  ;[...menu.querySelectorAll('[role=option]')].forEach((el, j) =>
-    el.setAttribute('aria-selected', String(j === i))
-  )
-  if (i >= 0 && menu.children[i]) {
-    input.setAttribute('aria-activedescendant', menu.children[i].id)
-    menu.children[i].scrollIntoView({ block: 'nearest' })
-  } else input.removeAttribute('aria-activedescendant')
-}
-function renderTagPicker () {
-  const menu = $('tagSuggestions'),
-    raw = $('tagInput').value.trim(),
-    query = searchText(raw)
-  const tags = allTags(),
-    selected = new Set(draftTags.map(searchText)),
-    seen = new Set()
-  tagOptions = []
-  for (const tag of tags) {
-    const key = searchText(tag)
-    if (!selected.has(key) && !seen.has(key) && key.includes(query)) {
-      tagOptions.push({ tag, create: false })
-      seen.add(key)
-    }
-  }
-  if (
-    raw &&
-    !raw.includes(',') &&
-    !selected.has(query) &&
-    !tags.some(t => searchText(t) === query)
-  )
-    tagOptions.push({ tag: raw, create: true })
-  menu.replaceChildren()
-  highlightTag(-1)
-  tagOptions.forEach(({ tag, create }, i) => {
-    const row = element(
-      'div',
-      '',
-      'type-picker-option' + (create ? ' tag-option-create' : '')
-    )
-    row.id = 'tag-option-' + i
-    row.setAttribute('role', 'option')
-    row.setAttribute('aria-selected', 'false')
-    if (create) row.append(icon('plus'))
-    row.append(
-      element(
-        'span',
-        create ? 'Створити тег «' + tag + '»' : tag,
-        'tag-option-name'
-      )
-    )
-    if (!create)
-      row.append(
-        element(
-          'span',
-          String(words.filter(w => (w.tags || []).includes(tag)).length),
-          'tag-option-count'
-        )
-      )
-    row.addEventListener('pointerdown', e => e.preventDefault())
-    row.addEventListener('click', () => chooseTag(i))
-    menu.append(row)
-  })
-  if (!tagOptions.length)
-    menu.append(
-      element(
-        'div',
-        raw
-          ? 'Немає доступних збігів.'
-          : 'Введи назву нового тегу або обери наявний після його створення.',
-        'type-picker-empty'
-      )
-    )
-}
-function openTagPicker () {
-  $('tagSuggestions').hidden = false
-  $('tagInput').setAttribute('aria-expanded', 'true')
-  $('tagPickerToggle').setAttribute('aria-expanded', 'true')
-  renderTagPicker()
-}
-function closeTagPicker () {
-  $('tagSuggestions').hidden = true
-  $('tagInput').setAttribute('aria-expanded', 'false')
-  $('tagPickerToggle').setAttribute('aria-expanded', 'false')
-  highlightTag(-1)
-}
-function chooseTag (i) {
-  const option = tagOptions[i]
-  if (!option) return
-  addDraftTag(option.tag)
-  $('tagInput').focus()
-  openTagPicker()
-}
-$('tagPickerToggle').addEventListener('pointerdown', e => e.preventDefault())
-$('tagPickerToggle').addEventListener('click', () => {
-  if (!$('tagSuggestions').hidden) {
-    closeTagPicker()
-    return
-  }
-  $('tagInput').focus()
-  openTagPicker()
-})
-$('tagInput').addEventListener('focus', openTagPicker)
-$('tagInput').addEventListener('click', () => {
-  if ($('tagSuggestions').hidden) openTagPicker()
-})
-$('tagInput').addEventListener('input', openTagPicker)
-$('tagPicker').addEventListener('focusout', e => {
-  if (!$('tagPicker').contains(e.relatedTarget)) closeTagPicker()
-})
-document.addEventListener('pointerdown', e => {
-  if (!$('tagPicker').contains(e.target) && !$('addTag').contains(e.target))
-    closeTagPicker()
-})
-$('addTag').addEventListener('click', () => {
-  addDraftTag()
-  $('tagInput').focus()
-  openTagPicker()
-})
-$('tagInput').addEventListener('keydown', e => {
-  if (e.isComposing) return
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    e.preventDefault()
-    if ($('tagSuggestions').hidden) openTagPicker()
-    if (tagOptions.length)
-      highlightTag(
-        tagActive < 0
-          ? e.key === 'ArrowDown'
-            ? 0
-            : tagOptions.length - 1
-          : (tagActive + (e.key === 'ArrowDown' ? 1 : -1) + tagOptions.length) %
-              tagOptions.length
-      )
-  } else if (e.key === 'Enter' || e.key === ',') {
-    e.preventDefault()
-    if (e.key === 'Enter' && !$('tagSuggestions').hidden && tagActive >= 0)
-      chooseTag(tagActive)
-    else if (
-      e.key === 'Enter' &&
-      $('tagInput').value.trim() &&
-      !$('tagSuggestions').hidden &&
-      tagOptions.filter(o => !o.create).length === 1
-    ) {
-      chooseTag(tagOptions.findIndex(o => !o.create))
-    } else {
-      addDraftTag()
-      openTagPicker()
-    }
-  } else if (e.key === 'Escape' && !$('tagSuggestions').hidden) {
-    e.preventDefault()
-    e.stopPropagation()
-    closeTagPicker()
-  }
-})
 function renderDictionaryTags () {
   const tags = allTags(),
     old = $('dictionaryTag').value
@@ -1288,7 +1044,6 @@ function renderDictionaryTags () {
     $('dictionaryTag').append(o)
   }
   $('dictionaryTag').value = tags.includes(old) ? old : ''
-  if (!$('tagSuggestions').hidden) renderTagPicker()
 }
 function historyPhotos (a) { return Array.isArray(a.photos) ? a.photos : a.photo ? [a.photo] : [] }
 function photoPreview (q) {
@@ -1379,7 +1134,6 @@ function render () {
       questionList.append(renderStoredQuestion(w, q, questionIndex))
     const actions = element('div', '', 'actions')
     actions.append(
-      iconButton('edit', 'Редагувати ' + w.term, () => editWord(w)),
       iconButton(
         'trash',
         'Видалити ' + w.term,
@@ -1389,7 +1143,6 @@ function render () {
           const next = words.filter(x => x.id !== w.id)
           if (!(await save(next))) return
           words = next
-          if (editing === w.id) resetForm()
           render()
         },
         'danger'
@@ -1399,7 +1152,6 @@ function render () {
     row.append(details, actions)
     $('wordList').append(row)
   }
-  updateDuplicate()
 }
 function searchText (value) {
   return value.normalize('NFC').trim().toLowerCase()
@@ -1418,68 +1170,6 @@ $('dictionarySearch').addEventListener('keydown', e => {
   }
 })
 $('clearDictionarySearch').addEventListener('click', clearWordSearch)
-function resetForm () {
-  closeTagPicker()
-  editing = null
-  draftTags = []
-  $('wordForm').reset()
-  mountPartOfSpeech()
-  drawDraftTags()
-  $('formTitle').textContent = 'Додати слово'
-  $('saveButton').textContent = 'Додати'
-  $('cancelEdit').hidden = true
-  $('formStatus').textContent = 'Зміни зберігаються кнопкою праворуч.'
-  updateDuplicate()
-}
-function editWord (w) {
-  closeTagPicker()
-  editing = w.id
-  draftTags = [...(w.tags || [])]
-  $('tagInput').value = ''
-  drawDraftTags()
-  $('term').value = w.term
-  mountPartOfSpeech(w.partOfSpeech)
-  $('formTitle').textContent = 'Редагувати слово'
-  $('saveButton').textContent = 'Зберегти'
-  $('cancelEdit').hidden = false
-  $('formStatus').textContent = 'Зміни зберігаються кнопкою праворуч.'
-  updateDuplicate()
-  $('term').focus()
-  $('formTitle').scrollIntoView({ block: 'start' })
-}
-$('cancelEdit').addEventListener('click', resetForm)
-$('term').addEventListener('input', updateDuplicate)
-$('wordForm').addEventListener('submit', async e => {
-  e.preventDefault()
-  if (writeBusy) return
-  addDraftTag()
-  const term = $('term').value.trim()
-  if (!term) {
-    $('formStatus').textContent = 'Вкажи слово.'
-    $('term').focus()
-    return
-  }
-  if (updateDuplicate()) {
-    $('term').focus()
-    return
-  }
-  const metadata = { term, tags: [...draftTags], partOfSpeech: cleanPartOfSpeech($('wordPartOfSpeech')?.value) }
-  const next = window.languageTrainerDictionary.saveWordMetadata(words, editing, metadata, {
-    newId: () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2),
-    now: () => new Date().toISOString()
-  })
-  if (!(await save(next))) {
-    $('formStatus').textContent = 'Зміни не збережено; чернетку залишено.'
-    return
-  }
-  words = next
-  resetForm()
-  render()
-  $('formStatus').textContent = $('storageWarning').hidden
-    ? 'Слово збережено.'
-    : 'Слово додано лише до поточної сесії.'
-  $('term').focus()
-})
 function showTab (name) {
   // Old saved workspaces may point to a page that no longer exists.
   if (!TAB_NAMES.includes(name) || !$(name)) name = 'dictionary'
@@ -1539,9 +1229,9 @@ function initQuestionTypeVisibility() {
     root.append(label)
     input.addEventListener('change', () => {
       const status = $('questionTypeVisibilityStatus')
-      if (writeBusy || startedAt !== null || hasDraft()) {
+      if (writeBusy || startedAt !== null) {
         syncQuestionTypeVisibility()
-        status.textContent = 'Заверши тест і збережи або скасуй чернетку слова.'
+        status.textContent = 'Дочекайся завершення збереження або поточного AI-тесту.'
         return
       }
       if (!input.checked && availableTypes().length <= 1) {
@@ -1559,7 +1249,6 @@ function initQuestionTypeVisibility() {
         status.textContent = 'Не вдалося зберегти налаштування.'
         return
       }
-      resetForm() // hasDraft() was checked above; no user content is discarded.
       render()
       syncQuestionTypeVisibility()
       status.textContent = input.checked ? 'Тип знову доступний.' : 'Тип приховано. Збережені запитання та історія не змінені.'
@@ -2354,21 +2043,8 @@ function restoreWorkspace () {
   render()
 }
 let switchingLanguage = false
-function hasDraft () {
-  return editing !== null || !!(
-    $('term').value.trim() || $('tagInput').value.trim() ||
-    $('wordPartOfSpeech')?.value || draftTags.length
-  )
-}
 async function switchLanguage (target) {
   if (target === LANGUAGE || writeBusy || switchingLanguage)
-    return
-  if (
-    hasDraft() &&
-    !confirm(
-      'У редакторі є незбережені зміни або відкрите слово. Перемкнути мову без збереження чернетки?'
-    )
-  )
     return
   if (
     startedAt !== null &&
@@ -2421,131 +2097,12 @@ document.addEventListener('click', e => {
     saveWorkspace()
 })
 
-// Import dictionary v1. Only types defined in the program are accepted.
-function prepareDictionaryImport (data, currentWords, language) {
-  const importedAt = new Date().toISOString()
-  const fail = message => { throw new Error(message) }
-  const text = value => typeof value === 'string' && value.trim().length > 0
-  const strings = value => Array.isArray(value) && value.every(text)
-  if (!data || data.format !== 'language-trainer-dictionary' || data.version !== 1 ||
-      !Array.isArray(data.words))
-    fail('Потрібен JSON-файл експорту словника версії 1.')
-  if (data.language !== language)
-    fail('Мова файлу не відповідає активному словнику (DE / EN).')
-
-  const next = [...currentWords]
-  const terms = new Set(currentWords.map(w => optionKey(w.term)))
-  const ids = new Set(currentWords.map(w => w.id))
-
-  let skipped = 0
-
-  for (const w of data.words) {
-    if (!w || !text(w.id) || !text(w.term)) fail('Некоректне слово або ID.')
-    const term = w.term.trim()
-    const key = optionKey(term)
-    if (terms.has(key)) { skipped++; continue }
-    if (ids.has(w.id)) fail(`ID слова «${term}» вже зайнятий іншим словом.`)
-    if (!strings(w.tags) || !Array.isArray(w.questions))
-      fail(`Некоректні теги або запитання слова «${term}».`)
-
-    for (const q of w.questions) {
-      if (!q || !text(q.type) || typeof q.prompt !== 'string' ||
-          !strings(q.answers) || typeof q.note !== 'string' ||
-          typeof q.enabled !== 'boolean' || !strings(q.distractors) ||
-          q.distractors.length > 9)
-        fail(`Некоректне запитання слова «${term}».`)
-      if (q.type === 'photo' ? !validPhoto(q.photo) : !q.prompt.trim())
-        fail(`Відсутній текст або фото запитання слова «${term}».`)
-      if (combinationError(q)) fail(`Некоректна комбінація у слові «${term}»: ${combinationError(q)}`)
-      if (hasType(q, 'gap') && !promptForType(q, 'gap').includes('___'))
-        fail(`У запитанні слова «${term}» відсутній пропуск ___.`)
-
-      if (!Object.hasOwn(TYPES, q.type)) fail(`Непідтримуваний тип «${q.type}» у слові «${term}».`)
-      if (explicitType(q.type) && !q.answers.length) fail(`Для типу «${q.type}» потрібна явна відповідь.`)
-    }
-    // Retain every exported field; do not rebuild or discard questions.
-    next.push({ ...w, term,
-      createdAt: importedCreationDate(w.createdAt, importedAt),
-      questions: w.questions.map(q => ({ ...q,
-        createdAt: importedCreationDate(q.createdAt, importedAt)
-      }))
-    })
-    terms.add(key)
-    ids.add(w.id)
-  }
-  return { next, skipped, added: next.length - currentWords.length }
-}
-
-const dictionaryImportButton = $('importDictionary')
-const dictionaryImportFile = $('dictionaryImportFile')
-let dictionaryImportBusy = false
-if (dictionaryImportButton && dictionaryImportFile) {
-  dictionaryImportButton.addEventListener('click', () => {
-    if (!dictionaryImportBusy) dictionaryImportFile.click()
-  })
-  dictionaryImportFile.addEventListener('change', async () => {
-    const file = dictionaryImportFile.files[0]
-    dictionaryImportFile.value = ''
-    if (!file || dictionaryImportBusy) return
-    dictionaryImportBusy = true
-    dictionaryImportButton.disabled = true
-    let committed = false
-
-    try {
-      const data = JSON.parse(await file.text())
-      if (!db || !$('storageStatus').hidden || document.querySelector('main').inert ||
-          writeBusy || switchingLanguage || startedAt !== null)
-        throw new Error('Дочекайся завантаження словника та завершення поточного тесту.')
-      if (hasDraft()) throw new Error('Спочатку збережи або скасуй редагування слова.')
-      const result = prepareDictionaryImport(data, words, LANGUAGE)
-      // Validate and migrate new records before any write to IndexedDB.
-      for (let i = words.length; i < result.next.length; i++) {
-        const word = result.next[i]
-        if (word.extraInfo !== undefined && typeof word.extraInfo !== 'string')
-          throw new Error(`Некоректні форми слова «${word.term}».`)
-        for (const q of word.questions) {
-          if (q.correctAlternatives !== undefined && (!Array.isArray(q.correctAlternatives) ||
-              !q.correctAlternatives.every(value => typeof value === 'string' && value.trim())))
-            throw new Error(`Некоректні правильні альтернативи слова «${word.term}».`)
-          if (q.extraInfo !== undefined && typeof q.extraInfo !== 'string')
-            throw new Error(`Некоректна додаткова інформація слова «${word.term}».`)
-        }
-        result.next[i] = migrateWordExtraInfo(word)
-      }
-      if (!result.added) {
-        alert(`Нових слів немає. Пропущено: ${result.skipped}.`)
-        return
-      }
-      if (!confirm(`Додати слів: ${result.added}. Пропустити дублікати: ${result.skipped}. ` +
-          `Наявні записи не замінюються.`)) return
-      if (!(await save(result.next))) throw new Error('Не вдалося записати словник.')
-      committed = true
-      words = result.next
-      render()
-      alert(`Додано слів: ${result.added}. Пропущено: ${result.skipped}.`)
-    } catch (error) {
-      if (!committed) {
-
-        alert(`Не вдалося додати слова з файлу. ${error?.message || 'Невідома помилка.'}`)
-      } else {
-        alert('Дані збережено, але не вдалося оновити інтерфейс. Перезавантаж сторінку.')
-      }
-    } finally {
-      dictionaryImportBusy = false
-      dictionaryImportButton.disabled = false
-    }
-  })
-}
-
 // Full backup import bridge: prevent the legacy in-memory dictionary from
 // overwriting restored data before the page reloads.
 window.languageTrainerBeginBackupRestore = function () {
   if (!db || !$('storageStatus').hidden || document.querySelector('main').inert ||
       writeBusy || switchingLanguage || startedAt !== null)
     throw new Error('Спочатку заверши поточний AI-тест.');
-  if (typeof dictionaryImportBusy !== 'undefined' && dictionaryImportBusy)
-    throw new Error('Спочатку заверши імпорт словника.');
-  if (hasDraft()) throw new Error('Спочатку збережи або скасуй чернетку слова.');
   setWriteBusy(true);
   // main.js saves the old DOM preferences on pagehide; suppress that write
   // during restoration so it cannot overwrite newly imported preferences.
