@@ -8,6 +8,8 @@ import DailySidebar from "./components/DailySidebar.jsx";
 import Dictionary from "./pages/Dictionary.jsx";
 import TrainingSession from "./components/TrainingSession.jsx";
 import AITraining from "./pages/AITraining.jsx";
+import MyTests from "./pages/MyTests.jsx";
+import ReviewMistakes from "./pages/ReviewMistakes.jsx";
 import History from "./pages/History.jsx";
 import Settings from "./pages/Settings.jsx";
 import TrainingSettings from "./pages/TrainingSettings.jsx";
@@ -45,6 +47,8 @@ export default class App extends React.Component {
                 <Dictionary />
                 <AITraining />
                 <TrainingSession />
+                <MyTests />
+                <ReviewMistakes />
                 <History />
                 <TrainingSettings />
                 <Settings />

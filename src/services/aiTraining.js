@@ -3,8 +3,9 @@ import { uiText } from "../i18n/index.js";
 // Preserve the existing public import path; prompt templates live separately.
 export { buildAIPrompt } from './aiPrompts.js';
 export const AI_MAX_WORDS = 100;
+export const DEFAULT_AI_CHOICE_COUNT = 4;
 export const AI_MAX_IMPORT_BYTES = 2 * 1024 * 1024;
-export const AI_TYPES = Object.freeze({ gap: uiText("Missing word"), definition: uiText("Word definition") });
+export const AI_TYPES = Object.freeze({ gap: uiText("Missing word"), definition: uiText("Word definition"), mixed: uiText("Mixed question types") });
 export const AI_MODES = Object.freeze({ standard: uiText("Multiple choice"), tiles: uiText("Answer tiles"), mixed: uiText("All"), typed: uiText("Written recall") });
 // The existing v2 wire value 'mixed' means both non-written mechanics.
 export const AI_SELECTABLE_MODES = Object.freeze(['standard', 'tiles']);
@@ -71,16 +72,25 @@ export function randomAIWords(words, count, random = Math.random) {
   }
   return pool.slice(0, take);
 }
-export function makeAIRequest(words, { language, type, parts, period, count, requestId, answerMode = 'standard', choiceMin = 5, choiceMax = 8 }, now = new Date(), random = Math.random) {
+export function makeAIRequest(words, { language, type, parts, period, count, requestId, answerMode = 'standard', choiceMin = DEFAULT_AI_CHOICE_COUNT, choiceMax = DEFAULT_AI_CHOICE_COUNT }, now = new Date(), random = Math.random) {
   if (!['de', 'en'].includes(language) || !Object.hasOwn(AI_TYPES, type) || typeof requestId !== 'string' || !requestId) throw new Error(uiText("Invalid generation parameters."));
   if (!Object.hasOwn(AI_MODES, answerMode) || !Number.isInteger(choiceMin) || !Number.isInteger(choiceMax) || choiceMin < 4 || choiceMax > 10 || choiceMin > choiceMax) throw new Error(uiText("Invalid answer mode parameters."));
   const selected = randomAIWords(eligibleAIWords(words, { parts, period }, now), count, random);
   if (!selected.length) throw new Error(uiText("No words match the selected filters."));
-  // Plan the mechanics before sending the prompt. Mixed batches contain both when possible.
+  // Assign question types and mechanics before prompting. When both are
+  // mixed, cycle through all four combinations, with complementary pairs
+  // first so even a two-word test includes both types and mechanics.
   const first = random() < 0.5 ? 'standard' : 'tiles';
+  const other = first === 'standard' ? 'tiles' : 'standard';
+  const firstType = type === 'mixed' && random() < 0.5 ? 'definition' : 'gap';
+  const otherType = firstType === 'gap' ? 'definition' : 'gap';
+  const typePlan = type === 'mixed' ? [firstType, otherType] : [type];
+  const mechanicPlan = answerMode !== 'mixed' ? [answerMode]
+    : type === 'mixed' ? [first, other, other, first] : [first, other];
   const wordsWithModes = selected.map((w, i) => {
-    const mechanic = answerMode === 'mixed' ? (i % 2 === 0 ? first : first === 'standard' ? 'tiles' : 'standard') : answerMode;
-    return { ...textualWord(w, language), mechanic, choiceCount: mechanic === 'standard' ? choiceMin + Math.floor(random() * (choiceMax - choiceMin + 1)) : 0 };
+    const questionType = typePlan[i % typePlan.length];
+    const mechanic = mechanicPlan[i % mechanicPlan.length];
+    return { ...textualWord(w, language), ...(type === 'mixed' ? { questionType } : {}), mechanic, choiceCount: mechanic === 'standard' ? choiceMin + Math.floor(random() * (choiceMax - choiceMin + 1)) : 0 };
   });
   return { format: 'language-trainer-ai-request', version: 2, requestId, language, type, answerMode, words: wordsWithModes };
 }
@@ -105,14 +115,16 @@ export function parseAIExercises(raw, request) {
     if (!keys(q, ['wordId', 'mechanic', 'prompt', 'expectedAnswer', 'acceptedAlternatives', 'distractors', 'explanation']) || !source.has(q.wordId) || imported.has(q.wordId)) invalid(prefix + uiText("unknown or duplicate word ID, or extra fields."));
     if (!validText(q.prompt, 4000) || !validText(q.expectedAnswer, 300) || !validText(q.explanation, 4000)) invalid(prefix + uiText("invalid text, answer or explanation."));
     if (!Array.isArray(q.acceptedAlternatives) || q.acceptedAlternatives.length > 10 || !q.acceptedAlternatives.every(a => validText(a, 300))) invalid(prefix + uiText("invalid alternatives."));
+    const questionType = request.type === 'mixed' ? source.get(q.wordId).questionType : request.type;
+    if (!['gap', 'definition'].includes(questionType)) invalid(prefix + uiText("Invalid generation parameters."));
     const runs = q.prompt.match(/_+/g) || [];
-    if (request.type === 'gap' && (runs.length !== 1 || runs[0] !== '___')) invalid(prefix + uiText("exactly one blank ___ is required."));
-    if (request.type === 'definition' && runs.some(run => run.length >= 3)) invalid(prefix + uiText("the definition must not contain a blank."));
+    if (questionType === 'gap' && (runs.length !== 1 || runs[0] !== '___')) invalid(prefix + uiText("exactly one blank ___ is required."));
+    if (questionType === 'definition' && runs.some(run => run.length >= 3)) invalid(prefix + uiText("the definition must not contain a blank."));
     const expectedAnswer = normalizeAIAnswer(q.expectedAnswer);
     // A definition may correct a saved spelling or answer form. The prompt requires
     // the same lexical target; JSON validation cannot establish linguistic equivalence.
     const acceptedAlternatives = [...new Set(q.acceptedAlternatives.map(normalizeAIAnswer))].filter(a => a !== expectedAnswer);
-    if (request.language === 'en' && request.type === 'definition' && source.get(q.wordId).partOfSpeech === 'noun' && [expectedAnswer, ...acceptedAlternatives].some(a => /^(?:a|an|the) /i.test(a))) invalid(prefix + uiText("English nouns must be entered without an article."));
+    if (request.language === 'en' && questionType === 'definition' && source.get(q.wordId).partOfSpeech === 'noun' && [expectedAnswer, ...acceptedAlternatives].some(a => /^(?:a|an|the) /i.test(a))) invalid(prefix + uiText("English nouns must be entered without an article."));
     const word = source.get(q.wordId);
     if (q.mechanic !== word.mechanic) invalid(prefix + uiText("incorrect answer mode."));
     const count = word.mechanic === 'standard' ? word.choiceCount - 1 : 0;
@@ -137,12 +149,13 @@ export function makeAIQueue(request, raw) {
   const exercises = parseAIExercises(raw, request);
   return exercises.map((exercise, i) => {
     const word = request.words[i];
+    const questionType = request.type === 'mixed' ? word.questionType : request.type;
     return { id: word.id, term: word.term, tags: [...word.tags], partOfSpeech: word.partOfSpeech, extraInfo: word.extraInfo,
-      q: { type: request.type, prompt: exercise.prompt, answers: [exercise.expectedAnswer, ...exercise.acceptedAlternatives],
+      q: { type: questionType, prompt: exercise.prompt, answers: [exercise.expectedAnswer, ...exercise.acceptedAlternatives],
         // Unmarked alternatives use the shared yellow, valid-but-not-target verdict.
         distractors: [...exercise.distractors], note: exercise.explanation,
         autoMechanic: exercise.mechanic, aiQuestion: true,
-        ...(request.language === 'en' && request.type === 'definition' && word.partOfSpeech === 'noun' ? { answerFormPreset: 'bare-noun' } : {}) }
+        ...(request.language === 'en' && questionType === 'definition' && word.partOfSpeech === 'noun' ? { answerFormPreset: 'bare-noun' } : {}) }
     };
   });
 }

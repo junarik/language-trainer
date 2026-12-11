@@ -1,4 +1,4 @@
-import { validSavedTest, sameTestQueue } from './savedAITests.js';
+import { validSavedTest, sameTestQueue, MISTAKE_PRACTICE_MODE } from './savedAITests.js';
 import { studyStorageKey } from './studyLanguage.js';
 
 // A checkpoint is local to one study language and one attempt. Finished attempts
@@ -18,7 +18,10 @@ const validAnswer = (answer, word) => answer && answer.term === word.term &&
 export function validCheckpoint(value, language) {
   return value?.version === 1 && value.language === language && text(value.id) && !!value.id &&
     (value.testId === undefined || (text(value.testId) && !!value.testId)) &&
+    (value.testStage === undefined || (value.testStage === 'gold' && !value.globalReview)) &&
+    (value.testRevision === undefined || (Number.isSafeInteger(value.testRevision) && value.testRevision > 0)) &&
     (value.fullAttempt === undefined || typeof value.fullAttempt === 'boolean') &&
+    (value.globalReview === undefined || (value.globalReview === true && value.fullAttempt === false && value.reviewParentId === undefined && sameTestQueue(value.queue, value.originalQueue))) &&
     (value.reviewParentId === undefined || (value.fullAttempt === false && text(value.reviewParentId) && !!value.reviewParentId)) &&
     text(value.startedAt) && Number.isFinite(Date.parse(value.startedAt)) &&
     Number.isSafeInteger(value.durationMs) && value.durationMs >= 0 &&
@@ -50,12 +53,12 @@ export function removeCheckpoint(storage, language, id) {
 }
 
 export function makeHistoryRecord(checkpoint, finishedAt = new Date().toISOString()) {
-  const savedTest = {version:1, id:checkpoint.testId || checkpoint.id, language:checkpoint.language, queue:checkpoint.originalQueue};
+  const savedTest = {version:1, id:checkpoint.testId || checkpoint.id, language:checkpoint.language, ...(checkpoint.testRevision ? {revision:checkpoint.testRevision} : {}), queue:checkpoint.originalQueue, ...(checkpoint.testStage === 'gold' ? {stage:'gold'} : {})};
   const fullAttempt = checkpoint.fullAttempt !== false && sameTestQueue(checkpoint.queue, checkpoint.originalQueue);
   return {
-    ...(validSavedTest(savedTest, checkpoint.language) ? {savedTest, fullAttempt} : {}),
+    ...(checkpoint.globalReview ? {language:checkpoint.language, reviewQueue:checkpoint.queue} : validSavedTest(savedTest, checkpoint.language) ? {savedTest, fullAttempt} : {}),
     ...(!fullAttempt && checkpoint.reviewParentId ? {reviewParentId:checkpoint.reviewParentId} : {}),
-    id: checkpoint.id, mode: 'ai-training', startedAt: checkpoint.startedAt, finishedAt,
+    id: checkpoint.id, mode: checkpoint.globalReview ? MISTAKE_PRACTICE_MODE : 'ai-training', startedAt: checkpoint.startedAt, finishedAt,
     durationMs: checkpoint.durationMs, total: checkpoint.queue.length,
     answered: checkpoint.answers.length, correct: checkpoint.answers.filter(a => a.ok).length,
     answers: checkpoint.answers,

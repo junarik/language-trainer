@@ -26,7 +26,7 @@ test('all available presets use every explicit word, independently of dictionary
   const presets=readPresets({getItem:()=>null});
   for(const language of ['en','de']) for(const preset of TRAINING_PRESETS.filter(p=>p.available)) {
     const words=parseManualTrainingWords(language==='de'?'die Voraussetzung\nin Betracht ziehen\nberücksichtigen':'the house\ntake into account\novercome');
-    const options=presetRequestOptions(preset.id,{...presets[preset.id],count:1,parts:['verb'],period:'today',choiceMin:4,choiceMax:4});
+    const options=presetRequestOptions(preset.id,{...presets[preset.id],count:1,period:'today',choiceMin:8,choiceMax:10},['verb']);
     const request=makeManualTrainingRequest(words,{...options,language,requestId:`${language}-${preset.id}`},now,()=>0);
     assert.deepEqual(request.words.map(w=>w.term),words.map(w=>w.term));
     assert.equal(request.answerMode,options.answerMode);

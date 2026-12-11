@@ -31,6 +31,7 @@ export default function History() {
           <table className="history-table">
             <thead>
               <tr>
+                <th>{uiText("Test")}</th>
                 <th>{uiText("Start date and time")}</th>
                 <th>{uiText("Duration")}</th>
                 <th>{uiText("Words")}</th>

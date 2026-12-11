@@ -4,15 +4,14 @@ export const navigationGroups = [
   { label: 'Learn', pages: [
     { id: 'aiLessons', label: 'AI Lessons', placeholder: true },
     { id: 'aiTraining', label: 'AI Training' },
-    { id: 'myTests', label: 'My Tests', placeholder: true },
+    { id: 'myTests', label: 'My Tests' },
   ] },
   { label: 'Review', pages: [
-    { id: 'reviewMistakes', label: 'Review Mistakes', placeholder: true },
+    { id: 'reviewMistakes', label: 'Review Mistakes' },
     { id: 'dictionary', label: 'Dictionary' },
   ] },
   { label: 'Analytics', pages: [
     { id: 'history', label: 'History' },
-    { id: 'statistics', label: 'Statistics', placeholder: true },
   ] },
   { label: 'Preferences', pages: [
     { id: 'trainingSettings', label: 'Training settings' },

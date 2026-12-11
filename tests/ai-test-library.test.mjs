@@ -1,0 +1,166 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { LIBRARY_KEY, validLibrary, newLibraryTest, migrateLibrary, summarizeTest, updateLibrary, mutateLibrary, questionRequest, regenerationPrompt, replaceQuestion, editQuestion, goldRequest, goldPrompt, goldQueue, goldSnapshot, latestReviewableAttempt, remainingAttemptMistakes } from '../src/services/aiTestLibrary.js';
+import { planSavedAttempt } from '../src/services/savedAITests.js';
+import { makeHistoryRecord, validCheckpoint } from '../src/services/aiSessionProgress.js';
+import { validateBackup } from '../src/services/backup.js';
+const time='2026-12-10T12:00:00.000Z';
+const queue=[{id:'one',term:'flood',tags:[],partOfSpeech:'noun',q:{type:'definition',prompt:'An overflow of water.',answers:['flood'],distractors:[],note:'Usually caused by heavy rainfall.',autoMechanic:'typed',aiQuestion:true,answerFormPreset:'bare-noun'}},{id:'two',term:'rough',tags:[],partOfSpeech:'adjective',q:{type:'definition',prompt:'Not smooth.',answers:['rough'],distractors:[],note:'Used to describe uneven surfaces.',autoMechanic:'typed',aiQuestion:true}}];
+const initial = newLibraryTest({version:1,id:'saved-1',language:'en',queue},time);
+function attempt(id, test=initial, verdict='exact', props={}) {
+  const finishedAt = `2026-12-10T12:00:${String(Number(id.replace(/\D/g,'')) || 0).padStart(2,'0')}.000Z`;
+  return makeHistoryRecord({id,testId:test.id,testRevision:test.revision,language:test.language,startedAt:finishedAt,durationMs:1000,originalQueue:test.queue,queue:test.queue,fullAttempt:true,answers:test.queue.map(w=>({term:w.term,type:w.q.type,prompt:w.q.prompt,accepted:w.q.answers,answer:verdict==='exact'?w.q.answers[0]:'other',ok:verdict!=='wrong',verdict})),...props},finishedAt);
+}
+test('migrates only one independent test per historical ID; excludes review-only and old results',()=>{
+  const first=attempt('1'),second=attempt('2');
+  const history=[second,first,attempt('3',initial,'wrong',{fullAttempt:false}),{id:'legacy',mode:'ai-training'}];
+  const migrated=migrateLibrary(undefined,history,'en');
+  assert.equal(migrated.length,1);assert.equal(migrated[0].id,initial.id);assert.equal(migrated[0].createdAt,first.startedAt);
+  assert.equal(migrateLibrary(migrated,[],'en').length,1);assert.deepEqual(migrateLibrary(migrated,history,'en'),migrated);
+  assert.equal(migrateLibrary(undefined,history,'de').length,0);
+  assert.equal(migrateLibrary(undefined,[attempt('3',initial,'wrong',{fullAttempt:false})],'en').length,0);
+});
+test('unfinished test migrates with complete queue and correct language',()=>{
+  const paused={id:'attempt-1',testId:'saved-paused',testRevision:2,startedAt:time,originalQueue:queue};
+  const list=migrateLibrary(undefined,[],'en',paused);
+  assert.equal(list.length,1);assert.equal(list[0].revision,2);assert.equal(summarizeTest(list[0],[],paused).status,'In progress');
+  assert.equal(summarizeTest(list[0],[],null).status,'New');
+});
+test('a test exists before any assessment; deleting attempts does not delete the saved test',()=>{
+  assert.equal(summarizeTest(initial,[],null).status,'New');
+  const first=attempt('1',initial,'wrong');
+  assert.equal(summarizeTest(initial,[first],null).status,'Needs practice');
+  assert.equal(summarizeTest(initial,[first],null).canReview,true);
+  assert.equal(summarizeTest(initial,[],null).attempts.length,0);
+  assert.equal(migrateLibrary([initial],[],'en').length,1);
+});
+test('review rounds are attached, not counted as assessment attempts or mastery',()=>{
+  const first=attempt('1',initial,'wrong'),review=attempt('2',initial,'exact',{fullAttempt:false,reviewParentId:'1'});
+  const item=summarizeTest(initial,[review,first],null);
+  assert.equal(item.attempts.length,1);assert.equal(item.attempts[0].reviewRounds.length,1);assert.equal(item.mastered,false);assert.equal(item.best,0);
+  assert.equal(latestReviewableAttempt(initial,[first,review]),null);
+  assert.equal(item.canReview,false);
+});
+test('rename, tags and archive are independent of content revisions',()=>{
+  const [renamed]=updateLibrary([initial],initial.id,1,{kind:'metadata',title:' Travel ',tags:['B2','B2','Travel']},null,time);
+  assert.equal(renamed.title,'Travel');assert.deepEqual(renamed.tags,['B2','Travel']);assert.equal(renamed.revision,1);assert.equal(renamed.change,2);
+  const [archived]=updateLibrary([renamed],renamed.id,2,{kind:'archive',value:true},null,time);
+  assert.equal(summarizeTest(archived,[],null).status,'Archived');assert.equal(archived.revision,1);
+  assert.throws(()=>updateLibrary([archived],archived.id,1,{kind:'archive',value:false},null,time),/changed/);
+});
+test('content revisions reset Gold eligibility and preserve historical answers and earned medals',()=>{
+  const first=attempt('1',initial,'wrong'),second=attempt('2');
+  const [unlocked]=migrateLibrary([initial],[first,second],'en');
+  assert.ok(unlocked.gold);assert.equal(summarizeTest(unlocked,[first,second],null).mastered,false);
+  const ready={...unlocked,gold:{...unlocked.gold,queue:queue.map(w=>({...w,q:{...w.q,type:'gap',prompt:'A fresh ___.'}}))}};
+  const gold=attempt('3',goldSnapshot(ready),'exact',{testStage:'gold'});
+  const earned=planSavedAttempt([first,second],[],gold,'en',[ready]);
+  assert.equal(earned.mastered,true);
+  const [awarded]=earned.libraryToWrite;
+  const [edited]=updateLibrary([awarded],awarded.id,awarded.change,{kind:'queue',queue:queue.slice(1)},null,time);
+  assert.equal(edited.revision,2);assert.equal(edited.gold,undefined);assert.equal(initial.queue.length,2);assert.equal(gold.savedTest.queue.length,2);
+  assert.equal(summarizeTest(edited,[first,second,gold],null).mastered,false);
+  assert.equal(planSavedAttempt([],[],gold,'en',[edited]).mastered,false);
+  assert.equal(earned.words.find(w=>w.term==='rough').medals[0].revision,1);
+});
+test('even reverting a question to its original wording cannot unlock Gold using old revision attempts',()=>{
+  const [edited]=updateLibrary([initial],initial.id,1,{kind:'queue',queue:queue.slice(0,1)},null,time);
+  const [reverted]=updateLibrary([edited],initial.id,2,{kind:'queue',queue},null,time);
+  assert.equal(reverted.revision,3);assert.equal(migrateLibrary([reverted],[attempt('1')],'en')[0].gold,undefined);
+});
+test('Gold requests preserve all targets, use the other question type and validate saved new questions',()=>{
+  const [unlocked]=migrateLibrary([initial],[attempt('1')],'en');
+  const request=goldRequest(unlocked,'gold-1');
+  assert.deepEqual(request.words.map(w=>w.id),queue.map(w=>w.id));
+  assert.equal(request.answerMode,'typed');assert.ok(request.words.every(w=>w.questionType==='gap'));
+  assert.match(goldPrompt(unlocked,request),/GOLD CHALLENGE/);
+  const response={format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map(w=>({wordId:w.id,mechanic:w.mechanic,prompt:`A new ___ in context.`,expectedAnswer:w.term,acceptedAlternatives:[],distractors:[],explanation:'New context.'}))};
+  const generated=goldQueue(unlocked,request,JSON.stringify(response));
+  const [ready]=updateLibrary([unlocked],unlocked.id,unlocked.change,{kind:'gold-queue',queue:generated},null,time);
+  assert.equal(ready.id,initial.id);assert.equal(ready.revision,initial.revision);assert.equal(goldSnapshot(ready).stage,'gold');
+  assert.equal(validLibrary([ready],'en'),true);assert.throws(()=>goldRequest(ready,'again'));
+  assert.throws(()=>updateLibrary([unlocked],unlocked.id,unlocked.change,{kind:'gold-queue',queue:unlocked.queue},null,time),/Gold questions/);
+  const wrong=structuredClone(response);wrong.questions[0].wordId='unknown';assert.throws(()=>goldQueue(unlocked,request,JSON.stringify(wrong)));
+});
+test('paused attempts block deletion/content changes; final question cannot be removed',()=>{
+  for(const action of [{kind:'queue',queue:queue.slice(0,1)},{kind:'delete'}]) assert.throws(()=>updateLibrary([initial],initial.id,1,action,{testId:initial.id},time),/unfinished/);
+  assert.throws(()=>updateLibrary([initial],initial.id,1,{kind:'queue',queue:[]},null,time),/Invalid saved test/);
+});
+test('deleted test is not revived by migration; old history and dictionary links are retained',()=>{
+  const [deleted]=updateLibrary([initial],initial.id,1,{kind:'delete'},null,time);
+  assert.equal(deleted.deleted,true);
+  const history=[attempt('1'),attempt('2')];
+  assert.deepEqual(migrateLibrary([deleted],history,'en'),[deleted]);assert.equal(history.length,2);
+  assert.throws(()=>updateLibrary([deleted],initial.id,2,{kind:'archive',value:false},null,time),/changed/);
+});
+test('manual editing and regeneration use strict AI validation and retain target/mechanic',()=>{
+  const fields={prompt:'Water covering land that is usually dry.',expectedAnswer:'flood',alternatives:['inundation'],distractors:[],note:'A natural hazard.'};
+  const next=editQuestion(initial,0,fields);
+  assert.equal(next[0].q.prompt,fields.prompt);assert.equal(next[0].term,'flood');assert.deepEqual(next[0].q.answers,['flood','inundation']);assert.equal(next[1],initial.queue[1]);
+  assert.throws(()=>editQuestion(initial,0,{...fields,expectedAnswer:'a flood'}),/without an article/);
+  const request=questionRequest(initial,0,'regenerate');assert.match(regenerationPrompt(initial,0,request),/fresh context/);
+  assert.throws(()=>replaceQuestion(initial,0,request,'{}'),/Unsupported exercise/);
+  const raw=JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:[{wordId:request.words[0].id,mechanic:'typed',prompt:fields.prompt,expectedAnswer:fields.expectedAnswer,acceptedAlternatives:fields.alternatives,distractors:[],explanation:fields.note}]});
+  assert.deepEqual(replaceQuestion(initial,0,request,raw),next);
+});
+test('library and test revision round-trip in backup; wrong-language or malformed library rejected',()=>{
+  const backup={format:'language-trainer-data',version:1,exportedAt:time,languages:{en:{words:[],testHistory:[attempt('1')],testLibrary:[initial]},de:{words:[],testHistory:[]}}};
+  assert.deepEqual(validateBackup(backup),backup);
+  for(const change of [b=>b.languages.en.testLibrary.push(initial),b=>b.languages.en.testLibrary[0].language='de',b=>b.languages.en.testLibrary[0].revision=0]){
+    const bad=structuredClone(backup);change(bad);assert.throws(()=>validateBackup(bad),/Invalid saved test library/);
+  }
+  assert.equal(validLibrary([initial],'en'),true);
+});
+test('library transaction preserves dictionary and history and aborts on write failure',async()=>{
+  const state={library:undefined,history:[attempt('1')],dictionary:{words:[{id:'existing'}]}};
+  let fail=false;
+  const db={transaction(stores,mode){assert.deepEqual(stores,['dictionary','testHistory']);assert.equal(mode,'readwrite');let pending=state.library,aborted=false;
+    const request=result=>{const r={result:structuredClone(result)};queueMicrotask(()=>r.onsuccess());return r;};
+    const tx={abort(){aborted=true;queueMicrotask(()=>tx.onabort());},objectStore(name){return name==='dictionary'?{get(key){assert.equal(key,LIBRARY_KEY);return request(pending);},put(value,key){assert.equal(key,LIBRARY_KEY);if(fail)throw Error('quota');pending=structuredClone(value);}}:{getAll(){return request(state.history);}};}};
+    setTimeout(()=>{if(!aborted){state.library=pending;tx.oncomplete();}},0);return tx;}};
+  const loaded=await mutateLibrary(db,'en',null);assert.equal(loaded.library.length,1);assert.equal(state.history.length,1);assert.deepEqual(state.dictionary,{words:[{id:'existing'}]});
+  fail=true;await assert.rejects(mutateLibrary(db,'en',null,list=>updateLibrary(list,initial.id,loaded.library[0].change,{kind:'metadata',title:'Changed',tags:[]},null,time)),/quota/);
+  assert.equal(state.library[0].title,loaded.library[0].title);
+});
+
+
+test('per-test mistake review only replays remaining wrong answers, not exact corrections', () => {
+  const first = attempt('1',initial,'wrong');
+  const corrected = {...attempt('2',initial,'exact',{fullAttempt:false,reviewParentId:first.id}),answers:[attempt('2').answers[0]]};
+  const alternative = {...attempt('3',initial,'alternative',{fullAttempt:false,reviewParentId:first.id}),answers:[attempt('3',initial,'alternative').answers[1]]};
+  const history=[first,corrected,alternative];
+  assert.deepEqual(remainingAttemptMistakes(first,history,'en').map(w=>w.term),['rough']);
+  assert.equal(summarizeTest(initial,history,null).attempts.length,1);
+  assert.equal(first.correct,0);
+  const final={...attempt('4',initial,'exact',{fullAttempt:false,reviewParentId:first.id}),answers:[attempt('4').answers[1]]};
+  assert.equal(latestReviewableAttempt(initial,[...history,final]),null);
+});
+test('missing library entries recover newest saved revision without resurrecting deleted tests', () => {
+  const edited={...initial,revision:2,queue:[{...queue[0],q:{...queue[0].q,prompt:'Water on normally dry land.'}},queue[1]]};
+  const first=attempt('1'),second=attempt('2',edited);
+  const [recovered]=migrateLibrary(undefined,[second,first],'en');
+  assert.equal(recovered.revision,2);
+  assert.deepEqual(recovered.queue,edited.queue);
+  assert.equal(recovered.createdAt,first.startedAt);
+  const deleted={...initial,deleted:true};
+  assert.deepEqual(migrateLibrary([deleted],[first,second],'en'),[deleted]);
+});
+
+test('Standard Gold keeps all targets, uses four options and no written answers; historical unlock persists',()=>{
+  const standardQueue=queue.map((w,i)=>({...w,q:{...w.q,autoMechanic:i===0?'standard':'tiles',distractors:i===0?['river','lake','rain']:[]}}));
+  const test=newLibraryTest({version:1,id:'standard-gold',language:'en',queue:standardQueue},time);
+  const [unlocked]=migrateLibrary([test],[attempt('1',test)],'en');
+  const request=goldRequest(unlocked,'standard-gold-request');
+  assert.equal(request.answerMode,'mixed');assert.deepEqual(request.words.map(w=>w.term),standardQueue.map(w=>w.term));
+  assert.ok(request.words.every(w=>['standard','tiles'].includes(w.mechanic) && w.choiceCount===(w.mechanic==='standard'?4:0)));
+  assert.ok(request.words.every(w=>w.questions.length===0));
+  assert.deepEqual(migrateLibrary([unlocked],[],'en'),[unlocked]);
+  const response={format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map(w=>({wordId:w.id,mechanic:w.mechanic,prompt:`A new ___ in context.`,expectedAnswer:w.term,acceptedAlternatives:[],distractors:w.mechanic==='standard'?['one','two','three']:[],explanation:'New context.'}))};
+  const generated=goldQueue(unlocked,request,JSON.stringify(response));
+  const [ready]=updateLibrary([unlocked],unlocked.id,unlocked.change,{kind:'gold-queue',queue:generated},null,time);
+  const record=attempt('2',goldSnapshot(ready),'exact',{testStage:'gold'});
+  const earned=planSavedAttempt([],[],record,'en',[ready]);
+  assert.equal(earned.mastered,true);assert.ok(earned.words.every(w=>w.medals[0].kind==='standard'));
+  const [awarded]=earned.libraryToWrite;
+  assert.equal(summarizeTest(awarded,[],null).mastered,true);assert.equal(migrateLibrary([awarded],[],'en')[0].gold.awardedAt,record.finishedAt);
+});

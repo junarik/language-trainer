@@ -25,6 +25,7 @@ export default function AITraining() {
   const [source, setSource] = useState(null);
   const [configs, setConfigs] = useState(readPresets);
   const [wordSource, setWordSource] = useState('dictionary');
+  const [dictionaryParts, setDictionaryParts] = useState([]);
   const [manualDraft, setManualDraft] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState('');
@@ -88,7 +89,7 @@ export default function AITraining() {
       if (!current()) return;
       setSource(metadata(data));
       const latest = readPresets();setConfigs(latest);
-      const config = presetRequestOptions(presetId, latest[presetId], data.mechanics);
+      const config = presetRequestOptions(presetId, latest[presetId], dictionaryParts);
       const options = {...config,language:data.language,requestId:globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`};
       const next = manual ? makeManualTrainingRequest(manualInput.words, options) : makeAIRequest(data.words, options);
       requestRef.current = next;setRequest(next);
@@ -105,7 +106,7 @@ export default function AITraining() {
       if (document.getElementById('aiTraining')?.hidden) {cancelGeneration();return;}
       // Starting the round owns persistence and validation. No ready screen,
       // duplicate start button or stale generated request remains afterward.
-      window.languageTrainer.startAI(next,value);
+      await window.languageTrainer.startAI(next,value);
       clearRequest();setGeneration(null);
     } catch (err) {
       if (current()) setGeneration({id:presetId, phase:'error', message:err.message, canUseManual:!!requestRef.current});
@@ -148,10 +149,12 @@ export default function AITraining() {
     catch(err){setError(uiText("Could not read the file:") + " " + err.message);}
     finally{busyRef.current = false;setBusy(false);}
   }
-  function startRun() {
+  async function startRun() {
     if (busyRef.current) return;
-    try {window.languageTrainer.startAI(request, raw);clearRequest();}
+    busyRef.current = true;setBusy(true);
+    try {await window.languageTrainer.startAI(request, raw);clearRequest();}
     catch (err) {setError(err.message);}
+    finally {busyRef.current = false;setBusy(false);}
   }
   return <section id="aiTraining" role="tabpanel" aria-labelledby="aiTrainingTab" hidden={!active}>
     <>
@@ -166,15 +169,16 @@ export default function AITraining() {
       {request && !automatic && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Import exercises")}</h2>{questions && <button type="button" className="primary" disabled={busy || photoBusy || hasPaused} onClick={startRun}>{uiText("Start AI test ·") + " "}{questions.length}</button>}</div>
         <div className="actions"><button type="button" onClick={()=>validate(raw)} disabled={busy || photoBusy || !raw.trim()}>{uiText("Validate and import")}</button><label className="ai-upload">{uiText("Upload JSON")}<input type="file" accept=".json,application/json,text/plain" disabled={busy || photoBusy} onChange={fileImport}/></label></div>
         <label htmlFor="aiJSON">{uiText("Paste the JSON response")}</label><textarea id="aiJSON" rows={6} value={raw} disabled={busy || photoBusy} onChange={e=>{setRaw(e.target.value);setQuestions(null);setNotice('');setError('');}} spellCheck={false} placeholder="{ ... }" />
-        <p className="hint">{uiText("Words are added to the dictionary only after a perfect full retake.")}</p>
+        <p className="hint">{uiText("Complete the Gold Challenge with 100% to add words and medals to your dictionary.")}</p>
       </div>}
       <div className="ai-training training-home">
         <TrainingPresetGrid manualCount={manual ? manualInput.words.length : null}
           connected={connection.connected} onConnect={()=>window.languageTrainer.showTab('settings')}
-          source={source} configs={configs} busy={busy || photoBusy || hasPaused} onGenerate={generate}
+          source={source} configs={configs} dictionaryParts={dictionaryParts} busy={busy || photoBusy || hasPaused} onGenerate={generate}
           generation={generation} onCancel={cancelGeneration} onManual={useManualGeneration}
           onSettings={() => {window.languageTrainer.showTab('trainingSettings');document.getElementById('trainingSettings')?.scrollIntoView?.({block:'start'});}}>
           <TrainingWordSource mode={wordSource} onMode={setWordSource} draft={manualDraft}
+            dictionaryParts={dictionaryParts} onDictionaryParts={setDictionaryParts}
             onDraft={setManualDraft} count={manualInput.words.length} error={manualInput.error}
             busy={busy || photoBusy} language={source?.language}
             connected={connection.connected} photoBusy={photoBusy} photoError={photoError} photoNotice={photoNotice}

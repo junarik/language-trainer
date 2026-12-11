@@ -1,0 +1,115 @@
+diff --git a/public/legacy/main.js b/public/legacy/main.js
+index 9f7ca28..5751624 100644
+--- a/public/legacy/main.js
++++ b/public/legacy/main.js
+@@ -1,6 +1,7 @@
+ 'use strict';
+ // Bridge for the React navigation. The old engine still owns the page contents.
+-window.languageTrainer = Object.freeze({ showTab, startAI, aiRunActive: () => !!aiSession, hasPausedAI: () => !!pausedAI, prepareAIForReload: () => startedAt === null || pauseAIRound(), resumeAI: resumeAIRound, discardPausedAI, async aiTrainingSource() {
++// Expose the library-aware entry point and the controller methods used by My Tests.
++window.languageTrainer = Object.freeze({ showTab, startAI: startLibraryAI, readTestLibrary, changeLibraryTest, practiceLibraryTest, reviewLibraryMistakes, aiRunActive: () => !!aiSession, hasPausedAI: () => !!pausedAI, prepareAIForReload: () => startedAt === null || pauseAIRound(), resumeAI: resumeAIRound, discardPausedAI, async aiTrainingSource() {
+   if (!db) throw new Error(uiText("Dictionary is not loaded yet."));
+   const state = await dbOperation('dictionary', 'readonly', store => store.get('current'));
+   if (!Array.isArray(state?.words)) throw new Error(uiText("Could not read the dictionary."));
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+index f818d0b..95d5e01 100644
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -31,6 +31,7 @@ export function loadLegacy() {
+           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
+           legacyUrl.searchParams.set('i18n', '1');
+           legacyUrl.searchParams.set('settingsPages', '3');
++          legacyUrl.searchParams.set('testLibrary', '2');
+           script.src = legacyUrl.href;
+           script.async = false;
+           script.onload = resolve;
+diff --git a/src/pages/MyTests.jsx b/src/pages/MyTests.jsx
+index 61c06ca..1d43de0 100644
+--- a/src/pages/MyTests.jsx
++++ b/src/pages/MyTests.jsx
+@@ -105,7 +105,16 @@ function TestDetail({item,back,onPractice,onReview,mutate,run,busy,blocked}) {
+ export default function MyTests() {
+   const [data,setData]=useState(null),[selected,setSelected]=useState(null),[search,setSearch]=useState(''),[status,setStatus]=useState('active'),[type,setType]=useState('all'),[busy,setBusy]=useState(false),[error,setError]=useState('');
+   const busyRef=useRef(false),seq=useRef(0);
+-  async function refresh() {const token=++seq.current;try {const result=await window.languageTrainer.readTestLibrary();if(token===seq.current)setData(result);}catch(e){if(token===seq.current)setError(e.message);}}
++  async function refresh() {
++    const token = ++seq.current;
++    setError('');
++    try {
++      const result = await window.languageTrainer.readTestLibrary();
++      if (token === seq.current) { setData(result); setError(''); }
++    } catch (e) {
++      if (token === seq.current) setError(e.message);
++    }
++  }
+   useEffect(()=>{const tab=e=>{if(e.detail==='myTests')refresh();};const open=e=>setSelected(e.detail);window.addEventListener('trainer:tab',tab);window.addEventListener('trainer:open-test',open);if(!document.getElementById('myTests')?.hidden)refresh();return()=>{seq.current++;window.removeEventListener('trainer:tab',tab);window.removeEventListener('trainer:open-test',open);};},[]);
+   async function run(action) {if(busyRef.current)return;busyRef.current=true;setBusy(true);setError('');try{await action();}catch(e){setError(e.message);}finally{busyRef.current=false;setBusy(false);}}
+   const selectedItem=data?.items.find(i=>i.test.id===selected);
+@@ -120,7 +129,7 @@ export default function MyTests() {
+     {selectedItem?<TestDetail key={selectedItem.test.id} item={selectedItem} back={()=>{setSelected(null);setError('');}} onPractice={()=>practice(selectedItem)} onReview={()=>run(()=>window.languageTrainer.reviewLibraryMistakes(selectedItem.test.id))} mutate={mutate} run={run} busy={busy} blocked={blocked}/>:<>
+       <header className="library-hero"><div><h1>{uiText('My Tests')}</h1><p>{uiText('Manage and practice your saved tests.')}</p><button className="primary" type="button" disabled={busy} onClick={()=>window.languageTrainer.showTab('aiTraining')}>+ {uiText('Create AI test')}</button></div><LibraryArt/></header>
+       <div className="library-filters"><input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={uiText('Search tests…')} aria-label={uiText('Search tests…')}/><select value={type} onChange={e=>setType(e.target.value)} aria-label={uiText('Test type')}>{[['all',uiText('All types')],['standard',AI_MODES.standard],['tiles',AI_MODES.tiles],['typed',AI_MODES.typed],['mixed',uiText('Mixed Practice')]].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select><select value={status} onChange={e=>setStatus(e.target.value)} aria-label={uiText('Test status')}>{[['active',uiText('Active tests')],['all',uiText('All statuses')],...['New','In progress','Needs practice','Mastered','Archived'].map(s=>[s,uiText(s)])].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></div>
+-      {!data?<p role="status" className="muted">{uiText('Loading tests…')}</p>:items.length?<div className="library-grid">{items.map(item=><TestCard key={item.test.id} item={item} onOpen={()=>setSelected(item.test.id)} onPractice={()=>practice(item)} disabled={blocked} busy={busy}/>)}</div>:<div className="card library-empty"><LibraryArt empty/><h2>{uiText(data.items.length?'No matching tests.':'Your test library is empty.')}</h2><p className="muted">{uiText(data.items.length?'Try changing your search or filters.':'Create an AI test to start building your library.')}</p><button type="button" onClick={()=>{if(data.items.length){setSearch('');setStatus('all');setType('all');}else window.languageTrainer.showTab('aiTraining');}}>{uiText(data.items.length?'Clear filters':'Create AI test')} →</button></div>}
++      {!data?(!error&&<p role="status" className="muted">{uiText('Loading tests…')}</p>):items.length?<div className="library-grid">{items.map(item=><TestCard key={item.test.id} item={item} onOpen={()=>setSelected(item.test.id)} onPractice={()=>practice(item)} disabled={blocked} busy={busy}/>)}</div>:<div className="card library-empty"><LibraryArt empty/><h2>{uiText(data.items.length?'No matching tests.':'Your test library is empty.')}</h2><p className="muted">{uiText(data.items.length?'Try changing your search or filters.':'Create an AI test to start building your library.')}</p><button type="button" onClick={()=>{if(data.items.length){setSearch('');setStatus('all');setType('all');}else window.languageTrainer.showTab('aiTraining');}}>{uiText(data.items.length?'Clear filters':'Create AI test')} →</button></div>}
+     </>}
+   </section>;
+ }
+diff --git a/tests/training-session.test.mjs b/tests/training-session.test.mjs
+index c66dfd0..059163a 100644
+--- a/tests/training-session.test.mjs
++++ b/tests/training-session.test.mjs
+@@ -521,3 +521,54 @@ test('library write failure does not start a test or lose the original generated
+   await assert.rejects(r.run(`startLibraryAI(${JSON.stringify(request)},${JSON.stringify(raw)})`),/library write failed/);
+   assert.equal(r.run('aiSession'),null);assert.equal(r.run('writeBusy'),false);assert.equal(r.calls.library,undefined);
+ });
++
++// Regression: React calls the frozen public bridge in main.js, not the
++// controller functions directly. Exercise that exact bridge in the fixture.
++function libraryBridgeRuntime(language) {
++  const r = runtime(language);
++  r.run('db = {}; function initializeStorage() { return new Promise(() => {}); }');
++  r.run(readFileSync(new URL('../public/legacy/main.js', import.meta.url), 'utf8'));
++  return r;
++}
++for (const language of ['en', 'de']) {
++  test(`My Tests ${language}: public bridge reads, saves, edits, reviews and retakes`, async () => {
++    const r = libraryBridgeRuntime(language);
++    const { request, raw } = fixture(language);
++    const bridge = 'window.languageTrainer';
++    const empty = await r.run(`${bridge}.readTestLibrary()`);
++    assert.equal(empty.language, language);
++    assert.equal(empty.items.length, 0);
++    await r.run(`${bridge}.startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
++    assert.equal(r.calls.library.length, 1);
++    const id = r.calls.library[0].id;
++    assert.equal(r.run('aiSession.testId'), id);
++    assert.equal(r.run('aiSession.revision'), 1);
++    recordAnswer(r.run, 'wrong'); recordAnswer(r.run, 'exact');
++    await r.run('finish()');
++    r.nodes.get('backToSetup').click();
++    const saved = await r.run(`${bridge}.readTestLibrary()`);
++    assert.equal(saved.items.length, 1);
++    assert.equal(saved.items[0].attempts.length, 1);
++    assert.equal(saved.items[0].canReview, true);
++    const action = {kind: 'metadata', title: 'Renamed test', tags: ['B2']};
++    const changed = await r.run(`${bridge}.changeLibraryTest(${JSON.stringify(id)}, 1, ${JSON.stringify(action)})`);
++    assert.equal(changed.items[0].test.title, action.title);
++    assert.equal(changed.items[0].test.revision, 1);
++    await r.run(`${bridge}.reviewLibraryMistakes(${JSON.stringify(id)})`);
++    assert.equal(r.run('queue.length'), 1);
++    assert.equal(r.run('fullAttempt'), false);
++    recordAnswer(r.run, 'exact'); await r.run('finish()');
++    r.nodes.get('backToSetup').click();
++    assert.equal(r.run('testHistory.length'), 1);
++    await r.run(`${bridge}.practiceLibraryTest(${JSON.stringify(id)})`);
++    assert.equal(r.run('queue.length'), 2);
++    assert.equal(r.run('fullAttempt'), true);
++    assert.equal(r.run('aiSession.testId'), id);
++    recordAnswer(r.run, 'exact'); recordAnswer(r.run, 'exact'); await r.run('finish()');
++    r.nodes.get('backToSetup').click();
++    const mastered = await r.run(`${bridge}.readTestLibrary()`);
++    assert.equal(mastered.items.length, 1);
++    assert.equal(mastered.items[0].attempts.length, 2);
++    assert.equal(mastered.items[0].mastered, true);
++  });
++}

@@ -33,7 +33,7 @@ function legacy(isEn = false) {
     section('function validPhoto (', 'function showAnswerFormHint ('),
     section('function question (', 'function starterQuestions ('),
     section('function cleanQuestion (', 'function upgrade ('),
-    section('function answersFor (', '// User-configurable training mechanics'),
+    section('function answersFor (', '// Fixed tile defaults'),
     section('function normalize (', 'function check (')
   ].join('\n'), ctx);
   return ctx;

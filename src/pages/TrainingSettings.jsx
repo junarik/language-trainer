@@ -1,47 +1,22 @@
 import { uiText } from "../i18n/index.js";
 import React from 'react';
 import TrainingPresetSettings from '../components/training/TrainingPresetSettings.jsx';
+import './training-settings.css';
 
-// Keep the mechanics controls mounted: the legacy runtime initializes them once.
 export default function TrainingSettings() {
   return (
     <section id='trainingSettings' role='tabpanel' aria-labelledby='trainingSettingsTab' hidden>
+      <header className='settings-page-hero'>
+        <div><h2 className='workspace-page-title'>{uiText("Training settings")}</h2><p>{uiText("Choose a practice mode to personalize your next tests.")}</p></div>
+        <svg className='settings-hero-art' viewBox='0 0 150 100' fill='none' aria-hidden='true'>
+          <ellipse cx='76' cy='90' rx='54' ry='5' fill='#d2e8e4'/>
+          <rect x='19' y='12' width='112' height='70' rx='14' fill='#e0f3ef' stroke='#9acdc3' strokeWidth='2'/>
+          <rect x='32' y='24' width='86' height='46' rx='8' fill='white'/>
+          {[34,47,60].map((y,i)=><g key={y}><path d={`M43 ${y}h64`} stroke='#b8dcd5' strokeWidth='3' strokeLinecap='round'/><circle cx={[59,91,70][i]} cy={y} r='6' fill={['#e9b64d','#5ca5e1','#168f80'][i]} stroke='white' strokeWidth='2'/></g>)}
+          <path d='M137 10v12m-6-6h12M9 55v10m-5-5h10' stroke='#168f80' strokeWidth='2.5' strokeLinecap='round'/>
+        </svg>
+      </header>
       <TrainingPresetSettings />
-      <div className='card' id='trainingMechanicsSettings'>
-        <div className='list-head'>
-          <h2>{uiText("Training settings")}</h2>
-          <button type='button' id='resetTrainingSettings'>{uiText("Reset settings")}</button>
-        </div>
-        <p className='hint'>{uiText("Reset restores default training and sound settings for the selected study language. Dictionary and history are kept.")}</p>
-        <div className='audio-settings-grid'>
-          <div className='setting-block'>
-            <h3 className='setting-title'>{uiText("Multiple choice")}</h3>
-            <label htmlFor='trainingChoiceMin'>{uiText("Minimum options (4–10)")}</label>
-            <input id='trainingChoiceMin' type='number' min='4' max='10' step='1' defaultValue='5' />
-            <label htmlFor='trainingChoiceMax'>{uiText("Maximum options (4–10)")}</label>
-            <input id='trainingChoiceMax' type='number' min='4' max='10' step='1' defaultValue='8' />
-            <p className='hint'>{uiText("One expected answer and incorrect options. The number is selected within the range.")}</p>
-          </div>
-          <div className='setting-block'>
-            <h3 className='setting-title'>{uiText("Answer tiles")}</h3>
-            <label htmlFor='trainingTileMin'>{uiText("Minimum letters per tile (1–3)")}</label>
-            <input id='trainingTileMin' type='number' min='1' max='3' step='1' defaultValue='2' />
-            <label htmlFor='trainingTileMax'>{uiText("Maximum letters per tile (1–3)")}</label>
-            <input id='trainingTileMax' type='number' min='1' max='3' step='1' defaultValue='3' />
-            <label htmlFor='trainingTileExtras'>{uiText("Extra tiles (0–15)")}</label>
-            <input id='trainingTileExtras' type='number' min='0' max='15' step='1' defaultValue='3' />
-            <p className='hint'>{uiText("All required tiles are kept; extras are added separately. The last fragment may be shorter.")}</p>
-          </div>
-        </div>
-        <div className='setting-block' style={{ marginTop: 12 }}>
-          <h3 className='setting-title'>{uiText("Question types")}</h3>
-          <p className='hint'>{uiText("Uncheck a type to hide it. Saved questions remain in the dictionary.")}</p>
-          <div id='questionTypeVisibility' role='group' aria-label={uiText("Visible question types")}></div>
-          <p id='questionTypeVisibilityStatus' className='hint' role='status'></p>
-        </div>
-        <p id='trainingSettingsStatus' className='hint' role='status'></p>
-      </div>
-
     </section>
   );
 }

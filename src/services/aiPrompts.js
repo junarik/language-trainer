@@ -45,10 +45,11 @@ const QUESTION_REQUIREMENTS = `Use a level appropriate to each word and its exis
 
 // [06. ANSWER REQUIREMENTS]
 function answerRequirements(request) {
-  const typeRules = request.type === 'definition'
+  const hasDefinitions = request.type === 'definition' || request.type === 'mixed';
+  const typeRules = hasDefinitions
     ? 'For a definition, use definitionAnswer as a suggested dictionary-form answer, not an absolute requirement. Prefer it when correct; reuse a suitable existing answer for the same target or correct its spelling or grammatical form when necessary. Use the dictionary form unless a different form is explicitly required by the definition. Keep the selected dictionary term as the expected answer.'
     : '';
-  const languageSpecific = request.language === 'en' && request.type === 'definition'
+  const languageSpecific = request.language === 'en' && hasDefinitions
     ? 'For English definition verbs with a stored “to ” prefix, the bare infinitive may be an accepted alternative. English definition nouns are answered without articles, even when the input has no part-of-speech metadata.'
     : request.language === 'de'
       ? 'Respect German noun capitalization and articles as required by the selected exercise.'
@@ -101,7 +102,7 @@ function outputFormat(request) {
     }]
   };
   return `Return exactly one JSON object with the following keys, no prose and no Markdown fences. Copy requestId, language, type, answerMode, every wordId and mechanic exactly. Each selected wordId must occur exactly once. No additional keys.
-All prompts and explanations must be nonempty and at most 4000 characters each. All answers, alternatives and distractors must be nonempty and at most 300 characters each. Use expectedAnswer for the selected target answer. Put acceptable alternative answers in acceptedAlternatives (up to 10 entries; use [] if none).
+${request.type === 'mixed' ? 'Each input word has an assigned questionType. Follow it when creating its prompt; do not add a questionType field to the response. The top-level type remains mixed.\n' : ''}All prompts and explanations must be nonempty and at most 4000 characters each. All answers, alternatives and distractors must be nonempty and at most 300 characters each. Use expectedAnswer for the selected target answer. Put acceptable alternative answers in acceptedAlternatives (up to 10 entries; use [] if none).
 For multiple-choice questions, choiceCount is the total number of displayed options, including the expected answer. Put only incorrect options in distractors, with exactly choiceCount minus one entries. Do not duplicate any option or include the expected answer or an acceptable alternative in distractors, even with different capitalization.
 Return the JSON as a downloadable .json file if possible, otherwise as plain JSON.
 
@@ -114,7 +115,10 @@ ${JSON.stringify(example, null, 2)}`;
 // Serialize the request last; data cannot alter any of the templates above.
 export function buildAIPrompt(request) {
   const language = LANGUAGES[request.language];
-  const type = QUESTION_TYPES[request.type];
+  const type = request.type === 'mixed' ? {
+    title: 'MIXED QUESTION TYPES',
+    instructions: `Follow each input word's questionType. For gap: ${QUESTION_TYPES.gap.instructions}\n\nFor definition: ${QUESTION_TYPES.definition.instructions}`
+  } : QUESTION_TYPES[request.type];
   return [
     ['01. ROLE', role(language)],
     [`02. QUESTION TYPE — ${type.title}`, type.instructions],

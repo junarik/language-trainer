@@ -1,4 +1,6 @@
-import { validSavedTest } from './savedAITests.js';
+import { validMedals } from './goldMastery.js';
+import { LIBRARY_KEY, validLibrary } from './aiTestLibrary.js';
+import { validSavedTest, validTestQueue, MISTAKE_PRACTICE_MODE } from './savedAITests.js';
 import { STUDY_DATABASES as DATABASES, studyStorageKey as key } from "./studyLanguage.js";
 import { uiText } from "../i18n/index.js";
 import { isQuestionType, migrateStoredWords, combinationError } from './questionTypes.js';
@@ -36,10 +38,12 @@ function validateAttemptResult(r, lang) {
 }
 function validateLanguage(d, lang) {
   assert(obj(d) && Array.isArray(d.words) && Array.isArray(d.testHistory), uiText("Missing data for {0}.", lang));
+  assert(d.testLibrary === undefined || validLibrary(d.testLibrary,lang.toLowerCase()), uiText("Invalid saved test library."));
   uniqueIds(d.words, uiText("{0}: words", lang));
   const terms = new Set();
   for (const w of d.words) {
     assert(text(w.term) && strings(w.tags) && Array.isArray(w.questions) && optionalDate(w.createdAt), uiText("{0}: invalid word {1}.", lang, w.id));
+    assert(validMedals(w.medals), uiText("Invalid word medals."));
     assert(w.extraInfo === undefined || str(w.extraInfo), uiText("{0}: invalid word forms for {1}.", lang, w.term));
     const term = w.term.trim().replace(/\s+/g,' ').toLowerCase();
     assert(!terms.has(term), uiText("{0}: duplicate word {1}.", lang, w.term));
@@ -57,6 +61,9 @@ function validateLanguage(d, lang) {
     // Historical AI records are not consumed by the ordinary statistics UI.
     if (r.mode === 'ai-c1') continue;
     validateAttemptResult(r, lang);
+    if (r.mode === MISTAKE_PRACTICE_MODE) {
+      assert(r.language === lang.toLowerCase() && r.savedTest === undefined && r.reviewRounds === undefined && validTestQueue(r.reviewQueue) && r.total === r.reviewQueue.length && r.answers.every((a,i) => a.term === r.reviewQueue[i].term && ['exact','alternative','wrong'].includes(a.verdict) && a.ok === (a.verdict !== 'wrong')), uiText("{0}: corrupted test {1}.", lang, r.id));
+    }
     if (r.savedTest !== undefined) {
       assert(r.mode === 'ai-training' && validSavedTest(r.savedTest, lang.toLowerCase()) && typeof r.fullAttempt === 'boolean' &&
         (!r.fullAttempt || (r.total === r.savedTest.queue.length && r.answers.every((a,i) => a?.term === r.savedTest.queue[i].term))), uiText("{0}: invalid saved AI test {1}.", lang, r.id));
@@ -86,7 +93,7 @@ export function validateBackup(data) {
     const d = data.languages[lang];
     validateLanguage(d,lang.toUpperCase());
     // Legacy full backups may contain preferences. Never restore them here.
-    result[lang] = {words:d.words,testHistory:d.testHistory};
+    result[lang] = {words:d.words,testHistory:d.testHistory,...(d.testLibrary === undefined ? {} : {testLibrary:d.testLibrary})};
   }
   return {format:FORMAT,version:BACKUP_VERSION,exportedAt:data.exportedAt,languages:result};
 }
@@ -118,12 +125,13 @@ function readDatabase(db) {
   return new Promise((resolve,reject) => {
     const tx = db.transaction(STORES,'readonly');
     const dictionary = tx.objectStore('dictionary').get('current');
+    const library = tx.objectStore('dictionary').get(LIBRARY_KEY);
     const history = tx.objectStore('testHistory').getAll();
-    tx.oncomplete = () => resolve({dictionary:dictionary.result,testHistory:history.result});
+    tx.oncomplete = () => resolve({dictionary:dictionary.result,testHistory:history.result,testLibrary:library.result});
     tx.onabort = () => reject(tx.error || new Error(uiText("Could not read {0}.", db.name)));
   });
 }
-function replaceDatabase(db, dictionary, records) {
+function replaceDatabase(db, dictionary, records, library) {
   checkSchema(db);
   return new Promise((resolve,reject) => {
     const tx = db.transaction(STORES,'readwrite');
@@ -132,6 +140,7 @@ function replaceDatabase(db, dictionary, records) {
     try {
       const d = tx.objectStore('dictionary'), h = tx.objectStore('testHistory');
       if (dictionary === undefined) d.delete('current'); else d.put(dictionary,'current');
+      if (library === undefined) d.delete(LIBRARY_KEY); else d.put(library,LIBRARY_KEY);
       h.clear();
       for (const record of records) h.add(record);
     } catch (error) { tx.abort(); reject(error); }
@@ -139,7 +148,7 @@ function replaceDatabase(db, dictionary, records) {
 }
 function snapshotLanguage(lang, state) {
   if (state.dictionary !== undefined) assert(obj(state.dictionary) && Array.isArray(state.dictionary.words), uiText("Invalid dictionary {0}.", lang));
-  return { words: migrateStoredWords(state.dictionary?.words ?? []).words, testHistory: state.testHistory };
+  return { words: migrateStoredWords(state.dictionary?.words ?? []).words, testHistory: state.testHistory, ...(state.testLibrary === undefined ? {} : {testLibrary:state.testLibrary}) };
 }
 async function readLanguage(lang) {
   const db = await openDatabase(DATABASES[lang]);
@@ -178,14 +187,14 @@ export async function restoreBackup(data, selection, schemaVersion, beforeWrite 
     for (const lang of selected) {
       if (!handles.get(lang)) handles.set(lang, await openDatabase(DATABASES[lang], schemaVersion));
       const d = data.languages[lang];
-      await replaceDatabase(handles.get(lang), { words: d.words }, d.testHistory);
+      await replaceDatabase(handles.get(lang), { words: d.words }, d.testHistory, d.testLibrary);
       committed.push(lang);
     }
   } catch (error) {
     const failures = [];
     for (const lang of committed.reverse()) {
       const old = previous.get(lang);
-      try { await replaceDatabase(handles.get(lang), old.dictionary, old.testHistory); }
+      try { await replaceDatabase(handles.get(lang), old.dictionary, old.testHistory, old.testLibrary); }
       catch { failures.push(lang); }
     }
     if (failures.length) {

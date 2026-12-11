@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validSavedTest, replayable, masteredOnAttempt, mergeMasteredWords, commitSavedAttempt, historyHasRound, reviewRoundsFor } from '../src/services/savedAITests.js';
+import { validSavedTest, replayable, perfectFullAttempt, planSavedAttempt, commitSavedAttempt, historyHasRound, reviewRoundsFor } from '../src/services/savedAITests.js';
+import { awardWordMedals, LIBRARY_KEY } from '../src/services/goldMastery.js';
+import { newLibraryTest, updateLibrary, goldSnapshot } from '../src/services/aiTestLibrary.js';
 import { makeHistoryRecord } from '../src/services/aiSessionProgress.js';
 import { validateBackup } from '../src/services/backup.js';
 const date='2026-12-10T12:00:00.000Z';
@@ -9,31 +11,56 @@ function record(id, verdict='exact', props={}) {
   return makeHistoryRecord({id,testId:'test-1',language:'de',startedAt:date,durationMs:1000,originalQueue:queue,queue,
     answers:[{term:queue[0].term,type:'definition',prompt:queue[0].q.prompt,accepted:queue[0].q.answers,answer:verdict==='exact'?queue[0].term:'other',ok:verdict!=='wrong',verdict}], ...props},date);
 }
-test('only the same fully completed test is eligible for mastery',()=>{
-  const second=record('2');
-  assert.equal(masteredOnAttempt(second,[],'de'),false);
-  assert.equal(masteredOnAttempt(second,[record('1','wrong')],'de'),true);
-  assert.equal(masteredOnAttempt(second,[record('1','wrong',{testId:'test-2'})],'de'),false);
-  assert.equal(masteredOnAttempt(second,[record('1','wrong',{answers:[]})],'de'),false);
-  assert.equal(masteredOnAttempt(second,[record('1','wrong',{fullAttempt:false})],'de'),false);
-  assert.equal(masteredOnAttempt(second,[second],'de'),false);
-  assert.equal(masteredOnAttempt(second,[record('1')],'en'),false);
-  assert.equal(masteredOnAttempt(record('2','alternative'),[record('1')],'de'),false);
+const testBase=newLibraryTest(record('base').savedTest,date);
+const challengeQueue=queue.map(w=>({...w,q:{...w.q,type:'gap',prompt:'Wir müssen diese Möglichkeit ___.',note:'Ein neuer Kontext.'}}));
+function unlockedTest() { return {...testBase,gold:{unlockedAt:date}}; }
+function preparedTest() {return updateLibrary([unlockedTest()],testBase.id,testBase.change,{kind:'gold-queue',queue:challengeQueue},null,date)[0];}
+function goldRecord(id,verdict='exact',props={}) {
+  return record(id,verdict,{testStage:'gold',testRevision:1,originalQueue:challengeQueue,queue:challengeQueue,
+    answers:challengeQueue.map(w=>({term:w.term,type:'gap',prompt:w.q.prompt,accepted:w.q.answers,answer:verdict==='exact'?w.term:'other',ok:verdict!=='wrong',verdict})),...props});
+}
+test('only a perfect full original attempt unlocks Gold; ordinary retakes never promote words',()=>{
+  const first=record('1');
+  assert.equal(perfectFullAttempt(first),true);
+  for(const candidate of [record('2','wrong'),record('2','alternative'),record('2','exact',{answers:[]}),record('2','exact',{fullAttempt:false})]) {
+    assert.equal(perfectFullAttempt(candidate),false);
+    assert.equal(planSavedAttempt([],[],candidate,'de',[testBase]).unlocked,false);
+  }
+  const unlocked=planSavedAttempt([],[],first,'de',[testBase]);
+  assert.equal(unlocked.unlocked,true);assert.equal(unlocked.words.length,0);
+  assert.equal(unlocked.libraryToWrite[0].gold.unlockedAt,date);
+  const repeated=planSavedAttempt([first],[],record('2'),'de',unlocked.libraryToWrite);
+  assert.equal(repeated.mastered,false);assert.equal(repeated.words.length,0);
+  assert.equal(planSavedAttempt([],[],first,'en',[testBase]).unlocked,false);
 });
-test('word merge keeps existing metadata and avoids duplicates on repeat and case differences',()=>{
+test('Gold requires the saved new questions and perfect full result; wrong, yellow, review and wrong revision are ineligible',()=>{
+  const ready=preparedTest();
+  for (const candidate of [goldRecord('2','wrong'),goldRecord('2','alternative'),goldRecord('2','exact',{fullAttempt:false}),goldRecord('2','exact',{answers:[]}),goldRecord('2','exact',{testRevision:2}),record('2','exact',{testStage:'gold'})]) {
+    assert.equal(planSavedAttempt([record('1')],[],candidate,'de',[ready]).mastered,false);
+  }
+  assert.equal(planSavedAttempt([record('1')],[],goldRecord('2'),'de',[unlockedTest()]).mastered,false);
+  const earned=planSavedAttempt([record('1')],[],goldRecord('2'),'de',[ready]);
+  assert.equal(earned.mastered,true);assert.equal(earned.words.length,1);assert.equal(earned.words[0].medals[0].kind,'written');
+  assert.equal(earned.libraryToWrite[0].gold.awardedAt,date);
+  assert.equal(planSavedAttempt(earned.history,earned.words,goldRecord('3'),'de',earned.libraryToWrite).mastered,false);
+});
+test('medals preserve existing metadata and context, with no duplicate words or medals',()=>{
   const old=[{id:'old',term:'In Betracht ziehen',tags:['existing'],partOfSpeech:'phrase',createdAt:date,questions:[{type:'definition',prompt:'old',answers:['old'],note:''}]}];
-  const r=record('2'); const result=mergeMasteredWords(old,r);
-  assert.equal(result.added,0); assert.equal(result.words.length,1);
+  const result=awardWordMedals(old,testBase,date);
+  assert.equal(result.added,0); assert.equal(result.awarded,1); assert.equal(result.words.length,1);
   assert.equal(result.words[0].id,'old'); assert.deepEqual(result.words[0].tags,['existing']);
-  assert.equal(result.words[0].questions.length,2); assert.equal(old[0].questions.length,1);
-  assert.equal(result.words[0].questions[1].sourceTestId,'test-1');
-  assert.equal(mergeMasteredWords(result.words,r).changed,false);
-  const added=mergeMasteredWords([],r); assert.equal(added.added,1);
-  assert.equal(added.words[0].partOfSpeech,'phrase');
+  assert.deepEqual(result.words[0].questions,old[0].questions);
+  assert.equal(result.words[0].medals[0].testId,'test-1');
+  assert.equal(awardWordMedals(result.words,testBase,date).changed,false);
+  const standard={...testBase,queue:queue.map(w=>({...w,q:{...w.q,autoMechanic:'tiles'}}))};
+  const both=awardWordMedals(result.words,standard,date);
+  assert.equal(both.words.length,1);assert.deepEqual(both.words[0].medals.map(m=>m.kind),['written','standard']);
+  const added=awardWordMedals([],testBase,date); assert.equal(added.added,1);
+  assert.equal(added.words[0].partOfSpeech,'phrase');assert.deepEqual(added.words[0].questions,[]);
 });
 test('learning backups retain the replay payload and reject malformed or cross-language test snapshots',()=>{
-  const r=record('2'); const {words}=mergeMasteredWords([],r);
-  const backup={format:'language-trainer-data',version:1,exportedAt:date,languages:{de:{words,testHistory:[record('1'),r]},en:{words:[],testHistory:[]}}};
+  const r=goldRecord('2'); const {words}=awardWordMedals([],testBase,date);
+  const backup={format:'language-trainer-data',version:1,exportedAt:date,languages:{de:{words,testHistory:[record('1'),r],testLibrary:[{...preparedTest(),gold:{...preparedTest().gold,awardedAt:date}}]},en:{words:[],testHistory:[]}}};
   const restored=validateBackup(JSON.parse(JSON.stringify(backup)));
   assert.deepEqual(restored.languages.de,backup.languages.de);
   assert.equal(replayable(restored.languages.de.testHistory[1],'de'),true);
@@ -44,28 +71,29 @@ test('learning backups retain the replay payload and reject malformed or cross-l
 });
 // Controlled asynchronous transaction fixture: pending writes are committed only
 // after all requests succeed, as with a real IndexedDB transaction.
-function database(history=[], words=[], fail=false){
-  const state={history:structuredClone(history),dictionary:{words:structuredClone(words)}};
+function database(history=[], words=[], fail=false, library=[]){
+  const state={history:structuredClone(history),dictionary:{words:structuredClone(words)},library:structuredClone(library)};
   return {state,transaction(stores,mode){
     assert.deepEqual(stores,['testHistory','dictionary']); assert.equal(mode,'readwrite');
     const pending=structuredClone(state); let aborted=false;
     const tx={abort(){aborted=true;queueMicrotask(()=>tx.onabort());},objectStore(name){
       if(name==='testHistory')return {getAll(){const req={result:pending.history.slice()};queueMicrotask(()=>req.onsuccess());return req;},put(r){const i=pending.history.findIndex(old=>old.id===r.id);if(i<0)pending.history.push(structuredClone(r));else pending.history[i]=structuredClone(r);}};
-      return {get(key){assert.equal(key,'current');const req={result:pending.dictionary};queueMicrotask(()=>req.onsuccess());return req;},put(value,key){assert.equal(key,'current');if(fail)throw Error('quota');pending.dictionary=structuredClone(value);}};
+      return {get(key){assert.ok(['current',LIBRARY_KEY].includes(key));const req={result:key==='current'?pending.dictionary:pending.library};queueMicrotask(()=>req.onsuccess());return req;},put(value,key){assert.ok(['current',LIBRARY_KEY].includes(key));if(fail&&key==='current')throw Error('quota');pending[key==='current'?'dictionary':'library']=structuredClone(value);}};
     }};
     setTimeout(()=>{if(!aborted){Object.assign(state,pending);tx.oncomplete();}},0);
     return tx;
   }};
 }
 test('history and promoted dictionary words commit together and duplicate attempt IDs are idempotent',async()=>{
-  const db=database([record('1','wrong')]); const r=record('2');
+  const db=database([record('1')],[],false,[preparedTest()]); const r=goldRecord('2');
   const result=await commitSavedAttempt(db,r,'de');
-  assert.equal(result.mastered,true); assert.equal(db.state.history.length,2); assert.equal(db.state.dictionary.words.length,1);
+  assert.equal(result.mastered,true); assert.equal(db.state.history.length,2); assert.equal(db.state.dictionary.words.length,1);assert.equal(db.state.library[0].gold.awardedAt,date);
   const duplicate=await commitSavedAttempt(db,r,'de'); assert.equal(duplicate.changed,false); assert.equal(db.state.history.length,2);
 });
 test('dictionary write failure does not leave a committed attempt or partial vocabulary',async()=>{
-  const db=database([record('1','wrong')],[],true);
-  await assert.rejects(commitSavedAttempt(db,record('2'),'de'),/quota/);
+  const db=database([record('1')],[],true,[preparedTest()]);
+  await assert.rejects(commitSavedAttempt(db,goldRecord('2'),'de'),/quota/);
+  assert.equal(db.state.library[0].gold.awardedAt,undefined);
   assert.equal(db.state.history.length,1); assert.equal(db.state.dictionary.words.length,0);
 });
 

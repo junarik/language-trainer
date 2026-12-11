@@ -1,0 +1,51 @@
+/* One accent system for library, challenge and reward. No permanent flashing. */
+.library-card.gold-unlocked, .library-detail-header.gold-unlocked {
+  border:1px solid transparent;
+  background:linear-gradient(145deg,#f8faff,#edf3ff 74%,#fff8e4) padding-box,
+    linear-gradient(120deg,#749bdb,#f5d477,#b88b38,#759bd8) border-box;
+  background-size:100% 100%,220% 220%;
+  animation:gold-arrive .55s ease-out both,gold-shimmer 2.2s ease-out both;
+}
+.library-card.gold-unlocked:hover {border-color:transparent;box-shadow:0 6px 20px #335a8a15;}
+.library-gold-header {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;}
+.library-gold-header>div:first-child {min-width:0;flex:1;}
+.test-library .gold-switch {display:flex;align-items:center;gap:7px;min-width:0;padding:7px 9px;border-radius:12px;border:1px solid #d6bd80;background:#fff5da;color:#805e22;text-align:left;flex:none;transition:transform .2s,box-shadow .2s,background .2s;}
+.gold-switch span {display:grid;gap:3px;}
+.gold-switch strong {font-size:12px;line-height:1.2;}
+.gold-switch small {font-size:11px;}
+.gold-switch.unlocked:hover:not(:disabled) {transform:translateY(-2px);box-shadow:0 4px 14px #b58b3240;background:#fff1c4;}
+.gold-switch[aria-pressed=true] {outline:2px solid #547fbc;outline-offset:2px;}
+.test-library .gold-switch.locked {background:#f3f5f7;border-color:#e1e5e9;color:#657180;opacity:1;cursor:default;}
+.gold-medal-art {width:39px;height:44px;flex:none;color:#3768ac;}
+.gold-medal-art.locked {filter:grayscale(1);opacity:.72;}
+.gold-switch.unlocked .gold-medal-art {animation:gold-medal-in .65s cubic-bezier(.2,.8,.2,1) both;}
+.gold-challenge-panel {border:1px solid #d4dfef;border-radius:15px;padding:20px;background:#f6f9ff;display:grid;gap:14px;}
+.gold-challenge-hero {display:flex;align-items:center;justify-content:space-between;gap:16px;}
+.gold-challenge-hero h3 {margin:4px 0;font-size:23px;color:#234679;}
+.gold-challenge-hero p {margin:4px 0;line-height:1.5;}
+.gold-kicker {color:#8a641f;font-size:12px;font-weight:750;letter-spacing:.035em;text-transform:uppercase;}
+.gold-challenge-hero>.gold-medal-art {width:90px;height:100px;}
+.gold-challenge-stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
+.gold-challenge-stats>div {display:grid;gap:5px;padding:12px;border-radius:10px;background:#fff;border:1px solid #e0e7f2;}
+.gold-challenge-stats strong {font-size:24px;color:#284f85;}.gold-challenge-stats span {font-size:12px;color:#5d6877;}
+.gold-reward-note {margin:0;color:#805e22;font-weight:650;}
+.test-library .gold-primary,.gold-result-action,.gold-reward button {background:#2f558e;color:#fff;border-color:#2f558e;}
+.gold-loading {height:5px;overflow:hidden;border-radius:99px;background:#d9e3f3;}
+.gold-loading span {display:block;width:40%;height:100%;border-radius:99px;background:linear-gradient(90deg,#668bc6,#e2ba56,#668bc6);animation:gold-load 1.3s ease-in-out infinite;}
+.gold-question-list>summary {cursor:pointer;color:#28528e;font-weight:650;}.gold-question-list>.library-question {margin-top:10px;background:#fff;}
+.word-medal {position:relative;display:inline-grid;place-items:center;isolation:isolate;width:29px;height:35px;flex:none;vertical-align:middle;color:#88621c;}
+.word-medal::before {position:absolute;content:"";width:23px;height:24px;bottom:0;background:#4373b5;clip-path:polygon(15% 0,85% 0,100% 100%,70% 80%,50% 100%,30% 80%,0 100%);z-index:-1;}
+.word-medal-written::before {background:#8165b0;}
+.word-medal-face {width:26px;height:26px;margin-top:-7px;display:grid;place-items:center;border:1px solid #b78a35;border-radius:50%;background:radial-gradient(circle,#fff2bd 0 55%,#d1a342 57%,#f2d578 75%,#c1943f 100%);font-size:16px;font-weight:700;line-height:1;}
+.word-medal-detail {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;padding:8px 10px;background:#fffbef;border:1px solid #ede1bd;border-radius:8px;}
+.word-medal-detail strong {color:#805e22;}
+.gold-reward:not([hidden]) {display:grid;justify-items:center;gap:7px;padding:24px;margin:12px 0;border-radius:15px;border:1px solid #e3c67d;background:linear-gradient(130deg,#edf3ff,#fff8df);text-align:center;animation:gold-arrive .6s ease-out both;}
+.gold-reward h3,.gold-reward p {margin:0;}.gold-reward h3 {font-size:27px;color:#805e22;}
+.reward-medal {transform:scale(2.4);margin:26px 0;animation:gold-medal-reward .65s ease-out both;}
+@keyframes gold-shimmer {from{background-position:0 0,100% 0}to{background-position:0 0,0 100%}}
+@keyframes gold-arrive {from{opacity:0;transform:translateY(5px);filter:saturate(.6)}to{opacity:1;transform:translateY(0);filter:saturate(1)}}
+@keyframes gold-medal-in {from{transform:scale(.8) rotate(-12deg)}to{transform:scale(1) rotate(0)}}
+@keyframes gold-medal-reward {from{opacity:0;transform:scale(1.3) rotate(-15deg)}to{opacity:1;transform:scale(2.4) rotate(0)}}
+@keyframes gold-load {0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
+@media (max-width:560px) {.library-gold-header{flex-wrap:wrap}.gold-challenge-panel{padding:14px}.gold-challenge-hero>.gold-medal-art{width:63px;height:72px}.gold-challenge-stats>div{padding:8px}.gold-switch strong{font-size:11px}}
+@media (prefers-reduced-motion:reduce) {.library-card.gold-unlocked,.library-detail-header.gold-unlocked,.gold-switch,.gold-switch.unlocked .gold-medal-art,.gold-reward,.reward-medal,.gold-loading span{animation:none;transition:none}.gold-loading span{width:100%}.gold-switch.unlocked:hover:not(:disabled){transform:none}}

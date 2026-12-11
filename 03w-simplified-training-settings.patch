@@ -1,0 +1,719 @@
+diff --git a/public/legacy/main.js b/public/legacy/main.js
+index e63d6ab..6cb79b8 100644
+--- a/public/legacy/main.js
++++ b/public/legacy/main.js
+@@ -5,7 +5,7 @@ window.languageTrainer = Object.freeze({ showTab, startAI: startLibraryAI, readT
+   if (!db) throw new Error(uiText("Dictionary is not loaded yet."));
+   const state = await dbOperation('dictionary', 'readonly', store => store.get('current'));
+   if (!Array.isArray(state?.words)) throw new Error(uiText("Could not read the dictionary."));
+-  return { language: LANGUAGE, words: state.words, parts: partOfSpeechOptions(), mechanics: { ...trainingMechanics } };
++  return { language: LANGUAGE, words: state.words, parts: partOfSpeechOptions() };
+ } });
+ // Запуск програми після завантаження script.js, audio.js.
+ 
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index 640c54d..8739853 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -79,9 +79,6 @@ function normalizeHiddenTypes(ids) {
+   // Keep at least one visible question type for existing preferences.
+   return hidden.length === Object.keys(TYPES).length ? hidden.slice(1) : hidden
+ }
+-function availableTypes(selected) {
+-  return Object.entries(TYPES).filter(([id]) => id === selected || !hiddenQuestionTypes.has(id))
+-}
+ const examples = [
+   [
+     'to fix / remedy',
+@@ -506,7 +503,6 @@ async function initializeStorage () {
+       } catch {}
+       if (!hasVisibility) {
+         for (const id of normalizeHiddenTypes(state.types.filter(t => t?.archived || t?.deleted).map(t => t.id))) hiddenQuestionTypes.add(id)
+-        syncQuestionTypeVisibility()
+         if (hiddenQuestionTypes.size) saveDifficultySettings()
+       }
+     }
+@@ -930,69 +926,11 @@ function uniqueOptions (values) {
+   }
+   return out
+ }
+-// User-configurable training mechanics (separate for each language).
+-const TRAINING_MECHANICS_KEY = languageKey('language-trainer-mechanics-v1')
+-const TRAINING_DEFAULTS = Object.freeze({ choiceMin: 5, choiceMax: 8, tileMin: 2, tileMax: 3, tileExtras: 3 })
+-const trainingMechanics = { ...TRAINING_DEFAULTS }
+-function clampTraining(value, min, max, fallback) {
+-  const n = value === '' || value == null ? NaN : Number(value)
+-  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback
+-}
+-function normalizeTraining(p = {}) {
+-  const choiceMin = clampTraining(p.choiceMin, 4, 10, 5)
+-  const tileMin = clampTraining(p.tileMin, 1, 3, 2)
+-  return { choiceMin,
+-    choiceMax: Math.max(choiceMin, clampTraining(p.choiceMax, 4, 10, 8)),
+-    tileMin, tileMax: Math.max(tileMin, clampTraining(p.tileMax, 1, 3, 3)),
+-    tileExtras: clampTraining(p.tileExtras, 0, 15, 3) }
+-}
++// Fixed tile defaults; old mechanics preferences remain readable in backups.
++const trainingMechanics = Object.freeze({ tileMin: 2, tileMax: 3, tileExtras: 3 })
+ function randomTrainingCount(min, max) {
+   return min + Math.floor(Math.random() * (max - min + 1))
+ }
+-const trainingFields = { choiceMin: 'trainingChoiceMin', choiceMax: 'trainingChoiceMax',
+-  tileMin: 'trainingTileMin', tileMax: 'trainingTileMax', tileExtras: 'trainingTileExtras' }
+-function syncTrainingFields() {
+-  for (const [key, id] of Object.entries(trainingFields)) $(id).value = String(trainingMechanics[key])
+-  $('trainingChoiceMax').min = String(trainingMechanics.choiceMin)
+-  $('trainingTileMax').min = String(trainingMechanics.tileMin)
+-}
+-function saveTrainingMechanics() {
+-  try { localStorage.setItem(TRAINING_MECHANICS_KEY, JSON.stringify(trainingMechanics)) }
+-  catch { $('trainingSettingsStatus').textContent = uiText("Could not save settings in this browser."); return false }
+-  return true
+-}
+-function initTrainingMechanics() {
+-  try {
+-    const saved = JSON.parse(localStorage.getItem(TRAINING_MECHANICS_KEY) || 'null')
+-    if (saved && typeof saved === 'object') Object.assign(trainingMechanics, normalizeTraining(saved))
+-  } catch {}
+-  syncTrainingFields()
+-  for (const id of Object.values(trainingFields)) $(id).addEventListener('change', () => {
+-    const draft = Object.fromEntries(Object.entries(trainingFields).map(([k, field]) => [k, $(field).value]))
+-    // If the user lowers a maximum below its minimum, lower the minimum too.
+-    if (id === 'trainingChoiceMax' && Number(draft.choiceMax) < Number(draft.choiceMin)) draft.choiceMin = draft.choiceMax
+-    if (id === 'trainingTileMax' && Number(draft.tileMax) < Number(draft.tileMin)) draft.tileMin = draft.tileMax
+-    Object.assign(trainingMechanics, normalizeTraining(draft))
+-    syncTrainingFields()
+-    if (saveTrainingMechanics()) $('trainingSettingsStatus').textContent = uiText("Saved.")
+-  })
+-  $('resetTrainingSettings').addEventListener('click', () => {
+-    if (startedAt !== null) { $('trainingSettingsStatus').textContent = uiText("Finish the current test first."); return }
+-    if (!confirm(uiText("Reset shared training settings for the selected study language? Mode preferences, sound, dictionary and history will remain."))) return
+-    Object.assign(trainingMechanics, TRAINING_DEFAULTS)
+-    syncTrainingFields()
+-    const saved = saveTrainingMechanics()
+-    hiddenQuestionTypes.clear()
+-    syncQuestionTypeVisibility()
+-    $('questionTypeVisibilityStatus').textContent = ''
+-    savedRoundPreferences = { ...DEFAULT_ROUND_PREFERENCES }
+-    saveDifficultySettings()
+-    render()
+-    saveWorkspace()
+-    if (saved) $('trainingSettingsStatus').textContent = uiText("Default settings for the selected study language restored.")
+-  })
+-}
+-initTrainingMechanics()
+ 
+ function choiceOptions (w) {
+   return shuffled([answersFor(w, w.q)[0], ...w.q.distractors])
+@@ -1242,49 +1180,6 @@ function restoreDifficultySettings () {
+   } catch {}
+ }
+ restoreDifficultySettings()
+-function syncQuestionTypeVisibility() {
+-  for (const input of $('questionTypeVisibility').querySelectorAll('input'))
+-    input.checked = !hiddenQuestionTypes.has(input.value)
+-}
+-function initQuestionTypeVisibility() {
+-  const root = $('questionTypeVisibility')
+-  for (const [id, type] of Object.entries(TYPES)) {
+-    const label = element('label', '', 'sound-toggle')
+-    const input = document.createElement('input')
+-    input.type = 'checkbox'
+-    input.value = id
+-    label.append(input, typeIcon(id), document.createTextNode(type.label))
+-    root.append(label)
+-    input.addEventListener('change', () => {
+-      const status = $('questionTypeVisibilityStatus')
+-      if (writeBusy || startedAt !== null) {
+-        syncQuestionTypeVisibility()
+-        status.textContent = uiText("Wait until saving or the current AI test is complete.")
+-        return
+-      }
+-      if (!input.checked && availableTypes().length <= 1) {
+-        syncQuestionTypeVisibility()
+-        status.textContent = uiText("Keep at least one question type visible.")
+-        return
+-      }
+-      const wasHidden = hiddenQuestionTypes.has(id)
+-      if (input.checked) hiddenQuestionTypes.delete(id)
+-      else hiddenQuestionTypes.add(id)
+-      if (!saveDifficultySettings()) {
+-        if (wasHidden) hiddenQuestionTypes.add(id)
+-        else hiddenQuestionTypes.delete(id)
+-        syncQuestionTypeVisibility()
+-        status.textContent = uiText("Could not save settings.")
+-        return
+-      }
+-      render()
+-      syncQuestionTypeVisibility()
+-      status.textContent = input.checked ? uiText("Type available again.") : uiText("Type hidden. Saved questions and history are unchanged.")
+-    })
+-  }
+-  syncQuestionTypeVisibility()
+-}
+-initQuestionTypeVisibility()
+ function shuffled (arr) {
+   const a = [...arr]
+   for (let i = a.length - 1; i > 0; i--) {
+diff --git a/src/components/training/TrainingPresetGrid.jsx b/src/components/training/TrainingPresetGrid.jsx
+index 04fcf07..8f59162 100644
+--- a/src/components/training/TrainingPresetGrid.jsx
++++ b/src/components/training/TrainingPresetGrid.jsx
+@@ -4,7 +4,7 @@ import { TRAINING_PRESETS, presetAvailability } from '../../services/trainingPre
+ import TrainingArtwork from './TrainingArtwork.jsx';
+ import TrainingGenerationStatus from './TrainingGenerationStatus.jsx';
+ 
+-export default function TrainingPresetGrid({ source, configs, busy, onGenerate, onSettings, connected, onConnect, manualCount = null, generation, onCancel, onManual, children }) {
++export default function TrainingPresetGrid({ source, configs, dictionaryParts = [], busy, onGenerate, onSettings, connected, onConnect, manualCount = null, generation, onCancel, onManual, children }) {
+   return <>
+     <header className="training-hero">
+       <div><div className="training-eyebrow"><span aria-hidden="true">✧</span><h2>{uiText('AI Training')}</h2>{source && <span className="badge">{source.language.toUpperCase()}</span>}</div>
+@@ -18,7 +18,7 @@ export default function TrainingPresetGrid({ source, configs, busy, onGenerate,
+     <div className="training-preset-grid">
+       {TRAINING_PRESETS.map(p => {
+         const config = configs[p.id];
+-        const available = source ? (manualCount ?? presetAvailability(p.id, config, source.words)) : 0;
++        const available = source ? (manualCount ?? presetAvailability(p.id, config, source.words, new Date(), dictionaryParts)) : 0;
+         const count = manualCount === null ? Math.min(config.count, available) : available;
+         const status = generation?.id === p.id ? generation : null;
+         const loading = status?.phase === 'loading';
+diff --git a/src/components/training/TrainingPresetSettings.jsx b/src/components/training/TrainingPresetSettings.jsx
+index 07c1d8a..2931c8d 100644
+--- a/src/components/training/TrainingPresetSettings.jsx
++++ b/src/components/training/TrainingPresetSettings.jsx
+@@ -1,6 +1,6 @@
+ import React, { useState } from 'react';
+-import { uiText, partOfSpeechOptions } from '../../i18n/index.js';
+-import { AI_TYPES, AI_MODES, AI_PERIODS, AI_MAX_WORDS } from '../../services/aiTraining.js';
++import { uiText } from '../../i18n/index.js';
++import { AI_TYPES, AI_MODES, AI_PERIODS, AI_MAX_WORDS, DEFAULT_AI_CHOICE_COUNT } from '../../services/aiTraining.js';
+ import { TRAINING_PRESETS, readPresets, savePreset, normalizePreset } from '../../services/trainingPresets.js';
+ import TrainingArtwork from './TrainingArtwork.jsx';
+ 
+@@ -8,34 +8,22 @@ function PresetForm({ preset, initial }) {
+   const [draft, setDraft] = useState(initial);
+   const [status, setStatus] = useState('');
+   const [error, setError] = useState(false);
+-  const id = `preset-${preset.id}`;
+   const update = (key, value) => { setDraft(old => ({ ...old, [key]: value })); setStatus(''); setError(false); };
+-  const standard = ['standard', 'mixed'].includes(draft.answerMode);
+-  const ownRange = draft.choiceMin !== null;
+-  const valid = Number.isInteger(draft.count) && draft.count >= 1 && draft.count <= AI_MAX_WORDS && (!standard || !ownRange || (Number.isInteger(draft.choiceMin) && Number.isInteger(draft.choiceMax) && draft.choiceMin >= 4 && draft.choiceMax <= 10 && draft.choiceMin <= draft.choiceMax));
++  const valid = Number.isInteger(draft.count) && draft.count >= 1 && draft.count <= AI_MAX_WORDS;
+   function persist(value) {
+     try { setDraft(savePreset(preset.id, value)); setStatus(uiText('Saved.')); setError(false); }
+     catch { setStatus(uiText('Could not save settings in this browser.')); setError(true); }
+   }
+   const select = (key, label, options) => <label>{label}<select value={draft[key]} onChange={e => update(key, e.target.value)}>{Object.entries(options).map(([v, text]) => <option key={v} value={v}>{text}</option>)}</select></label>;
+   return <form className="preset-form" onSubmit={e => { e.preventDefault(); if (valid) persist(draft); }}>
+-    <p className="hint settings-source-hint">{uiText('Word count, dates and parts of speech apply only when using the dictionary.')}</p>
++    <p className="hint settings-source-hint">{uiText('Word count and dates apply only when using the dictionary.')}</p>
+     <div className="preset-form-grid">
+       <label>{uiText('Number of words')}<input type="number" min="1" max={AI_MAX_WORDS} step="1" required value={Number.isNaN(draft.count) ? '' : draft.count} onChange={e => update('count', e.target.valueAsNumber)} /></label>
+       {preset.id === 'new' ? <div><strong>{uiText('Exercise type')}</strong><p>{AI_TYPES.gap} + {AI_TYPES.definition}</p></div> : select('type', uiText('Exercise type'), AI_TYPES)}
+       <div><strong>{uiText('Answer mode')}</strong><p>{preset.id === 'new' ? uiText('Multiple choice + answer tiles') : AI_MODES.typed}</p></div>
+       {select('period', uiText('Word creation period'), AI_PERIODS)}
+     </div>
+-    <fieldset className="preset-parts"><legend>{uiText('Parts of speech')}</legend><p className="hint">{uiText('All parts of speech, including unspecified.')}</p>
+-      <div className="preset-chips"><button type="button" aria-pressed={!draft.parts.length} onClick={() => update('parts', [])}>{uiText('All')}</button>
+-        {partOfSpeechOptions().map(([part, label]) => <button key={part} type="button" aria-pressed={draft.parts.includes(part)} onClick={() => update('parts', draft.parts.includes(part) ? draft.parts.filter(p => p !== part) : [...draft.parts, part])}>{label}</button>)}</div>
+-    </fieldset>
+-    {standard && <fieldset className="preset-range"><legend>{uiText('Multiple choice')}</legend>
+-      <label className="sound-toggle"><input type="checkbox" checked={ownRange} onChange={e => {setDraft(old => ({...old, choiceMin:e.target.checked ? 5 : null, choiceMax:e.target.checked ? 8 : null}));setStatus('');}} /> {uiText('Use a custom answer option range')}</label>
+-      {ownRange && <div className="preset-form-grid"><label htmlFor={`${id}-min`}>{uiText('Minimum options (4–10)')}<input id={`${id}-min`} type="number" min="4" max="10" step="1" required value={Number.isNaN(draft.choiceMin) ? '' : draft.choiceMin} onChange={e => update('choiceMin', e.target.valueAsNumber)} /></label>
+-        <label htmlFor={`${id}-max`}>{uiText('Maximum options (4–10)')}<input id={`${id}-max`} type="number" min="4" max="10" step="1" required value={Number.isNaN(draft.choiceMax) ? '' : draft.choiceMax} onChange={e => update('choiceMax', e.target.valueAsNumber)} /></label></div>}
+-      {!ownRange && <p className="hint">{uiText('Uses the general multiple-choice settings.')}</p>}
+-    </fieldset>}
++    {preset.id === 'new' && <div className="settings-choice-note"><strong>{uiText('Multiple choice')}</strong><span>{uiText('{0} answer options: one correct answer and three incorrect options.', DEFAULT_AI_CHOICE_COUNT)}</span></div>}
+     <div className="actions preset-form-actions"><button type="button" onClick={() => persist(normalizePreset(preset.id))}>{uiText('Reset to defaults')}</button><button type="submit" className="primary" disabled={!valid}>{uiText('Save')}</button><span className={error ? 'bad' : 'muted'} role="status">{status}</span></div>
+   </form>;
+ }
+diff --git a/src/components/training/TrainingWordSource.jsx b/src/components/training/TrainingWordSource.jsx
+index 76ccdd9..4b0ee41 100644
+--- a/src/components/training/TrainingWordSource.jsx
++++ b/src/components/training/TrainingWordSource.jsx
+@@ -1,10 +1,10 @@
+ import React, { useRef } from 'react';
+ import ManualWordRows from './ManualWordRows.jsx';
+-import { uiText } from '../../i18n/index.js';
++import { uiText, partOfSpeechOptions } from '../../i18n/index.js';
+ import { AI_MAX_WORDS } from '../../services/aiTraining.js';
+ import { WORD_IMAGE_ACCEPT } from '../../services/wordImageImport.js';
+ 
+-export default function TrainingWordSource({ mode, onMode, draft, onDraft, count, error, busy, language, connected, photoBusy, photoError, photoNotice, onImage }) {
++export default function TrainingWordSource({ mode, onMode, dictionaryParts = [], onDictionaryParts, draft, onDraft, count, error, busy, language, connected, photoBusy, photoError, photoNotice, onImage }) {
+   const imageInput = useRef(null);
+   const manual = mode === 'manual';
+   return <section className="training-word-source" aria-labelledby="training-word-source-title">
+@@ -13,6 +13,15 @@ export default function TrainingWordSource({ mode, onMode, draft, onDraft, count
+       <button type="button" aria-pressed={!manual} disabled={busy} onClick={() => onMode('dictionary')}>{uiText('From dictionary')}</button>
+       <button type="button" aria-pressed={manual} disabled={busy} onClick={() => onMode('manual')}>{uiText('Enter new words')}</button>
+     </div>
++    {!manual && <fieldset className="training-dictionary-parts" disabled={busy}>
++      <legend>{uiText('Parts of speech')}</legend>
++      <p className="hint">{uiText('Choose which parts of speech to include in this test.')}</p>
++      <div className="preset-chips">
++        <button type="button" aria-pressed={!dictionaryParts.length} onClick={() => onDictionaryParts([])}>{uiText('All')}</button>
++        {partOfSpeechOptions().map(([part, label]) => <button key={part} type="button" aria-pressed={dictionaryParts.includes(part)}
++          onClick={() => onDictionaryParts(dictionaryParts.includes(part) ? dictionaryParts.filter(p => p !== part) : [...dictionaryParts, part])}>{label}</button>)}
++      </div>
++    </fieldset>}
+     {manual && <div className="training-source-input">
+       <div className="training-source-heading">
+         <div id="training-manual-words-label" className="training-source-label">{uiText('Words and expressions')}</div>
+diff --git a/src/components/training/training-presets.css b/src/components/training/training-presets.css
+index bffc0ee..2d95293 100644
+--- a/src/components/training/training-presets.css
++++ b/src/components/training/training-presets.css
+@@ -25,11 +25,6 @@
+ .preset-form-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+ .preset-form-grid label {display:block;min-width:0;}
+ .preset-form-grid :is(input,select) {display:block;width:100%;margin-top:5px;}
+-.preset-form fieldset {border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0;margin:16px 0;}
+-.preset-form legend {font-weight:650;padding:0 5px;}
+-.preset-form .preset-chips {display:flex;flex-wrap:wrap;gap:6px;}
+-.preset-form .preset-chips button {font-size:12px;padding:7px 10px;min-height:34px;}
+-.preset-form .preset-chips button[aria-pressed=true] {background:var(--green-soft);color:var(--green-dark);border-color:#b5dcd5;}
+ .preset-form-actions {justify-content:flex-end;align-items:center;flex-wrap:wrap;}
+ #aiTraining .ai-flow-heading {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;}
+ #aiTraining .ai-flow-heading h2 {margin:0;}
+@@ -62,3 +57,11 @@
+ .training-image-hint {margin:0 0 10px;}
+ .training-image-status {margin:6px 0 10px;font-size:13px;color:var(--green-dark);}
+ .training-image-status.bad {color:var(--red);}
++
++.training-dictionary-parts {min-width:0;margin:14px 0 0;padding:12px 0 0;border:0;border-top:1px solid var(--line);}
++.training-dictionary-parts legend {padding:0 6px 0 0;font-weight:650;font-size:14px;}
++.training-dictionary-parts .hint {margin:0 0 8px;}
++.training-dictionary-parts .preset-chips {display:flex;flex-wrap:wrap;gap:6px;}
++.trainer-shell .training-dictionary-parts button {font-size:12px;padding:7px 10px;min-height:34px;transition:background .18s ease,border-color .18s ease,color .18s ease;}
++.trainer-shell .training-dictionary-parts button[aria-pressed=true] {background:var(--green-soft);color:var(--green-dark);border-color:#b5dcd5;}
++@media (prefers-reduced-motion:reduce) {.trainer-shell .training-dictionary-parts button {transition:none;}}
+diff --git a/src/i18n/de.js b/src/i18n/de.js
+index bfe9f6b..06e65eb 100644
+--- a/src/i18n/de.js
++++ b/src/i18n/de.js
+@@ -1,5 +1,8 @@
+ // Interface messages. English keys are the source of truth.
+ export default Object.freeze({
++  "Word count and dates apply only when using the dictionary.": "Wortanzahl und Zeitraum gelten nur bei Verwendung des Wörterbuchs.",
++  "{0} answer options: one correct answer and three incorrect options.": "{0} Antwortoptionen: eine richtige Antwort und drei falsche Optionen.",
++  "Choose which parts of speech to include in this test.": "Wähle die Wortarten für diesen Test aus.",
+   "The main AI practice mode: varied questions, multiple choice and answer tiles.": "Der Standardmodus: abwechslungsreiche Fragen, Auswahlantworten und Antwortbausteine.",
+   "Finish or discard the unfinished mistake review before deleting this attempt.": "Beende oder verwirf die offene Fehlerwiederholung, bevor du diesen Versuch löschst.",
+   "Standard Practice": "Standardtraining",
+diff --git a/src/i18n/uk.js b/src/i18n/uk.js
+index 9a831a4..7f20b29 100644
+--- a/src/i18n/uk.js
++++ b/src/i18n/uk.js
+@@ -1,5 +1,8 @@
+ // Interface messages. English keys are the source of truth.
+ export default Object.freeze({
++  "Word count and dates apply only when using the dictionary.": "Кількість слів і період застосовуються лише під час вибору зі словника.",
++  "{0} answer options: one correct answer and three incorrect options.": "{0} варіанти відповіді: одна правильна відповідь і три неправильні.",
++  "Choose which parts of speech to include in this test.": "Обери частини мови для цього тесту.",
+   "The main AI practice mode: varied questions, multiple choice and answer tiles.": "Основний режим AI-навчання: різні запитання, вибір відповіді та складання із частин.",
+   "Finish or discard the unfinished mistake review before deleting this attempt.": "Заверши або скасуй незакінчене повторення помилок, перш ніж видаляти цю спробу.",
+   "Standard Practice": "Звичайна практика",
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+index f934855..c349ec6 100644
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -32,7 +32,7 @@ export function loadLegacy() {
+           legacyUrl.searchParams.set('trainingSession', '6');
+           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
+           legacyUrl.searchParams.set('i18n', '1');
+-          legacyUrl.searchParams.set('settingsPages', '3');
++          legacyUrl.searchParams.set('settingsPages', '4');
+           legacyUrl.searchParams.set('testLibrary', '3');
+           legacyUrl.searchParams.set('mistakeReview', '1');
+           script.src = legacyUrl.href;
+diff --git a/src/pages/AITraining.jsx b/src/pages/AITraining.jsx
+index fe9ac7b..639762c 100644
+--- a/src/pages/AITraining.jsx
++++ b/src/pages/AITraining.jsx
+@@ -25,6 +25,7 @@ export default function AITraining() {
+   const [source, setSource] = useState(null);
+   const [configs, setConfigs] = useState(readPresets);
+   const [wordSource, setWordSource] = useState('dictionary');
++  const [dictionaryParts, setDictionaryParts] = useState([]);
+   const [manualDraft, setManualDraft] = useState('');
+   const [photoBusy, setPhotoBusy] = useState(false);
+   const [photoError, setPhotoError] = useState('');
+@@ -88,7 +89,7 @@ export default function AITraining() {
+       if (!current()) return;
+       setSource(metadata(data));
+       const latest = readPresets();setConfigs(latest);
+-      const config = presetRequestOptions(presetId, latest[presetId], data.mechanics);
++      const config = presetRequestOptions(presetId, latest[presetId], dictionaryParts);
+       const options = {...config,language:data.language,requestId:globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`};
+       const next = manual ? makeManualTrainingRequest(manualInput.words, options) : makeAIRequest(data.words, options);
+       requestRef.current = next;setRequest(next);
+@@ -173,10 +174,11 @@ export default function AITraining() {
+       <div className="ai-training training-home">
+         <TrainingPresetGrid manualCount={manual ? manualInput.words.length : null}
+           connected={connection.connected} onConnect={()=>window.languageTrainer.showTab('settings')}
+-          source={source} configs={configs} busy={busy || photoBusy || hasPaused} onGenerate={generate}
++          source={source} configs={configs} dictionaryParts={dictionaryParts} busy={busy || photoBusy || hasPaused} onGenerate={generate}
+           generation={generation} onCancel={cancelGeneration} onManual={useManualGeneration}
+           onSettings={() => {window.languageTrainer.showTab('trainingSettings');document.getElementById('trainingSettings')?.scrollIntoView?.({block:'start'});}}>
+           <TrainingWordSource mode={wordSource} onMode={setWordSource} draft={manualDraft}
++            dictionaryParts={dictionaryParts} onDictionaryParts={setDictionaryParts}
+             onDraft={setManualDraft} count={manualInput.words.length} error={manualInput.error}
+             busy={busy || photoBusy} language={source?.language}
+             connected={connection.connected} photoBusy={photoBusy} photoError={photoError} photoNotice={photoNotice}
+diff --git a/src/pages/TrainingSettings.jsx b/src/pages/TrainingSettings.jsx
+index 30194d9..67f1282 100644
+--- a/src/pages/TrainingSettings.jsx
++++ b/src/pages/TrainingSettings.jsx
+@@ -3,7 +3,6 @@ import React from 'react';
+ import TrainingPresetSettings from '../components/training/TrainingPresetSettings.jsx';
+ import './training-settings.css';
+ 
+-// Keep the mechanics controls mounted: the legacy runtime initializes them once.
+ export default function TrainingSettings() {
+   return (
+     <section id='trainingSettings' role='tabpanel' aria-labelledby='trainingSettingsTab' hidden>
+@@ -18,44 +17,6 @@ export default function TrainingSettings() {
+         </svg>
+       </header>
+       <TrainingPresetSettings />
+-      <details className='card settings-advanced' id='trainingMechanicsSettings'>
+-        <summary><span><strong>{uiText("Advanced settings")}</strong><small>{uiText("Shared answer mechanics and dictionary context display")}</small></span><span className='settings-chevron' aria-hidden='true'>⌄</span></summary>
+-        <div className='settings-advanced-content'>
+-        <div className='list-head'>
+-          <h3>{uiText("Shared settings")}</h3>
+-          <button type='button' id='resetTrainingSettings'>{uiText("Reset settings")}</button>
+-        </div>
+-        <p className='hint'>{uiText("Reset restores shared training settings for the selected study language. Mode preferences, sound, dictionary and history are kept.")}</p>
+-        <div className='audio-settings-grid'>
+-          <div className='setting-block'>
+-            <h3 className='setting-title'>{uiText("Multiple choice")}</h3>
+-            <label htmlFor='trainingChoiceMin'>{uiText("Minimum options (4–10)")}</label>
+-            <input id='trainingChoiceMin' type='number' min='4' max='10' step='1' defaultValue='5' />
+-            <label htmlFor='trainingChoiceMax'>{uiText("Maximum options (4–10)")}</label>
+-            <input id='trainingChoiceMax' type='number' min='4' max='10' step='1' defaultValue='8' />
+-            <p className='hint'>{uiText("One expected answer and incorrect options. The number is selected within the range.")}</p>
+-          </div>
+-          <div className='setting-block'>
+-            <h3 className='setting-title'>{uiText("Answer tiles")}</h3>
+-            <label htmlFor='trainingTileMin'>{uiText("Minimum letters per tile (1–3)")}</label>
+-            <input id='trainingTileMin' type='number' min='1' max='3' step='1' defaultValue='2' />
+-            <label htmlFor='trainingTileMax'>{uiText("Maximum letters per tile (1–3)")}</label>
+-            <input id='trainingTileMax' type='number' min='1' max='3' step='1' defaultValue='3' />
+-            <label htmlFor='trainingTileExtras'>{uiText("Extra tiles (0–15)")}</label>
+-            <input id='trainingTileExtras' type='number' min='0' max='15' step='1' defaultValue='3' />
+-            <p className='hint'>{uiText("All required tiles are kept; extras are added separately. The last fragment may be shorter.")}</p>
+-          </div>
+-        </div>
+-        <div className='setting-block' style={{ marginTop: 12 }}>
+-          <h3 className='setting-title'>{uiText("Dictionary context display")}</h3>
+-          <p className='hint'>{uiText("Mark old question types as hidden in the dictionary. This does not change AI generation.")}</p>
+-          <div id='questionTypeVisibility' role='group' aria-label={uiText("Visible question types")}></div>
+-          <p id='questionTypeVisibilityStatus' className='hint' role='status'></p>
+-        </div>
+-        <p id='trainingSettingsStatus' className='hint' role='status'></p>
+-        </div>
+-      </details>
+-
+     </section>
+   );
+ }
+diff --git a/src/pages/training-settings.css b/src/pages/training-settings.css
+index a6c303b..0ae6ed1 100644
+--- a/src/pages/training-settings.css
++++ b/src/pages/training-settings.css
+@@ -1,4 +1,4 @@
+-/* Mode selection and progressive disclosure, shared across study languages. */
++/* Mode selection, shared across study languages. */
+ .settings-page-hero {display:flex;align-items:center;justify-content:space-between;gap:18px;padding:8px 0 18px;}
+ .settings-page-hero p {color:var(--muted);margin:0;line-height:1.5;}
+ .settings-hero-art {width:clamp(88px,19%,150px);height:auto;flex:none;}
+@@ -20,14 +20,9 @@
+ .settings-source-hint {margin:14px 0 12px;padding:10px 12px;background:#f3f6f7;border-radius:8px;}
+ .settings-mode-panel .preset-form {padding-bottom:0;}
+ .settings-mode-panel .preset-form-grid > div p {margin:6px 0 0;}
+-.settings-advanced > summary {display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer;list-style:none;}
+-.settings-advanced > summary::-webkit-details-marker {display:none;}
+-.settings-advanced > summary strong,.settings-advanced > summary small {display:block;}
+-.settings-advanced > summary strong {font-size:16px;}
+-.settings-advanced > summary small {color:var(--muted);margin-top:5px;font-weight:400;}
+-.settings-chevron {font-size:24px;color:var(--green-dark);transition:transform .2s ease;}
+-.settings-advanced[open] .settings-chevron {transform:rotate(180deg);}
+-.settings-advanced[open] .settings-advanced-content {border-top:1px solid var(--line);margin-top:16px;padding-top:16px;animation:settings-panel-enter .24s ease both;}
+ @keyframes settings-panel-enter {from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+ @media (max-width:620px) {.settings-mode-grid{grid-template-columns:1fr;}.trainer-shell .settings-mode-choice{min-height:104px;}.settings-mode-art{width:72px;}}
+-@media (prefers-reduced-motion:reduce) {.trainer-shell .settings-mode-choice,.settings-mode-art,.settings-chevron{transition:none;}.trainer-shell .settings-mode-choice:hover,.settings-mode-choice:hover .settings-mode-art{transform:none;}.settings-mode-panel:not([hidden]),.settings-advanced[open] .settings-advanced-content{animation:none;}}
++@media (prefers-reduced-motion:reduce) {.trainer-shell .settings-mode-choice,.settings-mode-art{transition:none;}.trainer-shell .settings-mode-choice:hover,.settings-mode-choice:hover .settings-mode-art{transform:none;}.settings-mode-panel:not([hidden]){animation:none;}}
++
++.settings-choice-note {display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:16px 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fafbfc;}
++.settings-choice-note span {color:var(--muted);font-size:13px;}
+diff --git a/src/services/aiTraining.js b/src/services/aiTraining.js
+index bb9aad1..07e4e2e 100644
+--- a/src/services/aiTraining.js
++++ b/src/services/aiTraining.js
+@@ -3,6 +3,7 @@ import { uiText } from "../i18n/index.js";
+ // Preserve the existing public import path; prompt templates live separately.
+ export { buildAIPrompt } from './aiPrompts.js';
+ export const AI_MAX_WORDS = 100;
++export const DEFAULT_AI_CHOICE_COUNT = 4;
+ export const AI_MAX_IMPORT_BYTES = 2 * 1024 * 1024;
+ export const AI_TYPES = Object.freeze({ gap: uiText("Missing word"), definition: uiText("Word definition"), mixed: uiText("Mixed question types") });
+ export const AI_MODES = Object.freeze({ standard: uiText("Multiple choice"), tiles: uiText("Answer tiles"), mixed: uiText("All"), typed: uiText("Written recall") });
+@@ -71,7 +72,7 @@ export function randomAIWords(words, count, random = Math.random) {
+   }
+   return pool.slice(0, take);
+ }
+-export function makeAIRequest(words, { language, type, parts, period, count, requestId, answerMode = 'standard', choiceMin = 5, choiceMax = 8 }, now = new Date(), random = Math.random) {
++export function makeAIRequest(words, { language, type, parts, period, count, requestId, answerMode = 'standard', choiceMin = DEFAULT_AI_CHOICE_COUNT, choiceMax = DEFAULT_AI_CHOICE_COUNT }, now = new Date(), random = Math.random) {
+   if (!['de', 'en'].includes(language) || !Object.hasOwn(AI_TYPES, type) || typeof requestId !== 'string' || !requestId) throw new Error(uiText("Invalid generation parameters."));
+   if (!Object.hasOwn(AI_MODES, answerMode) || !Number.isInteger(choiceMin) || !Number.isInteger(choiceMax) || choiceMin < 4 || choiceMax > 10 || choiceMin > choiceMax) throw new Error(uiText("Invalid answer mode parameters."));
+   const selected = randomAIWords(eligibleAIWords(words, { parts, period }, now), count, random);
+diff --git a/src/services/trainingPresets.js b/src/services/trainingPresets.js
+index d9cbd5f..2afb785 100644
+--- a/src/services/trainingPresets.js
++++ b/src/services/trainingPresets.js
+@@ -1,12 +1,12 @@
+-import { AI_MAX_WORDS, AI_TYPES, AI_PERIODS, eligibleAIWords } from './aiTraining.js';
++import { AI_MAX_WORDS, AI_TYPES, AI_PERIODS, eligibleAIWords, DEFAULT_AI_CHOICE_COUNT } from './aiTraining.js';
+ import { partOfSpeechOptions } from '../i18n/index.js';
+ 
+ // Presets are UI preferences, not vocabulary or test data. Stable IDs are
+ // shared across interface locales and study languages.
+ export const PRESET_STORAGE_KEY = 'language-trainer-presets-v1';
+-const base = { count: 10, type: 'gap', answerMode: 'standard', period: 'all', parts: [], choiceMin: null, choiceMax: null };
++const base = { count: 10, type: 'gap', answerMode: 'standard', period: 'all' };
+ const preset = (id, name, description, changes = {}, available = true) => Object.freeze({
+-  id, name, description, available, defaults: Object.freeze({ ...base, ...changes, parts: Object.freeze([]) })
++  id, name, description, available, defaults: Object.freeze({ ...base, ...changes })
+ });
+ export const TRAINING_PRESETS = Object.freeze([
+   preset('new', 'Standard Practice', 'The main AI practice mode: varied questions, multiple choice and answer tiles.', { count: 15, type: 'mixed', answerMode: 'mixed', period: 'month' }),
+@@ -20,17 +20,13 @@ export function normalizePreset(id, value = {}) {
+   const defaults = byId.get(id)?.defaults;
+   if (!defaults) throw new RangeError('Unknown training preset');
+   if (!value || typeof value !== 'object') value = {};
+-  const rangeValid = intIn(value.choiceMin, 4, 10) && intIn(value.choiceMax, value.choiceMin, 10);
+   return {
+     count: intIn(value.count, 1, AI_MAX_WORDS) ? value.count : defaults.count,
+     // Mode identity is a constraint, not a preference. Old stored settings
+     // must not turn Standard Practice into a single-format or typed exercise.
+     type: id === 'new' ? 'mixed' : Object.hasOwn(AI_TYPES, value.type) ? value.type : defaults.type,
+     answerMode: defaults.answerMode,
+-    period: Object.hasOwn(AI_PERIODS, value.period) ? value.period : defaults.period,
+-    parts: Array.isArray(value.parts) ? [...new Set(value.parts.filter(part => validParts.has(part)))] : [],
+-    choiceMin: rangeValid ? value.choiceMin : null,
+-    choiceMax: rangeValid ? value.choiceMax : null
++    period: Object.hasOwn(AI_PERIODS, value.period) ? value.period : defaults.period
+   };
+ }
+ export function readPresets(storage) {
+@@ -45,13 +41,14 @@ export function savePreset(id, value, storage = globalThis.localStorage) {
+   storage.setItem(PRESET_STORAGE_KEY, JSON.stringify(all));
+   return all[id];
+ }
+-export function presetRequestOptions(id, config, mechanics = {}) {
++// Parts of speech belong to the current dictionary selection, not saved presets.
++export function presetRequestOptions(id, config, parts = []) {
+   if (!byId.get(id)?.available) throw new RangeError('Unavailable training preset');
+   const normalized = normalizePreset(id, config);
+-  const validGeneralRange = intIn(mechanics.choiceMin, 4, 10) && intIn(mechanics.choiceMax, mechanics.choiceMin, 10);
+-  return { ...normalized, choiceMin: normalized.choiceMin ?? (validGeneralRange ? mechanics.choiceMin : 5), choiceMax: normalized.choiceMax ?? (validGeneralRange ? mechanics.choiceMax : 8) };
++  const selectedParts = Array.isArray(parts) ? [...new Set(parts.filter(part => validParts.has(part)))] : [];
++  return { ...normalized, parts: selectedParts, choiceMin: DEFAULT_AI_CHOICE_COUNT, choiceMax: DEFAULT_AI_CHOICE_COUNT };
+ }
+-export function presetAvailability(id, config, words, now = new Date()) {
++export function presetAvailability(id, config, words, now = new Date(), parts = []) {
+   if (!byId.get(id)?.available) return 0;
+-  return eligibleAIWords(words, normalizePreset(id, config), now).length;
++  return eligibleAIWords(words, presetRequestOptions(id, config, parts), now).length;
+ }
+diff --git a/tests/ai-training.test.mjs b/tests/ai-training.test.mjs
+index be0c982..5ee1dfd 100644
+--- a/tests/ai-training.test.mjs
++++ b/tests/ai-training.test.mjs
+@@ -51,7 +51,7 @@ test('choice mode defaults to actual configured choice range; prompt carries per
+   assert.match(buildAIPrompt(r),/choiceCount is the total number of displayed options/);assert.equal(parse(r)[0].distractors.length,9);
+ });
+ test('tiles, typed and mixed modes are planned before prompting',()=>{
+-  for(const mode of ['tiles','typed','mixed']){const r=request('gap',words,'de',mode);const qs=parse(r);assert.equal(r.answerMode,mode);assert.ok(qs.every(q=>q.mechanic==='standard'?q.distractors.length===4:q.distractors.length===0));
++  for(const mode of ['tiles','typed','mixed']){const r=request('gap',words,'de',mode);const qs=parse(r);assert.equal(r.answerMode,mode);assert.ok(qs.every(q=>q.mechanic==='standard'?q.distractors.length===3:q.distractors.length===0));
+   assert.deepEqual(new Set(qs.map(q=>q.mechanic)),new Set(mode==='mixed'?['standard','tiles']:[mode]));}
+ });
+ test('reject mismatched mode, per-question mechanic, duplicate and accepted options, wrong counts',()=>{
+@@ -189,7 +189,7 @@ test('valid non-target answers are separate from multiple-choice options', () =>
+     prompt: 'A state of extreme tiredness. (Noun, singular)',
+     expectedAnswer: 'exhaustion',
+     acceptedAlternatives: ['fatigue'],
+-    distractors: ['excitement', 'relaxation', 'confidence', 'satisfaction']
++    distractors: ['excitement', 'relaxation', 'confidence']
+   });
+   const q = makeAIQueue(r, JSON.stringify(result))[0].q;
+   assert.deepEqual(q.answers, ['exhaustion', 'fatigue']);
+@@ -280,3 +280,12 @@ test('a mixed test can be saved, replayed and regenerate a concrete question wit
+     }
+   }
+ });
++
++test('new requests default to four options regardless of random selection', () => {
++  for (const language of ['en','de']) for (const random of [()=>0,()=>0.99]) {
++    const r = makeAIRequest(words,{language,type:'mixed',answerMode:'mixed',count:5,requestId:'default-four'},now,random);
++    assert.ok(r.words.some(w=>w.mechanic==='standard'));
++    assert.ok(r.words.every(w=>w.choiceCount===(w.mechanic==='standard'?4:0)));
++    assert.ok(parse(r).every(q=>q.distractors.length===(q.mechanic==='standard'?3:0)));
++  }
++});
+diff --git a/tests/combined-questions.test.mjs b/tests/combined-questions.test.mjs
+index 7a8ff79..afd3529 100644
+--- a/tests/combined-questions.test.mjs
++++ b/tests/combined-questions.test.mjs
+@@ -33,7 +33,7 @@ function legacy(isEn = false) {
+     section('function validPhoto (', 'function showAnswerFormHint ('),
+     section('function question (', 'function starterQuestions ('),
+     section('function cleanQuestion (', 'function upgrade ('),
+-    section('function answersFor (', '// User-configurable training mechanics'),
++    section('function answersFor (', '// Fixed tile defaults'),
+     section('function normalize (', 'function check (')
+   ].join('\n'), ctx);
+   return ctx;
+diff --git a/tests/dashboard-layout.test.mjs b/tests/dashboard-layout.test.mjs
+index eabfefa..7183b8e 100644
+--- a/tests/dashboard-layout.test.mjs
++++ b/tests/dashboard-layout.test.mjs
+@@ -90,7 +90,8 @@ test('general and training settings are separate mounted pages with unique contr
+   assert.match(training, /<TrainingPresetSettings \/>/);
+   assert.doesNotMatch(general, /<TrainingPresetSettings/);
+   for (const id of ['trainingChoiceMin', 'trainingChoiceMax', 'trainingTileMin', 'trainingTileMax', 'trainingTileExtras', 'resetTrainingSettings', 'questionTypeVisibility']) {
+-    assert.ok(training.includes(`id='${id}'`), id);
++    assert.ok(!training.includes(`id='${id}'`), id);
++    assert.ok(!legacy.includes(`$('${id}')`), id);
+     assert.ok(!general.includes(`id='${id}'`), id);
+   }
+   for (const id of ['answerSound', 'celebrationSound', 'effectVolume']) {
+@@ -102,9 +103,11 @@ test('general and training settings are separate mounted pages with unique contr
+ });
+ 
+ 
+-test('settings use illustrated mode selectors and keep advanced legacy controls mounted',()=>{
++test('settings use illustrated mode selectors without advanced legacy controls',()=>{
+   const page=read('src/pages/TrainingSettings.jsx'),modes=read('src/components/training/TrainingPresetSettings.jsx');
+-  assert.match(page, /<details className='card settings-advanced' id='trainingMechanicsSettings'>/);
++  assert.doesNotMatch(page, /settings-advanced|trainingMechanicsSettings/);
++  assert.doesNotMatch(modes, /preset-parts|choiceMin|choiceMax/);
++  assert.match(modes, /DEFAULT_AI_CHOICE_COUNT/);
+   assert.match(modes,/aria-pressed=\{selected === p.id\}/);
+   assert.match(modes,/hidden=\{selected !== p.id\}/);
+   assert.match(modes,/<TrainingArtwork kind=\{p.id\}/);
+@@ -113,6 +116,15 @@ test('settings use illustrated mode selectors and keep advanced legacy controls
+   assert.doesNotMatch(read('src/styles.css'),/^h1::before /m);
+   assert.match(read('src/pages/MyTests.jsx'),/className="workspace-page-title"/);
+   assert.match(read('src/pages/ReviewMistakes.jsx'),/className="workspace-page-title"/);
+-  const reset=legacy.slice(legacy.indexOf("$('resetTrainingSettings').addEventListener"),legacy.indexOf('initTrainingMechanics()\n'));
+-  assert.ok(reset.length>0);assert.doesNotMatch(reset,/saveSoundSettings|updateSoundControls/);
++});
++
++test('parts of speech are available only in dictionary source and used by both preview and generation', () => {
++  const source = read('src/components/training/TrainingWordSource.jsx');
++  const page = read('src/pages/AITraining.jsx');
++  const grid = read('src/components/training/TrainingPresetGrid.jsx');
++  assert.match(source, /\{!manual && <fieldset className="training-dictionary-parts" disabled=\{busy\}/);
++  assert.match(source, /onDictionaryParts\(\[\]\)/);
++  assert.match(page, /presetRequestOptions\(presetId, latest\[presetId\], dictionaryParts\)/);
++  assert.match(page, /onDictionaryParts=\{setDictionaryParts\}/);
++  assert.match(grid, /presetAvailability\(p.id, config, source.words, new Date\(\), dictionaryParts\)/);
+ });
+diff --git a/tests/manual-training-words.test.mjs b/tests/manual-training-words.test.mjs
+index b696c3d..07c5223 100644
+--- a/tests/manual-training-words.test.mjs
++++ b/tests/manual-training-words.test.mjs
+@@ -26,7 +26,7 @@ test('all available presets use every explicit word, independently of dictionary
+   const presets=readPresets({getItem:()=>null});
+   for(const language of ['en','de']) for(const preset of TRAINING_PRESETS.filter(p=>p.available)) {
+     const words=parseManualTrainingWords(language==='de'?'die Voraussetzung\nin Betracht ziehen\nberücksichtigen':'the house\ntake into account\novercome');
+-    const options=presetRequestOptions(preset.id,{...presets[preset.id],count:1,parts:['verb'],period:'today',choiceMin:4,choiceMax:4});
++    const options=presetRequestOptions(preset.id,{...presets[preset.id],count:1,period:'today',choiceMin:8,choiceMax:10},['verb']);
+     const request=makeManualTrainingRequest(words,{...options,language,requestId:`${language}-${preset.id}`},now,()=>0);
+     assert.deepEqual(request.words.map(w=>w.term),words.map(w=>w.term));
+     assert.equal(request.answerMode,options.answerMode);
+diff --git a/tests/training-presets.test.mjs b/tests/training-presets.test.mjs
+index 87849dc..467694a 100644
+--- a/tests/training-presets.test.mjs
++++ b/tests/training-presets.test.mjs
+@@ -22,14 +22,14 @@ test('defaults match each mode and malformed preferences fall back safely', () =
+   const presets=readPresets(s);
+   assert.equal(presets.new.type,'mixed'); assert.equal(presets.new.answerMode,'mixed'); assert.equal(presets.written.answerMode,'typed');
+   assert.equal(presets.new.period,'month'); assert.equal(presets.new.count,15);
+-  assert.deepEqual(normalizePreset('new',{ count:101,type:'bad',answerMode:'bad',period:'bad',parts:['verb','nope','verb'],choiceMin:9,choiceMax:4}), {...presets.new,parts:['verb']});
++  assert.deepEqual(normalizePreset('new',{ count:101,type:'bad',answerMode:'bad',period:'bad',parts:['verb','nope','verb'],choiceMin:9,choiceMax:4}), presets.new);
+   assert.equal(readPresets({getItem(){throw Error('blocked')}}).written.count,10);
+ });
+ test('legacy preferences keep selection filters but cannot override mode mechanics', () => {
+   const s=storage();s.setItem(PRESET_STORAGE_KEY,JSON.stringify({quick:{count:5},mixed:{count:25},new:{count:7,type:'gap',answerMode:'typed',parts:['noun']},written:{count:9,answerMode:'standard',type:'definition'}}));
+   const p=readPresets(s);
+   assert.deepEqual(Object.keys(p),['new','written']);
+-  assert.equal(p.new.count,7);assert.equal(p.new.type,'mixed');assert.equal(p.new.answerMode,'mixed');assert.deepEqual(p.new.parts,['noun']);
++  assert.equal(p.new.count,7);assert.equal(p.new.type,'mixed');assert.equal(p.new.answerMode,'mixed');assert.equal(p.new.parts,undefined);
+   assert.equal(p.written.count,9);assert.equal(p.written.answerMode,'typed');assert.equal(p.written.type,'definition');
+ });
+ test('mode preferences persist independently, and resetting one does not reset another', () => {
+@@ -40,15 +40,16 @@ test('mode preferences persist independently, and resetting one does not reset a
+   savePreset('new',normalizePreset('new'),s);
+   assert.equal(readPresets(s).new.count,15);assert.equal(readPresets(s).written.count,25);
+ });
+-test('per-mode choice count overrides or inherits the general choice settings', () => {
+-  assert.equal(presetRequestOptions('new',{}, {choiceMin:6,choiceMax:9}).choiceMin,6);
+-  const options=presetRequestOptions('new',{choiceMin:4,choiceMax:4},{choiceMin:6,choiceMax:9});
+-  assert.equal(options.choiceMin,4);assert.equal(options.choiceMax,4);
+-  assert.equal(presetRequestOptions('new',{}, {choiceMin:9,choiceMax:4}).choiceMin,5);
++test('all new multiple choice requests use four options, ignoring old settings', () => {
++  for (const id of ['new','written']) {
++    const options = presetRequestOptions(id,{choiceMin:8,choiceMax:10},{choiceMin:6,choiceMax:9});
++    assert.equal(options.choiceMin,4);assert.equal(options.choiceMax,4);
++    assert.deepEqual(options.parts,[]);
++  }
+ });
+ test('availability reflects each mode’s date and part of speech filters', () => {
+   assert.equal(presetAvailability('new',{},words,now),2);
+-  assert.equal(presetAvailability('written',{parts:['noun']},words,now),1);
++  assert.equal(presetAvailability('written',{},words,now,['noun']),1);
+   assert.equal(presetAvailability('written',{period:'today'},words,now),0);
+ });
+ test('both presets use the shared AI request and nine-block prompt for both study languages', () => {
+@@ -58,6 +59,7 @@ test('both presets use the shared AI request and nine-block prompt for both stud
+     assert.equal(request.words.length,p.id==='new'?2:3);
+     assert.equal([...buildAIPrompt(request).matchAll(/^\[0[1-9]\. /gm)].length,9);
+     if(p.id==='new') {
++      assert.ok(request.words.every(w=>w.choiceCount === (w.mechanic==='standard'?4:0)));
+       assert.deepEqual(new Set(request.words.map(w=>w.mechanic)),new Set(['standard','tiles']));
+       assert.deepEqual(new Set(request.words.map(w=>w.questionType)),new Set(['gap','definition']));
+     }
+@@ -70,3 +72,16 @@ test('all mode names and descriptions are localized without changing preset IDs'
+     assert.notEqual(translate('de',key),translate('uk',key));
+   }
+ });
++
++test('current dictionary selection is shared by preview and generated requests, not saved settings', () => {
++  const saved = normalizePreset('written',{parts:['verb']});
++  assert.equal(presetAvailability('written',saved,words,now),3);
++  for (const p of TRAINING_PRESETS) {
++    const options = presetRequestOptions(p.id,{},['noun','noun','invalid']);
++    assert.deepEqual(options.parts,['noun']);
++    const count = presetAvailability(p.id,{},words,now,['noun']);
++    const request = makeAIRequest(words,{...options,language:'de',requestId:'filtered'},now,()=>0);
++    assert.equal(count,request.words.length);assert.equal(count,1);
++    assert.equal(request.words[0].partOfSpeech,'noun');
++  }
++});
+diff --git a/tests/training-session.test.mjs b/tests/training-session.test.mjs
+index b5cb83b..1b976c6 100644
+--- a/tests/training-session.test.mjs
++++ b/tests/training-session.test.mjs
+@@ -73,7 +73,7 @@ function runtime(language = 'de', settings = {}) {
+   run([
+     section('// The live round uses a local checkpoint', 'function openDatabase ('),
+     section('function showTab (', 'const DIFFICULTY_SETTINGS'),
+-    section('const DIFFICULTY_SETTINGS', 'function syncQuestionTypeVisibility()'),
++    section('const DIFFICULTY_SETTINGS', 'function shuffled ('),
+     section('function snapshotAIRound (', 'let delayTimer'),
+     section('async function finish (', '// Analytics are derived'),
+     section('const WORKSPACE_KEY', 'let switchingLanguage = false'),

@@ -1,0 +1,216 @@
+diff --git a/README.md b/README.md
+index ce66a72..a2f4f3c 100644
+--- a/README.md
++++ b/README.md
+@@ -1,98 +1,98 @@
+-# Language Trainer — міграція на React, етап 1
+-
+-Це **проміжна версія**, а не завершене переписування. Джерело — архів `language-trainer-step-2.zip`. Уся статична розмітка перенесена в JSX-компоненти. Навігація використовує стан React, але старі контролери все ще керують вмістом сторінок через DOM, зберігають дані та виконують навчальні алгоритми. Не перемикай вкладки через демонтування компонентів: старі контролери очікують, що всі вкладки постійно присутні в DOM.
+-
+-## Запуск у VS Code
+-
+-Встанови Node.js 22 LTS (або сумісну новішу версію). Розпакуй архів, відкрий папку з `package.json` у VS Code і виконай в терміналі:
+-
+-```sh
+-npm install
+-npm run dev
+-```
+-
+-Відкрий адресу, яку покаже Vite (зазвичай http://localhost:5173/). Для збірки і локальної перевірки зібраної версії:
+-
+-```sh
+-npm run build
+-npm run preview
+-```
+-
+-Результат збірки лежить у `dist/`. Не відкривай вихідний `index.html` подвійним кліком: його тепер обробляє Vite. Не додавай `node_modules/` до Git. Після першого `npm install` збережи `package-lock.json` у репозиторії.
+-
+-## Структура
+-
+-| Файл | Відповідальність |
+-| --- | --- |
+-| `index.html` | Точка монтування React |
+-| `src/main.jsx` | Запуск React |
+-| `src/App.jsx` | Загальна композиція сторінок і початкова ініціалізація |
+-| `src/components/Navigation.jsx` | Навігація, стан активної вкладки |
+-| `src/components/Header.jsx` | Шапка і кнопки DE/EN (логіка перемикання ще стара) |
+-| `src/components/DailySidebar.jsx` | Розмітка щоденної статистики |
+-| `src/services/questionTypes.js` | Стандартні типи запитань, визначені в коді |
+-| `src/pages/Dictionary.jsx` | Розмітка словника: пошук, фільтри та перегляд контексту |
+-| `src/learning-context.css` | Стилі частин мови, збереженого контексту, AI-підказок і комбінованих завдань |
+-| `src/pages/AITraining.jsx` | Налаштування AI-тесту, промпт та імпорт JSON |
+-| `src/components/TrainingSession.jsx` | Інтерфейс проходження AI-тесту та результату |
+-| `src/services/aiTraining.js` | Вибірка слів, запит до AI, валідація та адаптація JSON до черги |
+-| `src/services/aiPrompts.js` | Текст AI-промптів |
+-| `src/pages/History.jsx` | Розмітка історії |
+-| `src/pages/Progress.jsx` | Розмітка графіків і списку вивчених слів |
+-| `src/pages/Settings.jsx` | Розмітка налаштувань |
+-| `src/styles.css` | Початковий CSS без змін |
+-| `src/loadLegacy.js` | Тимчасовий адаптер для завантаження старих контролерів |
+-| `public/legacy/script.js` | Словник, IndexedDB, тести, історія, статистика, мови |
+-| `public/legacy/audio.js` | Звукові ефекти, налаштування гучності |
+-| `public/legacy/main.js` | Ініціалізація даних і міст навігації |
+-
+-## AI Training — єдиний режим навчання (етап 02)
+-
+-- `AITraining.jsx` формує промпт та імпортує JSON; `TrainingSession.jsx` відображає імпортовану сесію. `public/legacy/script.js` запускає лише AI-чергу, повторення використовує ті самі завдання.
+-- Сторінку ручного тестування, фільтри, локальний підбір відповідей та адаптивний режим видалено. Збережена затримка показу варіантів поки підтримується з попередніх налаштувань; налаштування механік залишено до етапу 04.
+-- IndexedDB та історичні записи не змінено. Статистика обчислюється з наявних записів; AI-результати поки не зберігаються. Старі резервні копії залишаються сумісними.
+-- Старі параметри ручного тесту не використовуються; під час наступного збереження налаштувань записуються лише актуальні параметри. Звуки відповідей та ідеального результату залишено; музику адаптивного тесту видалено.
+-- Регресійні перевірки: `node --test tests/*.test.mjs`. Для перевірки збірки: `npm run build`.
+-
+-## Словник як база знань (етап 03)
+-
+-- Словник показує вже збережені слова. Ручне додавання та редагування метаданих видалено; створення слів у майбутніх AI-тестах ще не реалізовано. Слова без запитань залишаються доступними для AI Training.
+-- Запитання, їхні компоненти, фото, відповіді, альтернативи, підказки та пояснення в наявних записах залишаються контекстом для AI. У картці слова їх можна переглядати, але не редагувати чи перемикати активність.
+-- Пошук, фільтри й повні резервні копії у налаштуваннях залишаються доступними. Окремий імпорт та експорт словника видалено. Схема IndexedDB і формат резервних копій не змінюються; не потрібно очищати базу або виконувати нову міграцію. Видалення слова, як і раніше, є окремою явно підтвердженою дією; історія не видаляється.
+-- Нові AI-завдання залишаються у поточній сесії до реалізації збережених тестів. Зв’язки між запитаннями та тестами, редагування тестів і перехід зі словника до тесту — наступні етапи, не фіктивні посилання в поточній версії.
+-- Регресійні перевірки етапу: `node --test tests/*.test.mjs`. Після застосування перевірити пошук, фільтрацію, перегляд контексту, резервні копії, обидві мови й генерацію/проходження AI-тесту.
+-
+-## Мінімалістичний інтерфейс (етап 03C)
+-
+-- `App.jsx` розміщує навігацію ліворуч; усі чотири вкладки залишаються змонтованими. `dashboard.css` відповідає за розкладку, палітру та адаптивний інтерфейс. На вузьких екранах навігація переходить у верхню панель.
+-- `TrainingSession.jsx` відображає запитання та відповіді у двох колонках (на мобільних — вертикально), а відгук і дії — у нижній панелі. Під час активного тесту звичайна навігація й статистика приховані; кнопка «До словника» залишає тест відкритим, не завершуючи його.
+-- `SessionProgress.jsx` отримує лише стан запитань через подію `trainer:round-progress`. Індикатори не є кнопками: порядок проходження, перевірка, жовті альтернативи, повторення та підрахунок результатів залишаються під контролем існуючого рушія. Збережені тести, закладки та довільна навігація між запитаннями не додаються.
+-- Схеми даних і формат AI JSON не змінено. Виправлено застаріле звернення до поля `term` на старті після видалення редактора словника.
+-- Перевірки: `node --test tests/*.test.mjs`; перед публікацією також `npm run build` і `npm run dev`.
+-
+-## Як продовжити міграцію
+-
+-1. Виділити сховище IndexedDB і чисті алгоритми в ES-модулі з явними import/export.
+-2. Перенести мовний режим і спільний стан до React.
+-3. Переносити контролери вкладок окремо: спочатку Settings, потім Dictionary, AI Training, History. Кожну вкладку перевіряти окремо.
+-4. Прибрати DOM-обробники старої вкладки перед тим, як передати управління React. Не дозволяти двом системам одночасно змінювати ті самі елементи.
+-5. Після перенесення всіх контролерів прибрати `public/legacy/` і `loadLegacy.js`.
+-
+-## Git і дані
+-
+-Рекомендовано працювати в окремій гілці `react-migration`. Не замінюй робочу версію на GitHub Pages, поки не перевіриш збірку. Для публікації React/Vite на GitHub Pages потрібно розгортати вміст `dist/`, а не вихідний `index.html`. Vite налаштований на відносні шляхи до ресурсів (`base: "./"`). У цьому архіві немає автоматичного workflow розгортання.
+-
+-IndexedDB: версія 1, сховища dictionary і testHistory. Перед оновленням зроби резервну копію; не видаляй наявні бази у браузері. Інший origin (наприклад localhost замість github.io) має незалежне сховище. Порожній словник при локальному тестуванні не означає втрату слів на старому сайті. Дані IndexedDB не знаходяться в Git. За можливості зроби резервну копію даних перед зміною опублікованої версії.
+-
+-## Перевірки, виконані при підготовці
+-
+-- Синтаксис 12 JSX-файлів перевірено через TypeScript transpileModule; синтаксис старих контролерів — через `node --check`.
+-- Усі початкові 228 HTML ID збережено (222 явні у JSX та 6 згенерованих навігацією).
+-- `audio.js` і CSS побайтово ідентичні етапу 2. У `script.js` змінено тільки навігаційні обробники; у `main.js` додано міст до React.
+-- Встановлення пакетів npm у середовищі підготовки недоступне (DNS EAI_AGAIN). Повноцінну Vite-збірку не виконано. Спроба браузерної перевірки також заблокована політикою середовища. Тому сумісність виконання і зовнішній вигляд ще не підтверджені.
+-
+-Перед публікацією перевір: додавання/редагування/видалення слів, збереження після оновлення сторінки, DE/EN, тест і запис результату, статистику, звук і музику. Особливо перевір, що зміни у формах не скидаються при переходах між вкладками.
+-
++# Language Trainer — міграція на React, етап 1
++
++Це **проміжна версія**, а не завершене переписування. Джерело — архів `language-trainer-step-2.zip`. Уся статична розмітка перенесена в JSX-компоненти. Навігація використовує стан React, але старі контролери все ще керують вмістом сторінок через DOM, зберігають дані та виконують навчальні алгоритми. Не перемикай вкладки через демонтування компонентів: старі контролери очікують, що всі вкладки постійно присутні в DOM.
++
++## Запуск у VS Code
++
++Встанови Node.js 22 LTS (або сумісну новішу версію). Розпакуй архів, відкрий папку з `package.json` у VS Code і виконай в терміналі:
++
++```sh
++npm install
++npm run dev
++```
++
++Відкрий адресу, яку покаже Vite (зазвичай http://localhost:5173/). Для збірки і локальної перевірки зібраної версії:
++
++```sh
++npm run build
++npm run preview
++```
++
++Результат збірки лежить у `dist/`. Не відкривай вихідний `index.html` подвійним кліком: його тепер обробляє Vite. Не додавай `node_modules/` до Git. Після першого `npm install` збережи `package-lock.json` у репозиторії.
++
++## Структура
++
++| Файл | Відповідальність |
++| --- | --- |
++| `index.html` | Точка монтування React |
++| `src/main.jsx` | Запуск React |
++| `src/App.jsx` | Загальна композиція сторінок і початкова ініціалізація |
++| `src/components/Navigation.jsx` | Навігація, стан активної вкладки |
++| `src/components/Header.jsx` | Шапка і кнопки DE/EN (логіка перемикання ще стара) |
++| `src/components/DailySidebar.jsx` | Розмітка щоденної статистики |
++| `src/services/questionTypes.js` | Стандартні типи запитань, визначені в коді |
++| `src/pages/Dictionary.jsx` | Розмітка словника: пошук, фільтри та перегляд контексту |
++| `src/learning-context.css` | Стилі частин мови, збереженого контексту, AI-підказок і комбінованих завдань |
++| `src/pages/AITraining.jsx` | Налаштування AI-тесту, промпт та імпорт JSON |
++| `src/components/TrainingSession.jsx` | Інтерфейс проходження AI-тесту та результату |
++| `src/services/aiTraining.js` | Вибірка слів, запит до AI, валідація та адаптація JSON до черги |
++| `src/services/aiPrompts.js` | Текст AI-промптів |
++| `src/pages/History.jsx` | Розмітка історії |
++| `src/pages/Progress.jsx` | Розмітка графіків і списку вивчених слів |
++| `src/pages/Settings.jsx` | Розмітка налаштувань |
++| `src/styles.css` | Початковий CSS без змін |
++| `src/loadLegacy.js` | Тимчасовий адаптер для завантаження старих контролерів |
++| `public/legacy/script.js` | Словник, IndexedDB, тести, історія, статистика, мови |
++| `public/legacy/audio.js` | Звукові ефекти, налаштування гучності |
++| `public/legacy/main.js` | Ініціалізація даних і міст навігації |
++
++## AI Training — єдиний режим навчання (етап 02)
++
++- `AITraining.jsx` формує промпт та імпортує JSON; `TrainingSession.jsx` відображає імпортовану сесію. `public/legacy/script.js` запускає лише AI-чергу, повторення використовує ті самі завдання.
++- Сторінку ручного тестування, фільтри, локальний підбір відповідей та адаптивний режим видалено. Збережена затримка показу варіантів поки підтримується з попередніх налаштувань; налаштування механік залишено до етапу 04.
++- IndexedDB та історичні записи не змінено. Статистика обчислюється з наявних записів; AI-результати поки не зберігаються. Старі резервні копії залишаються сумісними.
++- Старі параметри ручного тесту не використовуються; під час наступного збереження налаштувань записуються лише актуальні параметри. Звуки відповідей та ідеального результату залишено; музику адаптивного тесту видалено.
++- Регресійні перевірки: `node --test tests/*.test.mjs`. Для перевірки збірки: `npm run build`.
++
++## Словник як база знань (етап 03)
++
++- Словник показує вже збережені слова. Ручне додавання та редагування метаданих видалено; створення слів у майбутніх AI-тестах ще не реалізовано. Слова без запитань залишаються доступними для AI Training.
++- Запитання, їхні компоненти, фото, відповіді, альтернативи, підказки та пояснення в наявних записах залишаються контекстом для AI. У картці слова їх можна переглядати, але не редагувати чи перемикати активність.
++- Пошук, фільтри й повні резервні копії у налаштуваннях залишаються доступними. Окремий імпорт та експорт словника видалено. Схема IndexedDB і формат резервних копій не змінюються; не потрібно очищати базу або виконувати нову міграцію. Видалення слова, як і раніше, є окремою явно підтвердженою дією; історія не видаляється.
++- Нові AI-завдання залишаються у поточній сесії до реалізації збережених тестів. Зв’язки між запитаннями та тестами, редагування тестів і перехід зі словника до тесту — наступні етапи, не фіктивні посилання в поточній версії.
++- Регресійні перевірки етапу: `node --test tests/*.test.mjs`. Після застосування перевірити пошук, фільтрацію, перегляд контексту, резервні копії, обидві мови й генерацію/проходження AI-тесту.
++
++## Мінімалістичний інтерфейс (етап 03C)
++
++- `App.jsx` розміщує навігацію ліворуч; усі чотири вкладки залишаються змонтованими. `dashboard.css` відповідає за розкладку, палітру та адаптивний інтерфейс. На вузьких екранах навігація переходить у верхню панель.
++- `TrainingSession.jsx` відображає запитання та відповіді у двох колонках (на мобільних — вертикально), а відгук і дії — у нижній панелі. Під час активного тесту звичайна навігація й статистика приховані; кнопка «До словника» залишає тест відкритим, не завершуючи його.
++- `SessionProgress.jsx` отримує лише стан запитань через подію `trainer:round-progress`. Індикатори не є кнопками: порядок проходження, перевірка, жовті альтернативи, повторення та підрахунок результатів залишаються під контролем існуючого рушія. Збережені тести, закладки та довільна навігація між запитаннями не додаються.
++- Схеми даних і формат AI JSON не змінено. Виправлено застаріле звернення до поля `term` на старті після видалення редактора словника.
++- Перевірки: `node --test tests/*.test.mjs`; перед публікацією також `npm run build` і `npm run dev`.
++
++## Як продовжити міграцію
++
++1. Виділити сховище IndexedDB і чисті алгоритми в ES-модулі з явними import/export.
++2. Перенести мовний режим і спільний стан до React.
++3. Переносити контролери вкладок окремо: спочатку Settings, потім Dictionary, AI Training, History. Кожну вкладку перевіряти окремо.
++4. Прибрати DOM-обробники старої вкладки перед тим, як передати управління React. Не дозволяти двом системам одночасно змінювати ті самі елементи.
++5. Після перенесення всіх контролерів прибрати `public/legacy/` і `loadLegacy.js`.
++
++## Git і дані
++
++Рекомендовано працювати в окремій гілці `react-migration`. Не замінюй робочу версію на GitHub Pages, поки не перевіриш збірку. Для публікації React/Vite на GitHub Pages потрібно розгортати вміст `dist/`, а не вихідний `index.html`. Vite налаштований на відносні шляхи до ресурсів (`base: "./"`). У цьому архіві немає автоматичного workflow розгортання.
++
++IndexedDB: версія 1, сховища dictionary і testHistory. Перед оновленням зроби резервну копію; не видаляй наявні бази у браузері. Інший origin (наприклад localhost замість github.io) має незалежне сховище. Порожній словник при локальному тестуванні не означає втрату слів на старому сайті. Дані IndexedDB не знаходяться в Git. За можливості зроби резервну копію даних перед зміною опублікованої версії.
++
++## Перевірки, виконані при підготовці
++
++- Синтаксис 12 JSX-файлів перевірено через TypeScript transpileModule; синтаксис старих контролерів — через `node --check`.
++- Усі початкові 228 HTML ID збережено (222 явні у JSX та 6 згенерованих навігацією).
++- `audio.js` і CSS побайтово ідентичні етапу 2. У `script.js` змінено тільки навігаційні обробники; у `main.js` додано міст до React.
++- Встановлення пакетів npm у середовищі підготовки недоступне (DNS EAI_AGAIN). Повноцінну Vite-збірку не виконано. Спроба браузерної перевірки також заблокована політикою середовища. Тому сумісність виконання і зовнішній вигляд ще не підтверджені.
++
++Перед публікацією перевір: додавання/редагування/видалення слів, збереження після оновлення сторінки, DE/EN, тест і запис результату, статистику, звук і музику. Особливо перевір, що зміни у формах не скидаються при переходах між вкладками.
++
+ 
+ ### Interface language vs. study language
+ 
+@@ -202,10 +202,10 @@ My Tests stores one editable test per stable test ID, independently of assessmen
+ - One-question regeneration reuses the configured ChatGPT connection, prompt builder and strict AI response validator. It preserves the target, question type, answer mechanic and number of choices. The user confirms the new question before replacement; leaving the page cancels an outstanding regeneration request.
+ 
+ Run `node --test tests/*.test.mjs` for regression coverage, then `npm run build` and `npm run dev:chatgpt` for local browser testing.
+-
+-### Persistent Review Mistakes (03S)
+-
+-- AI Training and Training settings now offer four modes (Quick Practice, Mixed Practice, Written Recall and New Vocabulary). Global Review Mistakes lives in its dedicated sidebar page.
+-- The review queue is derived from saved AI assessment answers, their attached review rounds, and global review records. One normalized term is listed once per study language. An exact answer clears the term, an incorrect or skipped answer puts it back, and a yellow alternative does not clear an outstanding mistake. The most recent failed exercise snapshot is reused. Result-only history without exercise snapshots cannot provide new review questions.
+-- Start review runs up to 100 pending words using the existing training session, without a new AI request. Continue reviewing starts the next outstanding batch, until the queue is empty; there is no lifetime limit. Save and exit checkpoints the round; the review page reflects checked answers in a saved checkpoint. Discarding an unfinished round discards its uncommitted changes.
+-- Global review records (`mode: ai-mistake-practice`, `reviewQueue`) use the existing history store and backup format but are excluded from assessment history, library migration, daily goals, accuracy and mastery. Full retakes and the dictionary's second-perfect-attempt rule are unchanged. Existing per-test mistake review rounds remain linked to their original attempt.
++
++### Persistent Review Mistakes (03S)
++
++- AI Training and Training settings now offer four modes (Quick Practice, Mixed Practice, Written Recall and New Vocabulary). Global Review Mistakes lives in its dedicated sidebar page.
++- The review queue is derived from saved AI assessment answers, their attached review rounds, and global review records. One normalized term is listed once per study language. An exact answer clears the term, an incorrect or skipped answer puts it back, and a yellow alternative does not clear an outstanding mistake. The most recent failed exercise snapshot is reused. Result-only history without exercise snapshots cannot provide new review questions.
++- Start review runs up to 100 pending words using the existing training session, without a new AI request. Continue reviewing starts the next outstanding batch, until the queue is empty; there is no lifetime limit. Save and exit checkpoints the round; the review page reflects checked answers in a saved checkpoint. Discarding an unfinished round discards its uncommitted changes.
++- Global review records (`mode: ai-mistake-practice`, `reviewQueue`) use the existing history store and backup format but are excluded from assessment history, library migration, daily goals, accuracy and mastery. Full retakes and the dictionary's second-perfect-attempt rule are unchanged. Existing per-test mistake review rounds remain linked to their original attempt.

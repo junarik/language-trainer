@@ -79,9 +79,6 @@ function normalizeHiddenTypes(ids) {
   // Keep at least one visible question type for existing preferences.
   return hidden.length === Object.keys(TYPES).length ? hidden.slice(1) : hidden
 }
-function availableTypes(selected) {
-  return Object.entries(TYPES).filter(([id]) => id === selected || !hiddenQuestionTypes.has(id))
-}
 const examples = [
   [
     'to fix / remedy',
@@ -391,6 +388,7 @@ function upgrade (w, enrich) {
     id: w.id,
     term: w.term,
     questions: qs,
+    ...(Array.isArray(w.medals) ? {medals:w.medals} : {}),
     ...(typeof w.extraInfo === 'string' ? { extraInfo: w.extraInfo } : {}),
     ...(typeof w.partOfSpeech === 'string' ? { partOfSpeech: cleanPartOfSpeech(w.partOfSpeech) } : {}),
     createdAt: creationDate(w.createdAt),
@@ -434,6 +432,9 @@ let db = null,
 // The live round uses a local checkpoint; only finalized attempts enter history.
 const aiProgress = window.languageTrainerAIProgress
 const savedTests = window.languageTrainerSavedTests
+const libraryService = window.languageTrainerTestLibrary
+const mistakeService = window.languageTrainerMistakes
+let testLibrary = []
 let aiSession = null,
   pausedAI = null,
   attemptId = null,
@@ -503,7 +504,6 @@ async function initializeStorage () {
       } catch {}
       if (!hasVisibility) {
         for (const id of normalizeHiddenTypes(state.types.filter(t => t?.archived || t?.deleted).map(t => t.id))) hiddenQuestionTypes.add(id)
-        syncQuestionTypeVisibility()
         if (hiddenQuestionTypes.size) saveDifficultySettings()
       }
     }
@@ -522,6 +522,7 @@ async function initializeStorage () {
     store.getAll()
   )
   loadPausedAI()
+  await refreshTestLibrary()
   $('storageStatus').hidden = true
 }
 function storageFailure (err) {
@@ -774,6 +775,15 @@ function renderHistory () {
   rows.replaceChildren()
   for (const r of list) {
     const tr = element('tr')
+    const linkedTest = testLibrary.find(t => t.id === r.savedTest?.id)
+    const testCell = element('td', '', 'history-test-name')
+    if (savedTests.replayable(r, LANGUAGE)) {
+      const title = linkedTest?.title || r.savedTest.queue.slice(0,3).map(w => w.term).join(', ')
+      if (linkedTest && !linkedTest.deleted) testCell.append(makeButton(title, () => openLibraryTest(linkedTest.id), 'history-open-test'))
+      else testCell.append(element('strong', title))
+      testCell.append(element('p', uiText('Version {0}', r.savedTest.revision || 1) + (r.savedTest.stage === 'gold' ? ' · ' + uiText('Gold Challenge') : ''), 'hint'))
+    } else testCell.textContent = '—'
+    tr.append(testCell)
     for (const [text, cls] of [
       [dateText(r.startedAt), ''],
       [durationText(r.durationMs), ''],
@@ -827,14 +837,17 @@ function renderHistory () {
     cell.append(details)
     tr.append(cell)
     const actions = element('td', '', 'history-actions')
-    if (savedTests.replayable(r, LANGUAGE)) {
-      const replay = makeButton(uiText("Retake test"), () => retakeSavedTest(r.id), 'history-retake')
-      actions.append(replay)
+    if (savedTests.replayable(r, LANGUAGE) && !testLibrary.find(t => t.id === r.savedTest.id)?.deleted) {
+      const changed = linkedTest && (linkedTest.revision || 1) !== (r.savedTest.revision || 1)
+      if (r.savedTest.stage !== 'gold' || (linkedTest?.gold?.queue && !changed)) {
+        const replay = makeButton(uiText(r.savedTest.stage === 'gold' ? 'Retake Gold Challenge' : changed ? 'Retake current version' : 'Retake test'), () => retakeSavedTest(r.id), 'history-retake')
+        actions.append(replay)
+      }
     }
     actions.append(
       iconButton(
         'trash',
-        uiText("Delete test from") + " " + dateText(r.startedAt),
+        uiText('Delete attempt') + ' · ' + dateText(r.startedAt),
         () => deleteHistoryRecord(r.id),
         'danger'
       )
@@ -847,9 +860,14 @@ async function deleteHistoryRecord (id) {
   if (writeBusy || !db) return
   const record = testHistory.find(r => r.id === id)
   if (!record) return
+  // A paused or active mistake review needs its original attempt to save.
+  if (pausedAI?.reviewParentId === id || (startedAt !== null && aiSession?.reviewParentId === id)) {
+    alert(uiText('Finish or discard the unfinished mistake review before deleting this attempt.'))
+    return
+  }
   if (
     !confirm(
-      uiText("Delete test from {0}? The result will be removed from history and statistics. The dictionary will not change.", dateText(record.startedAt))
+      uiText("Delete attempt from {0}? Its result will be removed from history and statistics. The saved test and dictionary will remain.", dateText(record.startedAt))
     )
   )
     return
@@ -911,73 +929,11 @@ function uniqueOptions (values) {
   }
   return out
 }
-// User-configurable training mechanics (separate for each language).
-const TRAINING_MECHANICS_KEY = languageKey('language-trainer-mechanics-v1')
-const TRAINING_DEFAULTS = Object.freeze({ choiceMin: 5, choiceMax: 8, tileMin: 2, tileMax: 3, tileExtras: 3 })
-const trainingMechanics = { ...TRAINING_DEFAULTS }
-function clampTraining(value, min, max, fallback) {
-  const n = value === '' || value == null ? NaN : Number(value)
-  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback
-}
-function normalizeTraining(p = {}) {
-  const choiceMin = clampTraining(p.choiceMin, 4, 10, 5)
-  const tileMin = clampTraining(p.tileMin, 1, 3, 2)
-  return { choiceMin,
-    choiceMax: Math.max(choiceMin, clampTraining(p.choiceMax, 4, 10, 8)),
-    tileMin, tileMax: Math.max(tileMin, clampTraining(p.tileMax, 1, 3, 3)),
-    tileExtras: clampTraining(p.tileExtras, 0, 15, 3) }
-}
+// Fixed tile defaults; old mechanics preferences remain readable in backups.
+const trainingMechanics = Object.freeze({ tileMin: 2, tileMax: 3, tileExtras: 3 })
 function randomTrainingCount(min, max) {
   return min + Math.floor(Math.random() * (max - min + 1))
 }
-const trainingFields = { choiceMin: 'trainingChoiceMin', choiceMax: 'trainingChoiceMax',
-  tileMin: 'trainingTileMin', tileMax: 'trainingTileMax', tileExtras: 'trainingTileExtras' }
-function syncTrainingFields() {
-  for (const [key, id] of Object.entries(trainingFields)) $(id).value = String(trainingMechanics[key])
-  $('trainingChoiceMax').min = String(trainingMechanics.choiceMin)
-  $('trainingTileMax').min = String(trainingMechanics.tileMin)
-}
-function saveTrainingMechanics() {
-  try { localStorage.setItem(TRAINING_MECHANICS_KEY, JSON.stringify(trainingMechanics)) }
-  catch { $('trainingSettingsStatus').textContent = uiText("Could not save settings in this browser."); return false }
-  return true
-}
-function initTrainingMechanics() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(TRAINING_MECHANICS_KEY) || 'null')
-    if (saved && typeof saved === 'object') Object.assign(trainingMechanics, normalizeTraining(saved))
-  } catch {}
-  syncTrainingFields()
-  for (const id of Object.values(trainingFields)) $(id).addEventListener('change', () => {
-    const draft = Object.fromEntries(Object.entries(trainingFields).map(([k, field]) => [k, $(field).value]))
-    // If the user lowers a maximum below its minimum, lower the minimum too.
-    if (id === 'trainingChoiceMax' && Number(draft.choiceMax) < Number(draft.choiceMin)) draft.choiceMin = draft.choiceMax
-    if (id === 'trainingTileMax' && Number(draft.tileMax) < Number(draft.tileMin)) draft.tileMin = draft.tileMax
-    Object.assign(trainingMechanics, normalizeTraining(draft))
-    syncTrainingFields()
-    if (saveTrainingMechanics()) $('trainingSettingsStatus').textContent = uiText("Saved.")
-  })
-  $('resetTrainingSettings').addEventListener('click', () => {
-    if (startedAt !== null) { $('trainingSettingsStatus').textContent = uiText("Finish the current test first."); return }
-    if (!confirm(uiText("Reset answer modes, training and sound settings for the selected study language? Dictionary and history will remain."))) return
-    Object.assign(trainingMechanics, TRAINING_DEFAULTS)
-    syncTrainingFields()
-    const saved = saveTrainingMechanics()
-    hiddenQuestionTypes.clear()
-    syncQuestionTypeVisibility()
-    $('questionTypeVisibilityStatus').textContent = ''
-    savedRoundPreferences = { ...DEFAULT_ROUND_PREFERENCES }
-    saveDifficultySettings()
-    render()
-    saveWorkspace()
-    for (const id of ['answerSound', 'celebrationSound']) $(id).checked = true
-    $('effectVolume').value = '70'
-    updateSoundControls()
-    saveSoundSettings()
-    if (saved) $('trainingSettingsStatus').textContent = uiText("Default settings for the selected study language restored.")
-  })
-}
-initTrainingMechanics()
 
 function choiceOptions (w) {
   return shuffled([answersFor(w, w.q)[0], ...w.q.distractors])
@@ -1080,8 +1036,8 @@ function renderStoredQuestion (w, q, questionIndex) {
   if (q.note) content.append(element('div', uiText("Explanation:") + " " + q.note, 'preview-note'))
   content.append(element('div', uiText("Created:") + " " + (creationDate(q.createdAt) ? dateText(q.createdAt) : uiText("unknown")), 'hint'))
   if (q.sourceTestId) {
-    const record = testHistory.find(r => savedTests.isHistoryAttempt(r) && r.savedTest?.id === q.sourceTestId && savedTests.replayable(r, LANGUAGE))
-    if (record) content.append(makeButton(uiText("Retake test"), () => retakeSavedTest(record.id), 'history-retake'))
+    const test = testLibrary.find(t => t.id === q.sourceTestId && !t.deleted)
+    if (test) content.append(makeButton(uiText("Open test"), () => openLibraryTest(test.id), 'history-retake'))
   }
   preview.append(content)
   return preview
@@ -1129,9 +1085,25 @@ function render () {
     const summary = element('summary')
     const summaryStats = element('span', '', 'dictionary-word-stats')
     summaryStats.append(element('span', uiText("Questions: {0}", w.questions.length), 'dictionary-question-count'))
+    if (Array.isArray(w.medals)) for (const medal of w.medals) {
+      const label = uiText(medal.kind === 'written' ? 'Written Gold' : 'Standard Gold')
+      const mark = element('span', '', 'word-medal word-medal-' + medal.kind)
+      mark.setAttribute('role','img')
+      mark.setAttribute('aria-label',label)
+      mark.title = label + ' · ' + dateText(medal.earnedAt)
+      mark.append(element('span', medal.kind === 'written' ? '✎' : '★', 'word-medal-face'))
+      summaryStats.append(mark)
+    }
     summary.append(term, summaryStats)
     const questionList = element('div', '', 'dictionary-question-list')
     details.append(summary, questionList)
+    if (Array.isArray(w.medals)) for (const medal of w.medals) {
+      const source = testLibrary.find(t => t.id === medal.testId && !t.deleted)
+      const detail = element('div', '', 'word-medal-detail')
+      detail.append(element('strong', uiText(medal.kind === 'written' ? 'Written Gold' : 'Standard Gold')), element('span', dateText(medal.earnedAt), 'hint'))
+      if (source) detail.append(makeButton(uiText('Open test'), () => openLibraryTest(source.id, source.revision === medal.revision && source.gold ? 'gold' : 'standard'), 'history-retake'))
+      questionList.append(detail)
+    }
     appendExtraInfo(questionList, w.extraInfo)
     if (!w.questions.length) questionList.append(element('p', uiText("No saved questions for this word yet."), 'hint'))
     for (const [questionIndex, q] of w.questions.entries())
@@ -1177,9 +1149,17 @@ $('clearDictionarySearch').addEventListener('click', clearWordSearch)
 function showTab (name) {
   // Old saved workspaces may point to a page that no longer exists.
   if (!TAB_NAMES.includes(name) || !$(name)) name = 'dictionary'
+  // Finished results are already saved; leaving them must not block a new round.
+  const sessionTab = aiSession?.globalReview ? 'reviewMistakes' : 'aiTraining'
+  if (name !== sessionTab && aiSession && startedAt === null) clearAISession()
   selectedTab = name
   const session = $('trainingSession')
-  const showSession = name === 'aiTraining' && !!aiSession
+  const showSession = name === sessionTab && !!aiSession
+  if (showSession) {
+    session.setAttribute('aria-labelledby', sessionTab + 'Tab')
+    $('sessionName').textContent = uiText(aiSession.globalReview ? 'Review Mistakes' : aiSession.stage === 'gold' ? 'Gold Challenge' : 'AI Training')
+    $('sessionResultTitle').textContent = uiText(aiSession.globalReview ? 'Mistake review results' : aiSession.stage === 'gold' ? 'Gold Challenge results' : 'AI Training results')
+  }
   for (const n of TAB_NAMES) {
     const panel = $(n)
     if (panel) panel.hidden = showSession || n !== name
@@ -1219,49 +1199,6 @@ function restoreDifficultySettings () {
   } catch {}
 }
 restoreDifficultySettings()
-function syncQuestionTypeVisibility() {
-  for (const input of $('questionTypeVisibility').querySelectorAll('input'))
-    input.checked = !hiddenQuestionTypes.has(input.value)
-}
-function initQuestionTypeVisibility() {
-  const root = $('questionTypeVisibility')
-  for (const [id, type] of Object.entries(TYPES)) {
-    const label = element('label', '', 'sound-toggle')
-    const input = document.createElement('input')
-    input.type = 'checkbox'
-    input.value = id
-    label.append(input, typeIcon(id), document.createTextNode(type.label))
-    root.append(label)
-    input.addEventListener('change', () => {
-      const status = $('questionTypeVisibilityStatus')
-      if (writeBusy || startedAt !== null) {
-        syncQuestionTypeVisibility()
-        status.textContent = uiText("Wait until saving or the current AI test is complete.")
-        return
-      }
-      if (!input.checked && availableTypes().length <= 1) {
-        syncQuestionTypeVisibility()
-        status.textContent = uiText("Keep at least one question type visible.")
-        return
-      }
-      const wasHidden = hiddenQuestionTypes.has(id)
-      if (input.checked) hiddenQuestionTypes.delete(id)
-      else hiddenQuestionTypes.add(id)
-      if (!saveDifficultySettings()) {
-        if (wasHidden) hiddenQuestionTypes.add(id)
-        else hiddenQuestionTypes.delete(id)
-        syncQuestionTypeVisibility()
-        status.textContent = uiText("Could not save settings.")
-        return
-      }
-      render()
-      syncQuestionTypeVisibility()
-      status.textContent = input.checked ? uiText("Type available again.") : uiText("Type hidden. Saved questions and history are unchanged.")
-    })
-  }
-  syncQuestionTypeVisibility()
-}
-initQuestionTypeVisibility()
 function shuffled (arr) {
   const a = [...arr]
   for (let i = a.length - 1; i > 0; i--) {
@@ -1296,6 +1233,9 @@ function snapshotAIRound () {
     version: 1, language: LANGUAGE, id: attemptId, startedAt,
     durationMs: elapsedBeforeRound + Math.max(0, Math.round(performance.now() - startedTick)),
     testId: aiSession.testId, fullAttempt,
+    ...(aiSession.globalReview ? {globalReview:true} : {}),
+    ...(aiSession.revision ? {testRevision:aiSession.revision} : {}),
+    ...(aiSession.stage === 'gold' ? {testStage:'gold'} : {}),
     ...(!fullAttempt && aiSession.reviewParentId ? {reviewParentId:aiSession.reviewParentId} : {}),
     originalQueue: aiSession.queue, queue, answers: roundAnswers, delaySeconds: roundDelaySeconds
   }
@@ -1330,7 +1270,7 @@ function loadPausedAI () {
   renderPausedAI()
 }
 function renderPausedAI () {
-  for (const prefix of ['training', 'history']) {
+  for (const prefix of ['training', 'history', 'library', 'mistakeReview']) {
     const panel = $(prefix + 'PausedAI')
     if (!panel) continue
     panel.hidden = !pausedAI
@@ -1346,16 +1286,16 @@ function pauseAIRound () {
   }
   pausedAI = draft
   clearAISession()
-  showTab('aiTraining')
+  showTab(draft.globalReview ? 'reviewMistakes' : 'aiTraining')
   return true
 }
 async function resumeAIRound () {
   if (!pausedAI || aiSession || writeBusy || switchingLanguage) return
   const draft = pausedAI
   pausedAI = null
-  aiSession = { queue: draft.originalQueue, testId: draft.testId || draft.id }
+  aiSession = { queue: draft.originalQueue, testId: draft.testId || draft.id, revision:draft.testRevision, stage:draft.testStage, ...(draft.globalReview ? {globalReview:true} : {}) }
   fullAttempt = draft.fullAttempt !== false && savedTests.sameTestQueue(draft.queue, draft.originalQueue)
-  if (!fullAttempt) {
+  if (!fullAttempt && !draft.globalReview) {
     const parent = savedTests.reviewParentFor(aiProgress.makeHistoryRecord(draft), testHistory, LANGUAGE)
     aiSession.reviewParentId = draft.reviewParentId || parent?.id
   }
@@ -1376,14 +1316,14 @@ async function resumeAIRound () {
   $('perfectBanner').hidden = true
   $('testResult').hidden = true
   $('testRound').hidden = false
-  showTab('aiTraining')
+  showTab(draft.globalReview ? 'reviewMistakes' : 'aiTraining')
   if (index === queue.length) {
     // All questions were already answered before leaving. Save without re-grading.
     checked = true
     if (!await finish()) {
       pausedAI = draft
       clearAISession()
-      showTab('aiTraining')
+      showTab(draft.globalReview ? 'reviewMistakes' : 'aiTraining')
     }
   } else showQuestion()
 }
@@ -1394,14 +1334,17 @@ function discardPausedAI () {
   pausedAI = null
   showTab(currentTab())
 }
-function startAI (request, raw) {
+function assertCanStartAI (request) {
   if (startedAt !== null || writeBusy || switchingLanguage || aiSession)
     throw new Error(uiText("Finish the current AI session first."))
   if (pausedAI) throw new Error(uiText("Resume or discard your unfinished test first."))
   if (request?.language !== LANGUAGE) throw new Error(uiText("The study language changed. Create a new prompt."))
-  const next = window.languageTrainerAI.makeAIQueue(request, raw)
+}
+function startAI (request, raw, saved) {
+  assertCanStartAI(request)
+  const next = saved?.queue || window.languageTrainerAI.makeAIQueue(request, raw)
   if (!next.length) throw new Error(uiText("No imported exercises."))
-  aiSession = { queue: next }
+  aiSession = { queue: next, ...(saved ? {testId:saved.id, revision:saved.revision} : {}) }
   beginAIRound(next)
 }
 function retakeSavedTest (recordId) {
@@ -1409,8 +1352,20 @@ function retakeSavedTest (recordId) {
   if (pausedAI) { alert(uiText("Resume or discard your unfinished test first.")); return false }
   const record = testHistory.find(r => r.id === recordId)
   if (!savedTests.replayable(record, LANGUAGE)) return false
-  const test = record.savedTest
-  aiSession = { queue: test.queue, testId: test.id }
+  const test = testLibrary.find(t => t.id === record.savedTest.id) || record.savedTest
+  if (test.deleted) return false
+  if (record.savedTest.stage === 'gold') {
+    // Gold attempts must never silently turn into ordinary retakes.
+    if (test.archived || !test.gold?.queue || (test.revision || 1) !== (record.savedTest.revision || 1)) { openLibraryTest(test.id); return false }
+    return beginSavedLibraryTest(libraryService.goldSnapshot(test))
+  }
+  return beginSavedLibraryTest(test)
+}
+function beginSavedLibraryTest (test) {
+  if (startedAt !== null || writeBusy || switchingLanguage || aiSession) { alert(uiText("Finish the current AI session first.")); return false }
+  if (pausedAI) { alert(uiText("Resume or discard your unfinished test first.")); return false }
+  if (!savedTests.validSavedTest(test, LANGUAGE) || test.deleted) return false
+  aiSession = { queue: test.queue, testId: test.id, revision:test.revision, stage:test.stage }
   beginAIRound(aiSession.queue)
   return true
 }
@@ -1430,6 +1385,9 @@ function beginAIRound (next, isFullAttempt = true) {
   if (fullAttempt) delete aiSession.reviewParentId
   roundDelaySeconds = savedRoundPreferences.delay ? savedRoundPreferences.seconds : 0
   $('restartTest').disabled = false
+  $('restartTest').hidden = false
+  $('restartTest').textContent = uiText(aiSession.globalReview ? 'Continue reviewing' : 'Retake test')
+  $('backToSetup').textContent = uiText(aiSession.globalReview ? 'Back to Review Mistakes' : 'Test setup')
   primeCelebrationAudio()
   $('perfectBanner').hidden = true
   queue = next
@@ -1444,7 +1402,7 @@ function beginAIRound (next, isFullAttempt = true) {
   startedTick = performance.now()
   $('testResult').hidden = true
   $('testRound').hidden = false
-  showTab('aiTraining')
+  showTab(aiSession.globalReview ? 'reviewMistakes' : 'aiTraining')
   showQuestion()
   checkpointAIRound()
 }
@@ -1940,6 +1898,7 @@ async function finish () {
   try {
     saved = await savedTests.commitSavedAttempt(db, record, LANGUAGE)
     testHistory = saved.history
+    if (saved.library) testLibrary = saved.library
     words = saved.words
     if (fullAttempt) aiSession.reviewParentId = record.id
   } catch (err) {
@@ -1959,18 +1918,37 @@ async function finish () {
     durationText(durationMs) +
     ' · ' +
     accuracy(correct, answered)
-  $('resultSaveStatus').textContent = !fullAttempt
+  const globalReview = !!aiSession.globalReview
+  const remaining = globalReview ? mistakeService.pendingMistakes(testHistory, LANGUAGE).length : 0
+  $('restartTest').hidden = globalReview && !remaining
+  $('restartTest').textContent = uiText(globalReview ? 'Continue reviewing' : 'Retake test')
+  $('backToSetup').textContent = uiText(globalReview ? 'Back to Review Mistakes' : aiSession.stage === 'gold' ? 'My Tests' : 'Test setup')
+  $('resultSaveStatus').textContent = globalReview
+    ? remaining ? uiText('{0} words still need practice.', remaining) : uiText('All mistakes cleared!')
+    : !fullAttempt
     ? saved.reviewSaved ? uiText("Mistake review saved with the original attempt. No new test was created.") : uiText("Mistake review complete. No new test was created.")
-    : saved.mastered ? uiText("Saved to test history. {0} new words added to your dictionary.", saved.added)
+    : saved.mastered ? uiText("{0} earned! {1} new words and {2} new medals in your dictionary.", uiText(saved.medalLabel), saved.added, saved.awarded)
+    : saved.unlocked ? uiText("Gold Challenge unlocked! Try new questions for the same words.")
     : uiText("Saved to test history.")
+  const goldAction = $('resultGoldAction')
+  const goldTest = testLibrary.find(t => t.id === aiSession.testId && !t.deleted && t.revision === (aiSession.revision || 1))
+  goldAction.hidden = !(fullAttempt && goldTest?.gold && !globalReview && aiSession.stage !== 'gold')
+  $('goldReward').hidden = !saved.mastered
+  if (saved.mastered) {
+    $('goldRewardTitle').textContent = uiText(saved.medalLabel)
+    $('rewardMedal').className = 'reward-medal word-medal word-medal-' + (saved.medalLabel === 'Written Gold' ? 'written' : 'standard')
+    $('rewardMedalFace').textContent = saved.medalLabel === 'Written Gold' ? '✎' : '★'
+    $('goldRewardCount').textContent = uiText('{0} new words · {1} new medals', saved.added, saved.awarded)
+  }
   $('testRound').hidden = true
   $('testResult').hidden = false
   const alternativeCount = roundAnswers.filter(a => a.verdict === 'alternative').length
   const markedCount = roundAnswers.filter(a => a.correctAlternative).length
-  showPerfect(answered > 0 && answered === queue.length && correct === answered && !alternativeCount)
+  showPerfect(!saved.mastered && answered > 0 && answered === queue.length && correct === answered && !alternativeCount)
+  if (saved.mastered) playCelebration()
   $('score').textContent = uiText("Exact: {0} · Correct alternatives: {1} · Acceptable: {2} · Mistakes: {3}. Completed: {4} of {5}.", correct - alternativeCount - markedCount, markedCount, alternativeCount, errors.length, answered, queue.length)
   $('mistakes').replaceChildren()
-  $('retryMistakes').hidden = !errors.length
+  $('retryMistakes').hidden = globalReview || !errors.length
   if (errors.length) {
     const title = element('h3', uiText("Words to review")),
       ul = element('ul')
@@ -1995,16 +1973,36 @@ async function finish () {
   return true
 }
 $('restartTest').addEventListener('click', () => {
-  if (aiSession) beginAIRound(aiSession.queue)
+  if (!aiSession || startedAt !== null || writeBusy) return
+  if (aiSession.globalReview) {
+    clearAISession()
+    showTab('reviewMistakes')
+    return startMistakeReview().catch(error => alert(error.message))
+  }
+  beginAIRound(aiSession.queue)
 })
 $('retryMistakes').addEventListener('click', () => {
-  if (!aiSession) return
+  if (!aiSession || aiSession.globalReview) return
   const next = errors.map(({answer, ...word}) => word)
   if (next.length && startedAt === null && !writeBusy) beginAIRound(next, false)
 })
-$('backToSetup').addEventListener('click', () => {
+$('resultGoldAction').addEventListener('click', () => {
+  const id = aiSession?.testId
+  if (!id || startedAt !== null || writeBusy) return
   clearAISession()
-  showTab('aiTraining')
+  openLibraryTest(id, 'gold')
+})
+$('rewardDictionary').addEventListener('click', () => {
+  if (startedAt !== null || writeBusy) return
+  clearAISession()
+  showTab('dictionary')
+})
+$('backToSetup').addEventListener('click', () => {
+  const destination = aiSession?.globalReview ? 'reviewMistakes' : aiSession?.stage === 'gold' ? 'myTests' : 'aiTraining'
+  const id = aiSession?.testId
+  clearAISession()
+  if (destination === 'myTests' && id) openLibraryTest(id, 'gold')
+  else showTab(destination)
 })
 $('answerForm').addEventListener('submit', e => {
   e.preventDefault()
@@ -2237,6 +2235,81 @@ document.addEventListener('click', e => {
     saveWorkspace()
 })
 
+// Library persistence is separate from attempts; always read the latest values.
+async function refreshTestLibrary (transform) {
+  const result = await libraryService.mutateLibrary(db, LANGUAGE, pausedAI, transform)
+  testLibrary = result.library
+  testHistory = result.history
+  return result
+}
+async function startLibraryAI (request, raw) {
+  assertCanStartAI(request)
+  const queue = window.languageTrainerAI.makeAIQueue(request, raw)
+  const id = globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2)
+  const test = libraryService.newLibraryTest({version:1,id,language:LANGUAGE,queue})
+  setWriteBusy(true)
+  try { await refreshTestLibrary(list => [...list,test]) }
+  catch (error) { storageFailure(error); throw error }
+  finally { setWriteBusy(false) }
+  startAI(request, raw, test)
+}
+function openLibraryTest (id, stage = 'standard') {
+  showTab('myTests')
+  window.dispatchEvent(new CustomEvent('trainer:open-test', {detail:stage === 'gold' ? {id,stage} : id}))
+}
+async function readTestLibrary () {
+  if (!db) throw new Error(uiText("Dictionary is not loaded yet."))
+  await refreshTestLibrary()
+  return {language:LANGUAGE,paused:pausedAI,active:!!aiSession,items:testLibrary.filter(t=>!t.deleted).map(t=>libraryService.summarizeTest(t,testHistory,pausedAI))}
+}
+async function changeLibraryTest (id, change, action) {
+  if (writeBusy || switchingLanguage || aiSession) throw new Error(uiText("Finish the current AI session first."))
+  setWriteBusy(true)
+  try { await refreshTestLibrary(list => libraryService.updateLibrary(list,id,change,action,pausedAI)) }
+  catch (error) { throw error }
+  finally { setWriteBusy(false) }
+  render()
+  return {language:LANGUAGE,paused:pausedAI,active:!!aiSession,items:testLibrary.filter(t=>!t.deleted).map(t=>libraryService.summarizeTest(t,testHistory,pausedAI))}
+}
+async function practiceLibraryTest (id, stage = 'standard') {
+  if (writeBusy || switchingLanguage || aiSession) throw new Error(uiText("Finish the current AI session first."))
+  await refreshTestLibrary()
+  const test=testLibrary.find(t=>t.id===id && !t.deleted)
+  if (!test) throw new Error(uiText("This test changed. Reopen it and try again."))
+  if (stage === 'gold') {
+    const gold = libraryService.goldSnapshot(test)
+    if (!gold || test.archived) throw new Error(uiText('Gold Challenge is not available. Reopen this test.'))
+    return beginSavedLibraryTest(gold)
+  }
+  return beginSavedLibraryTest(test)
+}
+async function reviewLibraryMistakes (id, stage = 'standard') {
+  if (writeBusy || switchingLanguage || aiSession || pausedAI) throw new Error(uiText("Resume or discard your unfinished test first."))
+  await refreshTestLibrary()
+  if (writeBusy || switchingLanguage || aiSession || pausedAI) throw new Error(uiText("Resume or discard your unfinished test first."))
+  const test = testLibrary.find(t=>t.id===id && !t.deleted)
+  const parent = test && libraryService.latestReviewableAttempt(test,testHistory,stage)
+  if (!parent) throw new Error(uiText("No mistakes to review for this version."))
+  const next = libraryService.remainingAttemptMistakes(parent, testHistory, LANGUAGE)
+  aiSession = {queue:parent.savedTest.queue,testId:test.id,revision:test.revision,stage:parent.savedTest.stage,reviewParentId:parent.id}
+  beginAIRound(next,false)
+  return true
+}
+async function readMistakeReview () {
+  if (!db) throw new Error(uiText('Dictionary is not loaded yet.'))
+  await refreshTestLibrary()
+  return {items:mistakeService.pendingMistakes(testHistory, LANGUAGE, pausedAI), paused:!!pausedAI, active:!!aiSession}
+}
+async function startMistakeReview () {
+  assertCanStartAI({language:LANGUAGE})
+  await refreshTestLibrary()
+  assertCanStartAI({language:LANGUAGE})
+  const next = mistakeService.mistakeReviewQueue(testHistory, LANGUAGE)
+  if (!next.length) return false
+  aiSession = {queue:next, globalReview:true}
+  beginAIRound(next, false)
+  return true
+}
 // Full backup import bridge: prevent the legacy in-memory dictionary from
 // overwriting restored data before the page reloads.
 window.languageTrainerBeginBackupRestore = function () {

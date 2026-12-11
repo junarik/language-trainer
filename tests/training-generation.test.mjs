@@ -16,7 +16,7 @@ test('automatic generation validates then launches and clears the pending reques
 test('only the selected mode displays real loading state and per-mode animation',()=>{
  assert.match(grid,/generation\?\.id === p\.id/);
  assert.match(grid,/loading \? ' is-generating'/);
- for(const name of ['clock-hand','mixed-front','written-letters','book-top','gear','target-arrow']){
+ for(const name of ['written-letters','book-top']){
   assert.ok(art.includes('art-'+name));assert.ok(style.includes('.is-generating .art-'+name));
  }
  assert.match(style,/prefers-reduced-motion: reduce/);

@@ -14,7 +14,7 @@ export default function TrainingSession() {
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
               {uiText("Save and exit")}
             </button>
-            <span className="session-name">{uiText("AI Training")}</span>
+            <span id="sessionName" className="session-name">{uiText("AI Training")}</span>
           </div>
           <button id="stopTest" type="button" className="session-leave">{uiText("End test")}</button>
         </header>
@@ -87,12 +87,19 @@ export default function TrainingSession() {
           <strong>{uiText("100% — perfect!")}</strong>
           <p>{uiText("All answers are correct.")}</p>
         </div>
-        <h2>{uiText("AI Training results")}</h2>
+        <h2 id="sessionResultTitle">{uiText("AI Training results")}</h2>
         <p id="score"></p>
         <p id="resultMeta" className="muted"></p>
         <p id="resultSaveStatus" role="status" className="muted"></p>
+        <div id="goldReward" className="gold-reward" hidden>
+          <span id="rewardMedal" className="reward-medal word-medal word-medal-standard" aria-hidden="true"><span id="rewardMedalFace" className="word-medal-face">★</span></span>
+          <p className="gold-kicker">{uiText('Achievement unlocked')}</p>
+          <h3 id="goldRewardTitle"></h3><p id="goldRewardCount"></p>
+          <button id="rewardDictionary" type="button">{uiText('View my dictionary')} →</button>
+        </div>
         <div id="mistakes"></div>
         <div className="actions">
+          <button id="resultGoldAction" type="button" className="gold-result-action" hidden>{uiText("Open Gold Challenge")} →</button>
           <button id="restartTest" className="primary">{uiText("Retake test")}</button>
           <button id="retryMistakes">{uiText("Review mistakes")}</button>
           <button id="backToSetup">{uiText("Test setup")}</button>

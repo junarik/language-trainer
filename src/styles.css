@@ -617,7 +617,7 @@ h1 {
   line-height: 1.2;
   margin-bottom: 9px;
 }
-h1::before {
+.app-brand h1::before {
   content: '';
   flex: none;
   width: 43px;
@@ -980,7 +980,7 @@ dialog::backdrop {
     font-size: 27px;
     gap: 10px;
   }
-  h1::before {
+  .app-brand h1::before {
     width: 37px;
     height: 37px;
     background-size: 27px;

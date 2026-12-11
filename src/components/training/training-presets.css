@@ -9,13 +9,10 @@
 .training-hero-art {width:clamp(110px,21%,220px);height:auto;flex:0 0 auto;align-self:flex-end;}
 .trainer-shell .training-settings-link {padding:5px 0;min-height:32px;background:transparent;border:0;color:var(--green-dark);font-size:13px;}
 .trainer-shell .training-settings-link:not(:disabled):hover {background:transparent;text-decoration:underline;}
-.training-preset-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
+.training-preset-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
 .training-mode-card {--mode-bg:#e8f8f3;--mode-ink:#087c6e;display:flex;flex-direction:column;min-width:0;min-height:226px;padding:17px;border-radius:16px;background:var(--mode-bg);color:var(--mode-ink);border:1px solid color-mix(in srgb,var(--mode-ink) 10%,transparent);}
-.training-mode-mixed {--mode-bg:#f1edfc;--mode-ink:#6c4ac9;}
 .training-mode-written {--mode-bg:#eaf5ff;--mode-ink:#2669ad;}
 .training-mode-new {--mode-bg:#fff6e2;--mode-ink:#9b6714;}
-.training-mode-mistakes {--mode-bg:#fcebf0;--mode-ink:#a83c5e;}
-.training-mode-custom {--mode-bg:#e7f7f6;--mode-ink:#197b79;}
 #aiTraining .training-mode-card h3 {font-size:19px;color:#192637;line-height:1.2;margin:0 0 6px;letter-spacing:-.025em;}
 .training-mode-copy p {font-size:13px;line-height:1.45;color:#455260;margin:0;}
 .training-mode-detail {display:flex;flex:1;align-items:flex-end;justify-content:space-between;min-height:75px;gap:4px;padding:6px 0;}
@@ -24,18 +21,10 @@
 .trainer-shell .training-mode-card > button {display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;margin-top:7px;min-height:44px;padding:8px 11px;background:#fff;border:1px solid #ffffffb3;color:#263545;font-size:13px;line-height:1.3;text-align:left;}
 .trainer-shell .training-mode-card > button:not(:disabled):hover {background:#fff;border-color:var(--mode-ink);color:var(--mode-ink);}
 .trainer-shell .training-mode-card > button:disabled {opacity:.65;cursor:not-allowed;}
-.training-preferences .preset-settings-item {border-top:1px solid var(--line);margin:0;padding:0;}
-.training-preferences .preset-settings-item > summary {cursor:pointer;font-size:15px;font-weight:650;padding:14px 0;}
-.training-preferences .preset-settings-item > summary .badge {margin-left:10px;}
 .preset-form {padding:0 0 15px;}
 .preset-form-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
 .preset-form-grid label {display:block;min-width:0;}
 .preset-form-grid :is(input,select) {display:block;width:100%;margin-top:5px;}
-.preset-form fieldset {border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0;margin:16px 0;}
-.preset-form legend {font-weight:650;padding:0 5px;}
-.preset-form .preset-chips {display:flex;flex-wrap:wrap;gap:6px;}
-.preset-form .preset-chips button {font-size:12px;padding:7px 10px;min-height:34px;}
-.preset-form .preset-chips button[aria-pressed=true] {background:var(--green-soft);color:var(--green-dark);border-color:#b5dcd5;}
 .preset-form-actions {justify-content:flex-end;align-items:center;flex-wrap:wrap;}
 #aiTraining .ai-flow-heading {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;}
 #aiTraining .ai-flow-heading h2 {margin:0;}
@@ -68,3 +57,11 @@
 .training-image-hint {margin:0 0 10px;}
 .training-image-status {margin:6px 0 10px;font-size:13px;color:var(--green-dark);}
 .training-image-status.bad {color:var(--red);}
+
+.training-dictionary-parts {min-width:0;margin:14px 0 0;padding:12px 0 0;border:0;border-top:1px solid var(--line);}
+.training-dictionary-parts legend {padding:0 6px 0 0;font-weight:650;font-size:14px;}
+.training-dictionary-parts .hint {margin:0 0 8px;}
+.training-dictionary-parts .preset-chips {display:flex;flex-wrap:wrap;gap:6px;}
+.trainer-shell .training-dictionary-parts button {font-size:12px;padding:7px 10px;min-height:34px;transition:background .18s ease,border-color .18s ease,color .18s ease;}
+.trainer-shell .training-dictionary-parts button[aria-pressed=true] {background:var(--green-soft);color:var(--green-dark);border-color:#b5dcd5;}
+@media (prefers-reduced-motion:reduce) {.trainer-shell .training-dictionary-parts button {transition:none;}}

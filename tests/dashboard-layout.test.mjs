@@ -11,15 +11,16 @@ const legacy = read('public/legacy/script.js').replace(/\r\n/g, '\n');
 const session = read('src/components/TrainingSession.jsx');
 const css = read('src/dashboard.css');
 
-test('dashboard keeps all eleven tabs in the sidebar and mounts a single round', () => {
+test('dashboard keeps all ten tabs in the sidebar and mounts a single round', () => {
   const app = read('src/App.jsx');
   const nav = read('src/components/Navigation.jsx');
   assert.match(app, /<aside className="app-rail"[^>]*>\s*<Header \/>\s*<Navigation \/>\s*<\/aside>/);
-  assert.deepEqual(navigationPageIds, ['dashboard','aiLessons','aiTraining','myTests','reviewMistakes','dictionary','history','statistics','trainingSettings','lessonSettings','settings']);
+  assert.deepEqual(navigationPageIds, ['dashboard','aiLessons','aiTraining','myTests','reviewMistakes','dictionary','history','trainingSettings','lessonSettings','settings']);
   assert.deepEqual(navigationGroups.map(g => g.label), ['Overview','Learn','Review','Analytics','Preferences']);
   assert.match(nav, /navigationGroups.map/);
   assert.match(app, /navigationPages.filter\(page => page.placeholder\)/);
-  assert.deepEqual(navigationPages.filter(p=>p.placeholder).map(p=>p.id), ['dashboard','aiLessons','myTests','reviewMistakes','statistics','lessonSettings']);
+  assert.deepEqual(navigationPages.filter(p=>p.placeholder).map(p=>p.id), ['dashboard','aiLessons','lessonSettings']);
+  assert.match(app, /<MyTests \/>/);
   assert.match(read('src/components/DevelopmentPage.jsx'), /uiText\("Under development"\)/);
   assert.equal((app.match(/<TrainingSession\s*\/>/g) || []).length, 1);
   assert.match(css, /:has\(#trainingSession:not\(\[hidden\]\) #testRound:not\(\[hidden\]\)\)/);
@@ -89,7 +90,8 @@ test('general and training settings are separate mounted pages with unique contr
   assert.match(training, /<TrainingPresetSettings \/>/);
   assert.doesNotMatch(general, /<TrainingPresetSettings/);
   for (const id of ['trainingChoiceMin', 'trainingChoiceMax', 'trainingTileMin', 'trainingTileMax', 'trainingTileExtras', 'resetTrainingSettings', 'questionTypeVisibility']) {
-    assert.ok(training.includes(`id='${id}'`), id);
+    assert.ok(!training.includes(`id='${id}'`), id);
+    assert.ok(!legacy.includes(`$('${id}')`), id);
     assert.ok(!general.includes(`id='${id}'`), id);
   }
   for (const id of ['answerSound', 'celebrationSound', 'effectVolume']) {
@@ -98,4 +100,31 @@ test('general and training settings are separate mounted pages with unique contr
   }
   assert.match(read('src/pages/AITraining.jsx'), /onSettings=\{\(\) => \{window\.languageTrainer\.showTab\('trainingSettings'\)/);
   assert.match(css, /@media \(max-width: 480px\) \{[\s\S]*?repeat\(2, minmax\(0, 1fr\)\)/);
+});
+
+
+test('settings use illustrated mode selectors without advanced legacy controls',()=>{
+  const page=read('src/pages/TrainingSettings.jsx'),modes=read('src/components/training/TrainingPresetSettings.jsx');
+  assert.doesNotMatch(page, /settings-advanced|trainingMechanicsSettings/);
+  assert.doesNotMatch(modes, /preset-parts|choiceMin|choiceMax/);
+  assert.match(modes, /DEFAULT_AI_CHOICE_COUNT/);
+  assert.match(modes,/aria-pressed=\{selected === p.id\}/);
+  assert.match(modes,/hidden=\{selected !== p.id\}/);
+  assert.match(modes,/<TrainingArtwork kind=\{p.id\}/);
+  assert.match(read('src/pages/training-settings.css'),/prefers-reduced-motion/);
+  assert.match(read('src/styles.css'),/\.app-brand h1::before \{/);
+  assert.doesNotMatch(read('src/styles.css'),/^h1::before /m);
+  assert.match(read('src/pages/MyTests.jsx'),/className="workspace-page-title"/);
+  assert.match(read('src/pages/ReviewMistakes.jsx'),/className="workspace-page-title"/);
+});
+
+test('parts of speech are available only in dictionary source and used by both preview and generation', () => {
+  const source = read('src/components/training/TrainingWordSource.jsx');
+  const page = read('src/pages/AITraining.jsx');
+  const grid = read('src/components/training/TrainingPresetGrid.jsx');
+  assert.match(source, /\{!manual && <fieldset className="training-dictionary-parts" disabled=\{busy\}/);
+  assert.match(source, /onDictionaryParts\(\[\]\)/);
+  assert.match(page, /presetRequestOptions\(presetId, latest\[presetId\], dictionaryParts\)/);
+  assert.match(page, /onDictionaryParts=\{setDictionaryParts\}/);
+  assert.match(grid, /presetAvailability\(p.id, config, source.words, new Date\(\), dictionaryParts\)/);
 });

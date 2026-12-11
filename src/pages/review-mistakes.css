@@ -1,0 +1,26 @@
+.mistake-page:not([hidden]) {display:grid;gap:16px;}
+.mistake-hero {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 4px;}
+.mistake-hero .workspace-page-title {margin:0 0 8px;}
+.mistake-hero p {color:var(--muted);margin:0;}
+.mistake-art {width:clamp(80px,15%,140px);flex:none; color:#b33d61;}
+.mistake-art .art-sparkles {opacity:0;}
+.mistake-art .art-target-arrow {animation:mistake-target 3s ease-in-out infinite;}
+.mistake-summary {display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;border:1px solid #efd6df;border-radius:16px;background:#fff0f4;padding:22px;animation:mistake-enter .3s ease both;}
+.mistake-summary.is-clear {background:#e8f7f1;border-color:#cfe6dc;}
+.mistake-summary > div {flex:1;min-width:min(100%,240px);}
+.mistake-caption {font-weight:650;font-size:13px;color:#8c3d58;display:block;}
+.mistake-count {font-size:42px;line-height:1.2;color:#8c3d58;display:block;margin:5px 0;font-variant-numeric:tabular-nums;}
+.is-clear :is(.mistake-caption,.mistake-count) {color:var(--green-dark);}
+.mistake-summary p {font-size:14px;line-height:1.5;margin:6px 0 0;color:var(--ink);}
+.mistake-summary button {min-height:44px;display:flex;gap:20px;align-items:center;}
+.mistake-list {animation:mistake-enter .3s .06s ease both;}
+.mistake-list h2 {margin-top:0;}
+.mistake-list ul {padding:0;list-style:none;margin:12px 0 0;max-height:420px;overflow:auto;overscroll-behavior:contain;}
+.mistake-list li {display:flex;align-items:center;gap:10px;padding:13px 4px;border-top:1px solid var(--line);}
+.mistake-list li strong {min-width:0;overflow-wrap:anywhere;}
+.mistake-dot {flex:none;width:8px;height:8px;background:#c65a79;border-radius:50%;}
+.mistake-label {margin-left:auto;color:#8c3d58;font-size:12px;flex:none;}
+@keyframes mistake-enter {from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@keyframes mistake-target {0%,100%{transform:translate(0,0)}45%{transform:translate(5px,-5px)}65%{transform:translate(0,0)}}
+@media (max-width:520px) {.mistake-summary {padding:16px;}.mistake-summary button {width:100%;justify-content:space-between;}}
+@media (prefers-reduced-motion:reduce) {.mistake-art .art-target-arrow,.mistake-summary,.mistake-list {animation:none;}}

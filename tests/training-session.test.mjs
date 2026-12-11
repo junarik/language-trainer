@@ -1,5 +1,7 @@
+import * as mistakeReview from '../src/services/mistakeReview.js';
 import { navigationPageIds } from '../src/services/navigationPages.js';
 import * as savedAITests from '../src/services/savedAITests.js';
+import * as aiTestLibrary from '../src/services/aiTestLibrary.js';
 import * as aiSessionProgress from '../src/services/aiSessionProgress.js';
 import { validateBackup } from '../src/services/backup.js';
 import { uiText, uiLocale, partOfSpeechOptions } from "../src/i18n/index.js";
@@ -30,20 +32,26 @@ function node() {
 }
 function runtime(language = 'de', settings = {}) {
   const sharedIds = [...navigationPageIds, 'trainingSession',
-    'testRound', 'testResult', 'restartTest', 'perfectBanner', 'delayPanel',
+    'testRound', 'testResult', 'sessionName', 'sessionResultTitle', 'restartTest', 'perfectBanner', 'delayPanel',
     'delayProgress', 'delayMessage', 'revealChoices', 'resultSaveStatus',
-    'resultMeta', 'score', 'mistakes', 'retryMistakes', 'backToSetup', 'answerForm',
+    'resultGoldAction', 'goldReward', 'goldRewardTitle', 'goldRewardCount', 'rewardDictionary', 'rewardMedal', 'rewardMedalFace', 'resultMeta', 'score', 'mistakes', 'retryMistakes', 'backToSetup', 'answerForm',
     'skipAnswer', 'nextAnswer', 'stopTest', 'pauseTest', 'roundSaveStatus', 'storageWarning', 'trainingPausedAI', 'trainingPausedProgress', 'historyPausedAI', 'historyPausedProgress', 'dictionaryTag', 'dictionarySearch', 'learnedSort', 'learnedSearch'];
   const nodes = new Map(sharedIds.map(id => [id, node()]));
   for (const id of ['dictionaryTag', 'learnedSort']) nodes.get(id).options = [];
   const stored = new Map(Object.entries(settings).map(([k, v]) => [k, JSON.stringify(v)]));
-  const events = [], calls = { questions: 0, history: 0, writes: 0, records: [], alerts: [], fail: false };
+  const events = [], calls = { questions: 0, history: 0, writes: 0, records: [], alerts: [], fail: false, library: undefined, libraryFail: false };
   const context = vm.createContext({ uiText, uiLocale,
     $: id => nodes.get(id) || null, LANGUAGE: language, TYPES: getQuestionTypes(language === 'en'),
-    window: { languageTrainerPageIds: navigationPageIds, languageTrainerAIProgress: aiSessionProgress, languageTrainerSavedTests: {...savedAITests, async commitSavedAttempt(db,record,language) {
+    window: { languageTrainerTestLibrary: {...aiTestLibrary, async mutateLibrary(db,language,paused,transform=x=>x) {
+      if(calls.libraryFail) throw Error('library write failed');
+      const history=JSON.parse(run('JSON.stringify(testHistory)'));
+      calls.library=JSON.parse(JSON.stringify(transform(aiTestLibrary.migrateLibrary(calls.library,history,language,paused))));
+      return {library:calls.library,history};
+    }}, languageTrainerMistakes: mistakeReview, languageTrainerPageIds: navigationPageIds, languageTrainerAIProgress: aiSessionProgress, languageTrainerSavedTests: {...savedAITests, async commitSavedAttempt(db,record,language) {
       calls.writes++; if (calls.fail) throw new Error('write failed');
       const history = JSON.parse(run('JSON.stringify(testHistory)')), words = JSON.parse(run('JSON.stringify(words)'));
-      const {recordToWrite, ...result} = savedAITests.planSavedAttempt(history,words,record,language);
+      const {recordToWrite, libraryToWrite, ...result} = savedAITests.planSavedAttempt(history,words,record,language,calls.library);
+      if (libraryToWrite) { calls.library=JSON.parse(JSON.stringify(libraryToWrite)); result.library=calls.library; }
       if (recordToWrite) calls.records.push(JSON.parse(JSON.stringify(recordToWrite)));
       return result;
     }}, languageTrainerAI: { makeAIQueue }, dispatchEvent: event => events.push(event.detail) },
@@ -52,7 +60,7 @@ function runtime(language = 'de', settings = {}) {
     performance: { now: () => 100 }, languageKey: key => key, confirm: () => true,
     renderDaily() {}, renderHistory() { calls.history++; }, render() {},
     normalizeHiddenTypes: ids => Array.isArray(ids) ? ids : [],
-    primeCelebrationAudio() {}, showPerfect() {}, dateText: String, durationText: String, accuracy: String,
+    primeCelebrationAudio() {}, playCelebration() {}, showPerfect() {}, dateText: String, durationText: String, accuracy: String,
     showQuestion() { calls.questions++; }, cancelDelay() { nodes.get('delayPanel').hidden = true; },
     async dbOperation(store, mode, action) { assert.equal(store, 'testHistory'); assert.equal(mode, 'readwrite'); calls.writes++; if (calls.fail) throw new Error('write failed'); return action({ put(record) { calls.records.push(JSON.parse(JSON.stringify(record))); } }); },
     setWriteBusy(value) { run('writeBusy = '+value); }, storageFailure() {}, alert(message) { calls.alerts.push(message); },
@@ -66,10 +74,11 @@ function runtime(language = 'de', settings = {}) {
   run([
     section('// The live round uses a local checkpoint', 'function openDatabase ('),
     section('function showTab (', 'const DIFFICULTY_SETTINGS'),
-    section('const DIFFICULTY_SETTINGS', 'function syncQuestionTypeVisibility()'),
+    section('const DIFFICULTY_SETTINGS', 'function shuffled ('),
     section('function snapshotAIRound (', 'let delayTimer'),
     section('async function finish (', '// Analytics are derived'),
     section('const WORKSPACE_KEY', 'let switchingLanguage = false'),
+    section('// Library persistence is separate from attempts;', '// Full backup import bridge:'),
   ].join('\n'));
   run('restoreDifficultySettings()');
   return { run, nodes, stored, events, calls };
@@ -181,7 +190,7 @@ for (const language of ['de', 'en']) {
     const { run, nodes, events } = runtime(language);
     const { request, raw } = fixture(language);
     run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
-    for (const tab of ['trainingSettings', 'settings', 'dashboard', 'aiLessons', 'myTests', 'reviewMistakes', 'statistics', 'lessonSettings', 'trainingSettings']) {
+    for (const tab of ['trainingSettings', 'settings', 'dashboard', 'aiLessons', 'myTests', 'reviewMistakes', 'lessonSettings', 'trainingSettings']) {
       run(`showTab('${tab}')`);
       assert.equal(run('currentTab()'), tab);
       assert.equal(events.at(-1), tab);
@@ -333,7 +342,7 @@ test('new AI history contributes to daily statistics without changing dictionary
 });
 
 for (const language of ['de','en']) {
-  test(`saved full test can be replayed after reload and promotes vocabulary only on a perfect retake (${language})`, async () => {
+  test(`saved full test can be replayed after reload and does not promote vocabulary on ordinary perfect retakes (${language})`, async () => {
     const first = runtime(language);
     const { request, raw } = fixture(language,'mixed');
     first.run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
@@ -356,11 +365,9 @@ for (const language of ['de','en']) {
     assert.equal(second.run('aiSession.testId'),original.savedTest.id);
     recordAnswer(second.run,'exact');
     assert.equal(await second.run('finish()'),true);
-    assert.equal(second.run('words.length'),2);
+    assert.equal(second.run('words.length'),0);
     assert.equal(second.run('testHistory.length'),2);
-    assert.match(second.nodes.get('resultSaveStatus').textContent,/2 new words/);
     const words = JSON.parse(second.run('JSON.stringify(words)'));
-    assert.ok(words.every(w=>w.questions.length===1 && w.questions[0].sourceTestId===original.savedTest.id));
     second.nodes.get('restartTest').click();
     recordAnswer(second.run,'exact'); recordAnswer(second.run,'exact');
     await second.run('finish()');
@@ -381,7 +388,7 @@ test('ended-early attempt retains every original question, but does not count as
   assert.equal(r.run('words.length'),0);
   r.nodes.get('restartTest').click();
   recordAnswer(r.run,'exact'); recordAnswer(r.run,'exact'); await r.run('finish()');
-  assert.equal(r.run('words.length'),2);
+  assert.equal(r.run('words.length'),0);
 });
 
 test('mistakes-only retry cannot promote words even if its queue contains every original question', async () => {
@@ -451,7 +458,7 @@ for (const language of ['de','en']) {
     resumed.nodes.get('restartTest').click();
     recordAnswer(resumed.run,'exact'); recordAnswer(resumed.run,'exact'); await resumed.run('finish()');
     assert.equal(resumed.run('testHistory.length'),2);
-    assert.equal(resumed.run('words.length'),2);
+    assert.equal(resumed.run('words.length'),0);
   });
 }
 
@@ -490,4 +497,160 @@ test('review write failure retains progress and committed review checkpoint cann
   assert.equal(savedCheckpoint.run('pausedAI'),null);
   assert.equal(savedCheckpoint.stored.has('language-trainer-ai-checkpoint-v1-en'),false);
   assert.equal(savedCheckpoint.calls.writes,0);
+});
+
+
+test('new AI generation persists exactly one library test before launching a round', async()=>{
+  const r=runtime('en'); const {request,raw}=fixture('en');
+  await r.run(`startLibraryAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
+  assert.equal(r.calls.library.length,1);assert.equal(r.run('testHistory.length'),0);
+  assert.equal(r.run('aiSession.testId'),r.calls.library[0].id);assert.equal(r.run('aiSession.revision'),1);
+  recordAnswer(r.run,'wrong');recordAnswer(r.run,'exact');await r.run('finish()');
+  r.nodes.get('backToSetup').click();
+  assert.equal(r.calls.records[0].savedTest.revision,1);
+  await r.run(`reviewLibraryMistakes(${JSON.stringify(r.calls.library[0].id)})`);
+  assert.equal(r.run('queue.length'),1);assert.equal(r.run('fullAttempt'),false);
+  recordAnswer(r.run,'exact');await r.run('finish()');
+  assert.equal(r.run('testHistory.length'),1);assert.equal(r.run('testHistory[0].reviewRounds.length'),1);
+  r.nodes.get('backToSetup').click();
+  await r.run(`practiceLibraryTest(${JSON.stringify(r.calls.library[0].id)})`);
+  assert.equal(r.run('queue.length'),2);assert.equal(r.run('fullAttempt'),true);assert.equal(r.calls.library.length,1);
+});
+test('library write failure does not start a test or lose the original generated request',async()=>{
+  const r=runtime('en');const {request,raw}=fixture('en');r.calls.libraryFail=true;
+  await assert.rejects(r.run(`startLibraryAI(${JSON.stringify(request)},${JSON.stringify(raw)})`),/library write failed/);
+  assert.equal(r.run('aiSession'),null);assert.equal(r.run('writeBusy'),false);assert.equal(r.calls.library,undefined);
+});
+
+// Regression: React calls the frozen public bridge in main.js, not the
+// controller functions directly. Exercise that exact bridge in the fixture.
+function libraryBridgeRuntime(language) {
+  const r = runtime(language);
+  r.run('db = {}; function initializeStorage() { return new Promise(() => {}); }');
+  r.run(readFileSync(new URL('../public/legacy/main.js', import.meta.url), 'utf8'));
+  return r;
+}
+for (const language of ['en', 'de']) {
+  test(`My Tests ${language}: public bridge reads, saves, edits, reviews and retakes`, async () => {
+    const r = libraryBridgeRuntime(language);
+    const { request, raw } = fixture(language);
+    const bridge = 'window.languageTrainer';
+    const empty = await r.run(`${bridge}.readTestLibrary()`);
+    assert.equal(empty.language, language);
+    assert.equal(empty.items.length, 0);
+    await r.run(`${bridge}.startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
+    assert.equal(r.calls.library.length, 1);
+    const id = r.calls.library[0].id;
+    assert.equal(r.run('aiSession.testId'), id);
+    assert.equal(r.run('aiSession.revision'), 1);
+    recordAnswer(r.run, 'wrong'); recordAnswer(r.run, 'exact');
+    await r.run('finish()');
+    r.nodes.get('backToSetup').click();
+    const saved = await r.run(`${bridge}.readTestLibrary()`);
+    assert.equal(saved.items.length, 1);
+    assert.equal(saved.items[0].attempts.length, 1);
+    assert.equal(saved.items[0].canReview, true);
+    const action = {kind: 'metadata', title: 'Renamed test', tags: ['B2']};
+    const changed = await r.run(`${bridge}.changeLibraryTest(${JSON.stringify(id)}, 1, ${JSON.stringify(action)})`);
+    assert.equal(changed.items[0].test.title, action.title);
+    assert.equal(changed.items[0].test.revision, 1);
+    await r.run(`${bridge}.reviewLibraryMistakes(${JSON.stringify(id)})`);
+    assert.equal(r.run('queue.length'), 1);
+    assert.equal(r.run('fullAttempt'), false);
+    recordAnswer(r.run, 'exact'); await r.run('finish()');
+    r.nodes.get('backToSetup').click();
+    assert.equal(r.run('testHistory.length'), 1);
+    await r.run(`${bridge}.practiceLibraryTest(${JSON.stringify(id)})`);
+    assert.equal(r.run('queue.length'), 2);
+    assert.equal(r.run('fullAttempt'), true);
+    assert.equal(r.run('aiSession.testId'), id);
+    recordAnswer(r.run, 'exact'); recordAnswer(r.run, 'exact'); await r.run('finish()');
+    r.nodes.get('backToSetup').click();
+    const mastered = await r.run(`${bridge}.readTestLibrary()`);
+    assert.equal(mastered.items.length, 1);
+    assert.equal(mastered.items[0].attempts.length, 2);
+    assert.equal(mastered.items[0].mastered, false);
+    assert.ok(mastered.items[0].test.gold);
+    assert.equal(r.run('words.length'),0);
+    const savedTest=mastered.items[0].test;
+    const goldQueue=savedTest.queue.map(w=>({...w,q:{...w.q,type:'gap',prompt:'A new sentence with ___.'}}));
+    const ready=await r.run(`${bridge}.changeLibraryTest(${JSON.stringify(id)}, ${savedTest.change}, ${JSON.stringify({kind:'gold-queue',queue:goldQueue})})`);
+    assert.equal(ready.items.length,1);
+    await r.run(`${bridge}.practiceLibraryTest(${JSON.stringify(id)}, 'gold')`);
+    assert.equal(r.run('aiSession.stage'),'gold');
+    assert.equal(r.run('aiSession.testId'),id);
+    recordAnswer(r.run,'exact');
+    assert.equal(r.run('pauseAIRound()'),true);
+    await r.run('resumeAIRound()');
+    assert.equal(r.run('aiSession.stage'),'gold');
+    recordAnswer(r.run,'exact'); await r.run('finish()');
+    assert.equal(r.run('words.length'),2);
+    assert.equal(r.run('testHistory.at(-1).savedTest.stage'),'gold');
+    assert.equal(r.nodes.get('goldReward').hidden,false);
+    r.nodes.get('backToSetup').click();
+    const earned=await r.run(`${bridge}.readTestLibrary()`);
+    assert.equal(earned.items.length,1);assert.equal(earned.items[0].mastered,true);assert.equal(earned.items[0].attempts.length,3);
+    assert.ok(JSON.parse(r.run('JSON.stringify(words)')).every(w=>w.medals[0].kind==='standard' && w.questions.length===0));
+  });
+}
+
+for (const language of ['en','de']) {
+  test(`global review ${language}: public bridge, pause/resume, unlimited rounds and no quasi-tests`, async () => {
+    const r=libraryBridgeRuntime(language); const {request,raw}=fixture(language);
+    const bridge='window.languageTrainer';
+    await r.run(`${bridge}.startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
+    recordAnswer(r.run,'wrong'); recordAnswer(r.run,'wrong'); await r.run('finish()');
+    // Opening the review page directly from results releases the completed session.
+    r.run("showTab('reviewMistakes')");
+    assert.equal(r.run('aiSession'),null);
+    assert.equal((await r.run(`${bridge}.readMistakeReview()`)).items.length,2);
+    await r.run(`${bridge}.startMistakeReview()`);
+    assert.equal(r.run('fullAttempt'),false); assert.equal(r.run('aiSession.globalReview'),true);
+    assert.equal(r.run('currentTab()'),'reviewMistakes');
+    assert.equal(r.nodes.get('reviewMistakes').hidden,true);
+    assert.equal(r.nodes.get('trainingSession').hidden,false);
+    assert.equal(r.nodes.get('sessionName').textContent,'Review Mistakes');
+    recordAnswer(r.run,'exact'); r.run('pauseAIRound()');
+    assert.equal(r.run('currentTab()'),'reviewMistakes');
+    assert.equal((await r.run(`${bridge}.readMistakeReview()`)).items.length,1);
+    await r.run(`${bridge}.resumeAI()`);
+    recordAnswer(r.run,'wrong'); await r.run('finish()');
+    assert.equal(r.run('testHistory.filter(savedTests.isHistoryAttempt).length'),1);
+    assert.equal(r.run('words.length'),0);
+    assert.equal(r.nodes.get('restartTest').textContent,'Continue reviewing');
+    await r.nodes.get('restartTest').click();
+    assert.equal(r.run('queue.length'),1); recordAnswer(r.run,'alternative'); await r.run('finish()');
+    await r.nodes.get('restartTest').click();
+    assert.equal(r.run('queue.length'),1); recordAnswer(r.run,'exact'); await r.run('finish()');
+    assert.equal(r.nodes.get('restartTest').hidden,true);
+    r.nodes.get('backToSetup').click();
+    assert.equal(r.run('currentTab()'),'reviewMistakes');
+    assert.equal((await r.run(`${bridge}.readMistakeReview()`)).items.length,0);
+    assert.equal(await r.run(`${bridge}.startMistakeReview()`),false);
+    assert.equal((await r.run(`${bridge}.readTestLibrary()`)).items.length,1);
+    assert.equal(r.run('testHistory.filter(savedTests.isHistoryAttempt).length'),1);
+    assert.equal(r.run('words.length'),0);
+  });
+}
+
+
+test('leaving a completed result for History or My Tests releases the session for a retake',async()=>{
+  const r=libraryBridgeRuntime('en'); const {request,raw}=fixture('en');
+  await r.run(`startLibraryAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
+  recordAnswer(r.run,'wrong');recordAnswer(r.run,'exact');await r.run('finish()');
+  r.run("showTab('history')");
+  assert.equal(r.run('aiSession'),null);
+  assert.equal(r.run(`retakeSavedTest(${JSON.stringify(r.calls.records[0].id)})`),true);
+  recordAnswer(r.run,'wrong');recordAnswer(r.run,'exact');await r.run('finish()');
+  r.run("showTab('myTests')");
+  assert.equal(r.run('aiSession'),null);
+  const id=r.calls.library[0].id;
+  await r.run(`reviewLibraryMistakes(${JSON.stringify(id)})`);
+  assert.equal(r.run('queue.length'),1);
+  recordAnswer(r.run,'exact');await r.run('finish()');
+  r.run("showTab('myTests')");
+  const data=await r.run('readTestLibrary()');
+  assert.equal(data.items[0].canReview,false);
+  assert.equal(data.items[0].attempts.length,2);
+  assert.equal(data.items.length,1);
 });

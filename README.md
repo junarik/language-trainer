@@ -162,7 +162,7 @@ References: https://developers.openai.com/siwc/token-sharing-open-source/sign-in
 
 ### Practice with a pasted word list
 
-In AI Training, select **Enter new words** and enter one word or expression in each numbered field (1–100 unique terms). Press Enter to add and focus the next field, use × to remove a field, or paste a multiline list to fill separate fields. Then select any available training mode. The full explicit list is used instead of the mode's dictionary filters and word count; question type, answer mechanics and answer-option preferences still apply. The connected ChatGPT and manual JSON flows share the same validator and test runner. The pasted list does not create dictionary entries immediately. Words are promoted only after a perfect full retake; the existing dictionary-based selection is unchanged.
+In AI Training, select **Enter new words** and enter one word or expression in each numbered field (1–100 unique terms). Press Enter to add and focus the next field, use × to remove a field, or paste a multiline list to fill separate fields. Then select any available training mode. The full explicit list is used instead of the mode's dictionary filters and word count; question type, answer mechanics and answer-option preferences still apply. The connected ChatGPT and manual JSON flows share the same validator and test runner. The pasted list does not create dictionary entries immediately. Words are promoted only after a perfect Gold Challenge; the existing dictionary-based selection is unchanged.
 
 ### Import vocabulary from a photo
 
@@ -180,12 +180,45 @@ In **AI Training → Enter new words**, choose **Import words from image** (JPEG
 ### Replay saved AI tests and vocabulary mastery
 
 - History records created from stage 03N onward store the original AI test snapshot, including unanswered questions. **Retake test** starts a fresh attempt of that same test without calling ChatGPT. Each attempt keeps a unique ID and shares the original test ID. Older result-only records remain visible but cannot be replayed.
-- A test promotes its words to Dictionary on its second or later fully completed attempt only if every answer is graded exact (no mistakes, skips or yellow alternatives). The first completed attempt need not be perfect. Early exits, pausing and mistakes-only rounds do not qualify. Existing words and context are preserved; generated question context links to the original test ID.
+- A full exact-perfect original assessment unlocks Gold Challenge for that revision. Gold uses a new question set for the same terms, generated once and saved inside the original library entry. A full exact-perfect Gold assessment awards one medal per word (Standard Gold or Written Gold), adding missing words to Dictionary. No second ordinary retake, early exit, pause or mistake-review round can award medals. Existing words and question context are preserved. New words store medals and source test references, not duplicate question data.
 - History and dictionary writes are atomic in the existing IndexedDB stores. Learning-data backups include the saved test snapshots; the database version remains unchanged. Deleting a history attempt does not remove previously mastered words.
 
 ### Mistake reviews are part of the original attempt (03O)
 
 - **Review mistakes** is a follow-up practice round, not a new test or full retake. A completed review is stored in the parent attempt's `reviewRounds` without changing the original score, answers, or test snapshot. History details show the review rounds separately. Their answers do not inflate test counts, accuracy, word ranking, daily goals, or mastery.
-- Full retakes remain independent attempts of the same saved test. The mastery rule (100% on a second or later fully completed attempt) is unchanged.
+- Full retakes remain independent attempts of the same saved test. Ordinary retakes unlock Gold only; the Gold assessment is the medal requirement.
 - Review checkpoints carry their parent attempt ID across save/exit and reload. Completing the same checkpoint twice cannot append duplicate reviews. If a parent no longer exists, the review may finish without creating a history entry.
 - Older standalone AI mistake-review records (`fullAttempt: false`) are retained in storage and backups, excluded from test statistics, and displayed under the most recent preceding matching full-attempt record when one can be identified. No data migration or deletion is performed; orphaned legacy review records remain in backups.
+
+### AI test library (03Q)
+
+My Tests stores one editable test per stable test ID, independently of assessment attempts. The library uses the `ai-test-library-v1` key in the existing language-specific `dictionary` object store, so IndexedDB does not require a version upgrade. The app migrates replayable history snapshots and recoverable paused rounds at startup. New validated AI exercises are saved before the first round starts. Old result-only history is retained but cannot be replayed.
+
+- `src/services/aiTestLibrary.js`: library migration, persistence, versioned mutations, per-test statistics, and validated question editing/regeneration.
+- `src/pages/MyTests.jsx` and `src/pages/my-tests.css`: responsive list, filters, test details, question editor, attempts and statistics. The existing session engine still owns actual practice and review rounds.
+- `src/services/savedAITests.js` and `aiSessionProgress.js`: the stable test ID and content revision travel through the session, checkpoint, and history. Changing a question starts a new revision and resets its Gold challenge; old results and earned word medals remain. Renaming, tags and archiving do not change the revision. Previous attempts and previously mastered dictionary knowledge are not rewritten.
+- History remains assessment history. Mistake-review rounds remain children of their original attempt. Removing a history attempt does not remove its test from the library. Deleting a library test removes it from the visible library and disables retaking it; a deletion marker prevents the test being recreated from old attempts. Historic snapshots and mastered words are retained.
+- Learning-data backups now optionally contain `languages.<lang>.testLibrary`; backups without this field remain valid. Paused attempts continue to use localStorage and are not included in the backup.
+- One-question regeneration reuses the configured ChatGPT connection, prompt builder and strict AI response validator. It preserves the target, question type, answer mechanic and number of choices. The user confirms the new question before replacement; leaving the page cancels an outstanding regeneration request.
+
+Run `node --test tests/*.test.mjs` for regression coverage, then `npm run build` and `npm run dev:chatgpt` for local browser testing.
+
+### Persistent Review Mistakes (03S)
+
+- AI Training and Training settings now offer four modes (Quick Practice, Mixed Practice, Written Recall and New Vocabulary). Global Review Mistakes lives in its dedicated sidebar page.
+- The review queue is derived from saved AI assessment answers, their attached review rounds, and global review records. One normalized term is listed once per study language. An exact answer clears the term, an incorrect or skipped answer puts it back, and a yellow alternative does not clear an outstanding mistake. The most recent failed exercise snapshot is reused. Result-only history without exercise snapshots cannot provide new review questions.
+- Start review runs up to 100 pending words using the existing training session, without a new AI request. Continue reviewing starts the next outstanding batch, until the queue is empty; there is no lifetime limit. Save and exit checkpoints the round; the review page reflects checked answers in a saved checkpoint. Discarding an unfinished round discards its uncommitted changes.
+- Global review records (`mode: ai-mistake-practice`, `reviewQueue`) use the existing history store and backup format but are excluded from assessment history, library migration, daily goals, accuracy and mastery. Full retakes and the Gold Challenge use the shared assessment engine; global reviews cannot unlock or award Gold. Existing per-test mistake review rounds remain linked to their original attempt.
+
+### Two training modes (03U)
+
+- New Vocabulary mixes missing-word and definition questions with multiple choice and answer tiles. Written Recall is typed-only. Old Quick Practice and Mixed Practice preferences are no longer used; saved tests and history are unaffected.
+- Both modes use the nine-section prompt in `src/services/aiPrompts.js`. Mixed question requests retain the v2 response envelope and assign `questionType` to each input word. The validator and queue adapter use that assignment, so stored exercises retain their concrete type.
+- With four or more selected words, New Vocabulary covers all four question/mechanic combinations. Shorter lists use as many combinations as possible. Each word still receives one exercise.
+
+### Gold Challenge and word medals (03X)
+
+- A test card has a Gold button in its upper-right corner. Unlock it with 100% exact answers in the original assessment. The blue-and-gold card and reward use motion-safe CSS.
+- Gold creates fresh questions for the same vocabulary and uses the existing JSON validator and connection. The challenge is stored once per revision, never as a duplicate test. Retakes and resumes do not call AI again. Standard Gold retains non-written mechanics with four choices for multiple choice; Written Gold uses typed recall.
+- The original test, Gold assessment attempts and mistake reviews retain their independent histories. Old perfect original attempts unlock Gold on migration; old dictionary entries are not removed or awarded medals retroactively.
+- Successful Gold completion saves the history, library achievement and dictionary medals atomically in the existing IndexedDB transaction. Data backups include all three; no schema upgrade. Deleting history or editing the test does not revoke word medals. A content edit resets Gold for the new revision.

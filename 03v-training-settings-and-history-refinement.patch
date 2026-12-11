@@ -1,0 +1,682 @@
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index 171f39b..c02ad67 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -778,6 +778,15 @@ function renderHistory () {
+   rows.replaceChildren()
+   for (const r of list) {
+     const tr = element('tr')
++    const linkedTest = testLibrary.find(t => t.id === r.savedTest?.id)
++    const testCell = element('td', '', 'history-test-name')
++    if (savedTests.replayable(r, LANGUAGE)) {
++      const title = linkedTest?.title || r.savedTest.queue.slice(0,3).map(w => w.term).join(', ')
++      if (linkedTest && !linkedTest.deleted) testCell.append(makeButton(title, () => openLibraryTest(linkedTest.id), 'history-open-test'))
++      else testCell.append(element('strong', title))
++      testCell.append(element('p', uiText('Version {0}', r.savedTest.revision || 1), 'hint'))
++    } else testCell.textContent = '—'
++    tr.append(testCell)
+     for (const [text, cls] of [
+       [dateText(r.startedAt), ''],
+       [durationText(r.durationMs), ''],
+@@ -813,8 +822,6 @@ function renderHistory () {
+       appendExtraInfo(item, a.extraInfo)
+       details.append(item)
+     }
+-    const linkedTest = testLibrary.find(t => t.id === r.savedTest?.id && !t.deleted)
+-    if (linkedTest) details.append(makeButton(uiText("Open test") + ' · ' + linkedTest.title, () => openLibraryTest(linkedTest.id), 'history-open-test'))
+     const reviews = savedTests.reviewRoundsFor(r, testHistory, LANGUAGE)
+     if (reviews.length) {
+       const reviewDetails = element('details')
+@@ -834,13 +841,14 @@ function renderHistory () {
+     tr.append(cell)
+     const actions = element('td', '', 'history-actions')
+     if (savedTests.replayable(r, LANGUAGE) && !testLibrary.find(t => t.id === r.savedTest.id)?.deleted) {
+-      const replay = makeButton(uiText("Retake test"), () => retakeSavedTest(r.id), 'history-retake')
++      const changed = linkedTest && (linkedTest.revision || 1) !== (r.savedTest.revision || 1)
++      const replay = makeButton(uiText(changed ? 'Retake current version' : 'Retake test'), () => retakeSavedTest(r.id), 'history-retake')
+       actions.append(replay)
+     }
+     actions.append(
+       iconButton(
+         'trash',
+-        uiText("Delete test from") + " " + dateText(r.startedAt),
++        uiText('Delete attempt') + ' · ' + dateText(r.startedAt),
+         () => deleteHistoryRecord(r.id),
+         'danger'
+       )
+@@ -853,6 +861,11 @@ async function deleteHistoryRecord (id) {
+   if (writeBusy || !db) return
+   const record = testHistory.find(r => r.id === id)
+   if (!record) return
++  // A paused or active mistake review needs its original attempt to save.
++  if (pausedAI?.reviewParentId === id || (startedAt !== null && aiSession?.reviewParentId === id)) {
++    alert(uiText('Finish or discard the unfinished mistake review before deleting this attempt.'))
++    return
++  }
+   if (
+     !confirm(
+       uiText("Delete attempt from {0}? Its result will be removed from history and statistics. The saved test and dictionary will remain.", dateText(record.startedAt))
+@@ -965,7 +978,7 @@ function initTrainingMechanics() {
+   })
+   $('resetTrainingSettings').addEventListener('click', () => {
+     if (startedAt !== null) { $('trainingSettingsStatus').textContent = uiText("Finish the current test first."); return }
+-    if (!confirm(uiText("Reset answer modes, training and sound settings for the selected study language? Dictionary and history will remain."))) return
++    if (!confirm(uiText("Reset shared training settings for the selected study language? Mode preferences, sound, dictionary and history will remain."))) return
+     Object.assign(trainingMechanics, TRAINING_DEFAULTS)
+     syncTrainingFields()
+     const saved = saveTrainingMechanics()
+@@ -976,10 +989,6 @@ function initTrainingMechanics() {
+     saveDifficultySettings()
+     render()
+     saveWorkspace()
+-    for (const id of ['answerSound', 'celebrationSound']) $(id).checked = true
+-    $('effectVolume').value = '70'
+-    updateSoundControls()
+-    saveSoundSettings()
+     if (saved) $('trainingSettingsStatus').textContent = uiText("Default settings for the selected study language restored.")
+   })
+ }
+@@ -1183,9 +1192,9 @@ $('clearDictionarySearch').addEventListener('click', clearWordSearch)
+ function showTab (name) {
+   // Old saved workspaces may point to a page that no longer exists.
+   if (!TAB_NAMES.includes(name) || !$(name)) name = 'dictionary'
+-  // A finished result is already saved; opening the review page must not block a new round.
++  // Finished results are already saved; leaving them must not block a new round.
+   const sessionTab = aiSession?.globalReview ? 'reviewMistakes' : 'aiTraining'
+-  if (name !== sessionTab && aiSession && startedAt === null && (aiSession.globalReview || name === 'reviewMistakes')) clearAISession()
++  if (name !== sessionTab && aiSession && startedAt === null) clearAISession()
+   selectedTab = name
+   const session = $('trainingSession')
+   const showSession = name === sessionTab && !!aiSession
+@@ -2330,7 +2339,7 @@ async function reviewLibraryMistakes (id) {
+   const test = testLibrary.find(t=>t.id===id && !t.deleted)
+   const parent = test && libraryService.latestReviewableAttempt(test,testHistory)
+   if (!parent) throw new Error(uiText("No mistakes to review for this version."))
+-  const next = parent.answers.flatMap((answer,i)=>answer.ok ? [] : [parent.savedTest.queue[i]])
++  const next = libraryService.remainingAttemptMistakes(parent, testHistory, LANGUAGE)
+   aiSession = {queue:parent.savedTest.queue,testId:test.id,revision:test.revision,reviewParentId:parent.id}
+   beginAIRound(next,false)
+   return true
+diff --git a/src/components/training/TrainingPresetSettings.jsx b/src/components/training/TrainingPresetSettings.jsx
+index 244b4b0..07c1d8a 100644
+--- a/src/components/training/TrainingPresetSettings.jsx
++++ b/src/components/training/TrainingPresetSettings.jsx
+@@ -2,13 +2,14 @@ import React, { useState } from 'react';
+ import { uiText, partOfSpeechOptions } from '../../i18n/index.js';
+ import { AI_TYPES, AI_MODES, AI_PERIODS, AI_MAX_WORDS } from '../../services/aiTraining.js';
+ import { TRAINING_PRESETS, readPresets, savePreset, normalizePreset } from '../../services/trainingPresets.js';
++import TrainingArtwork from './TrainingArtwork.jsx';
+ 
+ function PresetForm({ preset, initial }) {
+   const [draft, setDraft] = useState(initial);
+   const [status, setStatus] = useState('');
+   const [error, setError] = useState(false);
+   const id = `preset-${preset.id}`;
+-  const update = (key, value) => { setDraft(old => ({ ...old, [key]: value })); setStatus(''); };
++  const update = (key, value) => { setDraft(old => ({ ...old, [key]: value })); setStatus(''); setError(false); };
+   const standard = ['standard', 'mixed'].includes(draft.answerMode);
+   const ownRange = draft.choiceMin !== null;
+   const valid = Number.isInteger(draft.count) && draft.count >= 1 && draft.count <= AI_MAX_WORDS && (!standard || !ownRange || (Number.isInteger(draft.choiceMin) && Number.isInteger(draft.choiceMax) && draft.choiceMin >= 4 && draft.choiceMax <= 10 && draft.choiceMin <= draft.choiceMax));
+@@ -18,6 +19,7 @@ function PresetForm({ preset, initial }) {
+   }
+   const select = (key, label, options) => <label>{label}<select value={draft[key]} onChange={e => update(key, e.target.value)}>{Object.entries(options).map(([v, text]) => <option key={v} value={v}>{text}</option>)}</select></label>;
+   return <form className="preset-form" onSubmit={e => { e.preventDefault(); if (valid) persist(draft); }}>
++    <p className="hint settings-source-hint">{uiText('Word count, dates and parts of speech apply only when using the dictionary.')}</p>
+     <div className="preset-form-grid">
+       <label>{uiText('Number of words')}<input type="number" min="1" max={AI_MAX_WORDS} step="1" required value={Number.isNaN(draft.count) ? '' : draft.count} onChange={e => update('count', e.target.valueAsNumber)} /></label>
+       {preset.id === 'new' ? <div><strong>{uiText('Exercise type')}</strong><p>{AI_TYPES.gap} + {AI_TYPES.definition}</p></div> : select('type', uiText('Exercise type'), AI_TYPES)}
+@@ -39,10 +41,25 @@ function PresetForm({ preset, initial }) {
+ }
+ export default function TrainingPresetSettings() {
+   const [initial] = useState(readPresets);
+-  return <div className="card training-preferences" id="trainingPreferences">
+-    <h2>{uiText('Training preferences')}</h2><p className="muted">{uiText('Customize each mode once. Preferences apply to both study languages.')}</p>
+-    {TRAINING_PRESETS.map(p => <details key={p.id} className="preset-settings-item"><summary>{uiText(p.name)}{!p.available && <span className="badge">{uiText('Coming later')}</span>}</summary>
+-      {p.available ? <PresetForm preset={p} initial={initial[p.id]} /> : <p className="hint">{uiText('Available when AI results are saved.')}</p>}
+-    </details>)}
++  const [selected, setSelected] = useState('new');
++  return <div className="training-preferences" id="trainingPreferences">
++    <div className="settings-mode-grid" role="group" aria-label={uiText('Training mode')}>
++      {TRAINING_PRESETS.map(p => <button key={p.id} type="button"
++        className={`settings-mode-choice training-mode-${p.id}`}
++        aria-pressed={selected === p.id} aria-controls={`settings-mode-${p.id}`}
++        onClick={() => setSelected(p.id)}>
++        <span className="settings-mode-copy">
++          <strong>{uiText(p.name)}</strong>
++          <span>{uiText(p.description)}</span>
++          <span className="settings-mode-action">{uiText(selected === p.id ? 'Selected' : 'Configure')} <span aria-hidden="true">{selected === p.id ? '✓' : '→'}</span></span>
++        </span>
++        <TrainingArtwork kind={p.id} className="settings-mode-art" />
++      </button>)}
++    </div>
++    {TRAINING_PRESETS.map(p => <div key={p.id} id={`settings-mode-${p.id}`} hidden={selected !== p.id} className="card settings-mode-panel">
++      <h3>{uiText(p.name)}</h3>
++      <p className="muted">{uiText('Customize each mode once. Preferences apply to both study languages.')}</p>
++      <PresetForm preset={p} initial={initial[p.id]} />
++    </div>)}
+   </div>;
+ }
+diff --git a/src/components/training/training-presets.css b/src/components/training/training-presets.css
+index 5e6b686..bffc0ee 100644
+--- a/src/components/training/training-presets.css
++++ b/src/components/training/training-presets.css
+@@ -21,9 +21,6 @@
+ .trainer-shell .training-mode-card > button {display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;margin-top:7px;min-height:44px;padding:8px 11px;background:#fff;border:1px solid #ffffffb3;color:#263545;font-size:13px;line-height:1.3;text-align:left;}
+ .trainer-shell .training-mode-card > button:not(:disabled):hover {background:#fff;border-color:var(--mode-ink);color:var(--mode-ink);}
+ .trainer-shell .training-mode-card > button:disabled {opacity:.65;cursor:not-allowed;}
+-.training-preferences .preset-settings-item {border-top:1px solid var(--line);margin:0;padding:0;}
+-.training-preferences .preset-settings-item > summary {cursor:pointer;font-size:15px;font-weight:650;padding:14px 0;}
+-.training-preferences .preset-settings-item > summary .badge {margin-left:10px;}
+ .preset-form {padding:0 0 15px;}
+ .preset-form-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+ .preset-form-grid label {display:block;min-width:0;}
+diff --git a/src/dashboard.css b/src/dashboard.css
+index 09b6f29..296ad69 100644
+--- a/src/dashboard.css
++++ b/src/dashboard.css
+@@ -355,5 +355,12 @@ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden]))
+ #aiLessonsTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%205h7l2%202%202-2h7v14h-7l-2%202-2-2H3zM12%207v14%22%2F%3E%3C%2Fsvg%3E"); }
+ #myTestsTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%225%22%20y%3D%223%22%20width%3D%2214%22%20height%3D%2218%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M8%208h8M8%2012h8M8%2016h5%22%2F%3E%3C%2Fsvg%3E"); }
+ #reviewMistakesTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%2010a8%208%200%201%201%202%208M4%204v6h6M10%2012l2%202%204-5%22%2F%3E%3C%2Fsvg%3E"); }
+-#statisticsTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%2020V4m0%2016h16M8%2016v-5m5%205V7m5%209V3%22%2F%3E%3C%2Fsvg%3E"); }
+ #lessonSettingsTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%206h16M4%2012h16M4%2018h16%22%2F%3E%3Ccircle%20cx%3D%229%22%20cy%3D%226%22%20r%3D%222%22%20fill%3D%22white%22%2F%3E%3Ccircle%20cx%3D%2215%22%20cy%3D%2212%22%20r%3D%222%22%20fill%3D%22white%22%2F%3E%3Ccircle%20cx%3D%2210%22%20cy%3D%2218%22%20r%3D%222%22%20fill%3D%22white%22%2F%3E%3C%2Fsvg%3E"); }
++
++/* Content headings are deliberately separate from the application brand. */
++.trainer-shell .workspace-page-title {font-size:clamp(24px,2.1vw,31px);line-height:1.2;letter-spacing:-.035em;color:var(--ink);font-weight:750;margin:0 0 6px;}
++
++.history-test-name {min-width:120px;max-width:210px;overflow-wrap:anywhere;}
++.trainer-shell .history-test-name .history-open-test {background:transparent;border:0;box-shadow:none;padding:0;white-space:normal;text-align:left;color:var(--green-dark);font-weight:650;}
++.trainer-shell .history-test-name .history-open-test:hover {text-decoration:underline;}
++.history-test-name p {margin:4px 0 0;}
+diff --git a/src/i18n/de.js b/src/i18n/de.js
+index d494df6..bfe9f6b 100644
+--- a/src/i18n/de.js
++++ b/src/i18n/de.js
+@@ -1,5 +1,23 @@
+ // Interface messages. English keys are the source of truth.
+ export default Object.freeze({
++  "The main AI practice mode: varied questions, multiple choice and answer tiles.": "Der Standardmodus: abwechslungsreiche Fragen, Auswahlantworten und Antwortbausteine.",
++  "Finish or discard the unfinished mistake review before deleting this attempt.": "Beende oder verwirf die offene Fehlerwiederholung, bevor du diesen Versuch löschst.",
++  "Standard Practice": "Standardtraining",
++  "Training mode": "Trainingsmodus",
++  "Selected": "Ausgewählt",
++  "Configure": "Konfigurieren",
++  "Choose a practice mode to personalize your next tests.": "Wähle einen Trainingsmodus, um deine nächsten Tests anzupassen.",
++  "Word count, dates and parts of speech apply only when using the dictionary.": "Wortanzahl, Zeitraum und Wortarten gelten nur bei Verwendung des Wörterbuchs.",
++  "Advanced settings": "Erweiterte Einstellungen",
++  "Shared answer mechanics and dictionary context display": "Gemeinsame Antwortmechaniken und Anzeige des Wörterbuchkontexts",
++  "Shared settings": "Gemeinsame Einstellungen",
++  "Dictionary context display": "Anzeige des Wörterbuchkontexts",
++  "Mark old question types as hidden in the dictionary. This does not change AI generation.": "Markiere alte Fragetypen im Wörterbuch als ausgeblendet. Die KI-Generierung ändert sich dadurch nicht.",
++  "Reset restores shared training settings for the selected study language. Mode preferences, sound, dictionary and history are kept.": "Setzt gemeinsame Trainingseinstellungen der gewählten Lernsprache zurück. Moduseinstellungen, Ton, Wörterbuch und Verlauf bleiben erhalten.",
++  "Reset shared training settings for the selected study language? Mode preferences, sound, dictionary and history will remain.": "Gemeinsame Trainingseinstellungen der gewählten Lernsprache zurücksetzen? Moduseinstellungen, Ton, Wörterbuch und Verlauf bleiben erhalten.",
++  "Retake current version": "Aktuelle Version wiederholen",
++  "Delete attempt": "Versuch löschen",
++  "Test": "Test",
+   "10 words remaining": "Noch 10 Wörter",
+   "100% — perfect!": "100 % — perfekt!",
+   "A learning data file is required, not settings.": "Eine Lerndatendatei ist erforderlich, keine Einstellungsdatei.",
+diff --git a/src/i18n/uk.js b/src/i18n/uk.js
+index 3b54ff1..9a831a4 100644
+--- a/src/i18n/uk.js
++++ b/src/i18n/uk.js
+@@ -1,5 +1,23 @@
+ // Interface messages. English keys are the source of truth.
+ export default Object.freeze({
++  "The main AI practice mode: varied questions, multiple choice and answer tiles.": "Основний режим AI-навчання: різні запитання, вибір відповіді та складання із частин.",
++  "Finish or discard the unfinished mistake review before deleting this attempt.": "Заверши або скасуй незакінчене повторення помилок, перш ніж видаляти цю спробу.",
++  "Standard Practice": "Звичайна практика",
++  "Training mode": "Режим навчання",
++  "Selected": "Вибрано",
++  "Configure": "Налаштувати",
++  "Choose a practice mode to personalize your next tests.": "Вибери режим навчання, щоб налаштувати наступні тести.",
++  "Word count, dates and parts of speech apply only when using the dictionary.": "Кількість слів, період і частини мови застосовуються лише під час вибору зі словника.",
++  "Advanced settings": "Розширені налаштування",
++  "Shared answer mechanics and dictionary context display": "Спільні механіки відповідей і відображення контексту словника",
++  "Shared settings": "Спільні налаштування",
++  "Dictionary context display": "Відображення контексту словника",
++  "Mark old question types as hidden in the dictionary. This does not change AI generation.": "Познач старі типи запитань у словнику як приховані. Це не змінює AI-генерацію.",
++  "Reset restores shared training settings for the selected study language. Mode preferences, sound, dictionary and history are kept.": "Скидає спільні налаштування навчання для поточної мови. Налаштування режимів, звук, словник та історія зберігаються.",
++  "Reset shared training settings for the selected study language? Mode preferences, sound, dictionary and history will remain.": "Скинути спільні налаштування навчання для поточної мови? Налаштування режимів, звук, словник та історія залишаться.",
++  "Retake current version": "Пройти поточну версію",
++  "Delete attempt": "Видалити спробу",
++  "Test": "Тест",
+   "10 words remaining": "Залишилось 10 слів",
+   "100% — perfect!": "100% — ідеально!",
+   "A learning data file is required, not settings.": "Потрібен файл навчальних даних, а не налаштувань.",
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+index 581717d..123f06e 100644
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -33,7 +33,7 @@ export function loadLegacy() {
+           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
+           legacyUrl.searchParams.set('i18n', '1');
+           legacyUrl.searchParams.set('settingsPages', '3');
+-          legacyUrl.searchParams.set('testLibrary', '2');
++          legacyUrl.searchParams.set('testLibrary', '3');
+           legacyUrl.searchParams.set('mistakeReview', '1');
+           script.src = legacyUrl.href;
+           script.async = false;
+diff --git a/src/pages/History.jsx b/src/pages/History.jsx
+index 6426b1e..1aa3b93 100644
+--- a/src/pages/History.jsx
++++ b/src/pages/History.jsx
+@@ -31,6 +31,7 @@ export default function History() {
+           <table className="history-table">
+             <thead>
+               <tr>
++                <th>{uiText("Test")}</th>
+                 <th>{uiText("Start date and time")}</th>
+                 <th>{uiText("Duration")}</th>
+                 <th>{uiText("Words")}</th>
+diff --git a/src/pages/MyTests.jsx b/src/pages/MyTests.jsx
+index 575043e..d4d2fbb 100644
+--- a/src/pages/MyTests.jsx
++++ b/src/pages/MyTests.jsx
+@@ -97,7 +97,7 @@ function TestDetail({item,back,onPractice,onReview,mutate,run,busy,blocked}) {
+     <div className="library-detail-stats"><div className="card"><strong>{test.queue.length}</strong><span>{uiText('Questions')}</span></div><div className="card"><strong>{item.attempts.length}</strong><span>{uiText('Attempts')}</span></div><div className="card"><strong>{item.best===null?'—':item.best+'%'}</strong><span>{uiText('Best result')}</span></div></div>
+     <div className="card library-detail-content"><div className="library-tabs" role="tablist" aria-label={uiText('Test details')}>{[['questions',uiText('Questions')+` (${test.queue.length})`],['attempts',uiText('Attempts')+` (${item.attempts.length})`],['statistics',uiText('Statistics')]].map(([id,label])=><button type="button" key={id} role="tab" aria-selected={tab===id} onClick={()=>setTab(id)}>{label}</button>)}</div>
+     {tab==='questions'&&<QuestionList key={test.revision} item={item} mutate={mutate} busy={busy} run={run}/>}
+-    {tab==='attempts'&&<div className="library-attempts library-enter">{item.attempts.length===0?<p className="muted">{uiText('No attempts yet.')}</p>:item.attempts.map(r=><details key={r.id} className="library-attempt"><summary><span>{date(r.startedAt)} · {new Date(r.startedAt).toLocaleTimeString(uiLocale,{hour:'2-digit',minute:'2-digit'})} · {uiText('Version {0}',r.savedTest.revision||1)}</span><strong>{r.correct}/{r.total} · {r.answered===r.total?`${Math.round(r.correct/r.total*100)}%`:uiText('Ended early')}</strong></summary>{r.answers.map((a,i)=><div className="library-attempt-answer" key={i}><strong>{a.term}</strong><span>{a.prompt}</span><span className={a.verdict==='alternative'?'lt-alternative-text':a.ok?'good':'bad'}>{uiText('Your answer:')} {a.answer||'—'}</span><span>{uiText('Expected:')} {a.accepted[0]}</span></div>)}{!!r.reviewRounds?.length&&<div className="library-review-rounds"><h4>{uiText('Mistake review rounds ({0})',r.reviewRounds.length)}</h4>{r.reviewRounds.map(round=><p key={round.id}>{date(round.finishedAt)} · {round.correct}/{round.total}</p>)}</div>}</details>)}</div>}
++    {tab==='attempts'&&<div className="library-attempts library-enter">{item.attempts.length===0?<p className="muted">{uiText('No attempts yet.')}</p>:item.attempts.map(r=><details key={r.id} className="library-attempt"><summary><span>{date(r.startedAt)} · {new Date(r.startedAt).toLocaleTimeString(uiLocale,{hour:'2-digit',minute:'2-digit'})} · {uiText('Version {0}',r.savedTest.revision||1)}</span><strong>{r.correct}/{r.answered} · {r.answered ? `${Math.round(r.correct/r.answered*100)}%` : '—'}{r.answered!==r.total ? ` · ${uiText('Ended early')}` : ''}</strong></summary>{r.answers.map((a,i)=><div className="library-attempt-answer" key={i}><strong>{a.term}</strong><span>{a.prompt}</span><span className={a.verdict==='alternative'?'lt-alternative-text':a.ok?'good':'bad'}>{uiText('Your answer:')} {a.answer||'—'}</span><span>{uiText('Expected:')} {a.accepted[0]}</span></div>)}{!!r.reviewRounds?.length&&<div className="library-review-rounds"><h4>{uiText('Mistake review rounds ({0})',r.reviewRounds.length)}</h4>{r.reviewRounds.map(round=><p key={round.id}>{date(round.finishedAt)} · {round.correct}/{round.total}</p>)}</div>}</details>)}</div>}
+     {tab==='statistics'&&<div className="library-enter library-stats"><p>{uiText('Mastery requires 100% exact answers on the second or a later full attempt of the same version.')}</p><div className="library-metrics"><div><strong>{item.completed}</strong><span>{uiText('Full attempts on this version')}</span></div><div><strong>{item.best===null?'—':item.best+'%'}</strong><span>{uiText('Best result')}</span></div></div><Status item={item}/></div>}
+     </div>
+   </div>;
+@@ -127,7 +127,7 @@ export default function MyTests() {
+     <PausedTraining prefix="library"/>
+     {error&&<div role="alert" className="library-error">{error}<button type="button" onClick={()=>{setError('');refresh();}}>{uiText('Try again')}</button></div>}
+     {selectedItem?<TestDetail key={selectedItem.test.id} item={selectedItem} back={()=>{setSelected(null);setError('');}} onPractice={()=>practice(selectedItem)} onReview={()=>run(()=>window.languageTrainer.reviewLibraryMistakes(selectedItem.test.id))} mutate={mutate} run={run} busy={busy} blocked={blocked}/>:<>
+-      <header className="library-hero"><div><h1>{uiText('My Tests')}</h1><p>{uiText('Manage and practice your saved tests.')}</p><button className="primary" type="button" disabled={busy} onClick={()=>window.languageTrainer.showTab('aiTraining')}>+ {uiText('Create AI test')}</button></div><LibraryArt/></header>
++      <header className="library-hero"><div><h2 className="workspace-page-title">{uiText('My Tests')}</h2><p>{uiText('Manage and practice your saved tests.')}</p><button className="primary" type="button" disabled={busy} onClick={()=>window.languageTrainer.showTab('aiTraining')}>+ {uiText('Create AI test')}</button></div><LibraryArt/></header>
+       <div className="library-filters"><input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={uiText('Search tests…')} aria-label={uiText('Search tests…')}/><select value={type} onChange={e=>setType(e.target.value)} aria-label={uiText('Test type')}>{[['all',uiText('All types')],['standard',AI_MODES.standard],['tiles',AI_MODES.tiles],['typed',AI_MODES.typed],['mixed',uiText('Multiple choice + answer tiles')]].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select><select value={status} onChange={e=>setStatus(e.target.value)} aria-label={uiText('Test status')}>{[['active',uiText('Active tests')],['all',uiText('All statuses')],...['New','In progress','Needs practice','Mastered','Archived'].map(s=>[s,uiText(s)])].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></div>
+       {!data?(!error&&<p role="status" className="muted">{uiText('Loading tests…')}</p>):items.length?<div className="library-grid">{items.map(item=><TestCard key={item.test.id} item={item} onOpen={()=>setSelected(item.test.id)} onPractice={()=>practice(item)} disabled={blocked} busy={busy}/>)}</div>:<div className="card library-empty"><LibraryArt empty/><h2>{uiText(data.items.length?'No matching tests.':'Your test library is empty.')}</h2><p className="muted">{uiText(data.items.length?'Try changing your search or filters.':'Create an AI test to start building your library.')}</p><button type="button" onClick={()=>{if(data.items.length){setSearch('');setStatus('all');setType('all');}else window.languageTrainer.showTab('aiTraining');}}>{uiText(data.items.length?'Clear filters':'Create AI test')} →</button></div>}
+     </>}
+diff --git a/src/pages/ReviewMistakes.jsx b/src/pages/ReviewMistakes.jsx
+index 99c4ddf..22a8caf 100644
+--- a/src/pages/ReviewMistakes.jsx
++++ b/src/pages/ReviewMistakes.jsx
+@@ -36,7 +36,7 @@ export default function ReviewMistakes() {
+   const items = data?.items || [];
+   return <section id="reviewMistakes" role="tabpanel" aria-labelledby="reviewMistakesTab" hidden className="mistake-page">
+     <header className="mistake-hero">
+-      <div><h1>{uiText('Review Mistakes')}</h1><p>{uiText('Turn your mistakes into knowledge, one word at a time.')}</p></div>
++      <div><h2 className="workspace-page-title">{uiText('Review Mistakes')}</h2><p>{uiText('Turn your mistakes into knowledge, one word at a time.')}</p></div>
+       <TrainingArtwork kind="mistakes" className="mistake-art" />
+     </header>
+     <PausedTraining prefix="mistakeReview" />
+diff --git a/src/pages/TrainingSettings.jsx b/src/pages/TrainingSettings.jsx
+index dff5970..30194d9 100644
+--- a/src/pages/TrainingSettings.jsx
++++ b/src/pages/TrainingSettings.jsx
+@@ -1,18 +1,31 @@
+ import { uiText } from "../i18n/index.js";
+ import React from 'react';
+ import TrainingPresetSettings from '../components/training/TrainingPresetSettings.jsx';
++import './training-settings.css';
+ 
+ // Keep the mechanics controls mounted: the legacy runtime initializes them once.
+ export default function TrainingSettings() {
+   return (
+     <section id='trainingSettings' role='tabpanel' aria-labelledby='trainingSettingsTab' hidden>
++      <header className='settings-page-hero'>
++        <div><h2 className='workspace-page-title'>{uiText("Training settings")}</h2><p>{uiText("Choose a practice mode to personalize your next tests.")}</p></div>
++        <svg className='settings-hero-art' viewBox='0 0 150 100' fill='none' aria-hidden='true'>
++          <ellipse cx='76' cy='90' rx='54' ry='5' fill='#d2e8e4'/>
++          <rect x='19' y='12' width='112' height='70' rx='14' fill='#e0f3ef' stroke='#9acdc3' strokeWidth='2'/>
++          <rect x='32' y='24' width='86' height='46' rx='8' fill='white'/>
++          {[34,47,60].map((y,i)=><g key={y}><path d={`M43 ${y}h64`} stroke='#b8dcd5' strokeWidth='3' strokeLinecap='round'/><circle cx={[59,91,70][i]} cy={y} r='6' fill={['#e9b64d','#5ca5e1','#168f80'][i]} stroke='white' strokeWidth='2'/></g>)}
++          <path d='M137 10v12m-6-6h12M9 55v10m-5-5h10' stroke='#168f80' strokeWidth='2.5' strokeLinecap='round'/>
++        </svg>
++      </header>
+       <TrainingPresetSettings />
+-      <div className='card' id='trainingMechanicsSettings'>
++      <details className='card settings-advanced' id='trainingMechanicsSettings'>
++        <summary><span><strong>{uiText("Advanced settings")}</strong><small>{uiText("Shared answer mechanics and dictionary context display")}</small></span><span className='settings-chevron' aria-hidden='true'>⌄</span></summary>
++        <div className='settings-advanced-content'>
+         <div className='list-head'>
+-          <h2>{uiText("Training settings")}</h2>
++          <h3>{uiText("Shared settings")}</h3>
+           <button type='button' id='resetTrainingSettings'>{uiText("Reset settings")}</button>
+         </div>
+-        <p className='hint'>{uiText("Reset restores default training and sound settings for the selected study language. Dictionary and history are kept.")}</p>
++        <p className='hint'>{uiText("Reset restores shared training settings for the selected study language. Mode preferences, sound, dictionary and history are kept.")}</p>
+         <div className='audio-settings-grid'>
+           <div className='setting-block'>
+             <h3 className='setting-title'>{uiText("Multiple choice")}</h3>
+@@ -34,13 +47,14 @@ export default function TrainingSettings() {
+           </div>
+         </div>
+         <div className='setting-block' style={{ marginTop: 12 }}>
+-          <h3 className='setting-title'>{uiText("Question types")}</h3>
+-          <p className='hint'>{uiText("Uncheck a type to hide it. Saved questions remain in the dictionary.")}</p>
++          <h3 className='setting-title'>{uiText("Dictionary context display")}</h3>
++          <p className='hint'>{uiText("Mark old question types as hidden in the dictionary. This does not change AI generation.")}</p>
+           <div id='questionTypeVisibility' role='group' aria-label={uiText("Visible question types")}></div>
+           <p id='questionTypeVisibilityStatus' className='hint' role='status'></p>
+         </div>
+         <p id='trainingSettingsStatus' className='hint' role='status'></p>
+-      </div>
++        </div>
++      </details>
+ 
+     </section>
+   );
+diff --git a/src/pages/my-tests.css b/src/pages/my-tests.css
+index c0902e6..f3e8ccd 100644
+--- a/src/pages/my-tests.css
++++ b/src/pages/my-tests.css
+@@ -3,7 +3,7 @@
+ .test-library button { min-height:36px; }
+ .test-library .primary { background:#087e72; border-color:#087e72; color:white; }
+ .library-hero { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:16px 2px 6px; }
+-.library-hero h1 { font-size:clamp(24px,3vw,32px); margin:0 0 5px; letter-spacing:-.03em; }
++.library-hero .workspace-page-title { margin:0 0 5px; }
+ .library-hero p { margin:0 0 18px; color:#5f6b72; }
+ .library-art { width:128px; height:auto; flex:none; }
+ .library-filters { display:grid; grid-template-columns:minmax(0,1fr) minmax(115px, .34fr) minmax(130px,.38fr); gap:10px; }
+diff --git a/src/pages/review-mistakes.css b/src/pages/review-mistakes.css
+index d978f4e..b10d424 100644
+--- a/src/pages/review-mistakes.css
++++ b/src/pages/review-mistakes.css
+@@ -1,6 +1,6 @@
+ .mistake-page:not([hidden]) {display:grid;gap:16px;}
+ .mistake-hero {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 4px;}
+-.mistake-hero h1 {font-size:clamp(24px,3vw,32px);letter-spacing:-.03em;margin:0 0 8px;}
++.mistake-hero .workspace-page-title {margin:0 0 8px;}
+ .mistake-hero p {color:var(--muted);margin:0;}
+ .mistake-art {width:clamp(80px,15%,140px);flex:none; color:#b33d61;}
+ .mistake-art .art-sparkles {opacity:0;}
+diff --git a/src/pages/training-settings.css b/src/pages/training-settings.css
+new file mode 100644
+index 0000000..a6c303b
+--- /dev/null
++++ b/src/pages/training-settings.css
+@@ -0,0 +1,33 @@
++/* Mode selection and progressive disclosure, shared across study languages. */
++.settings-page-hero {display:flex;align-items:center;justify-content:space-between;gap:18px;padding:8px 0 18px;}
++.settings-page-hero p {color:var(--muted);margin:0;line-height:1.5;}
++.settings-hero-art {width:clamp(88px,19%,150px);height:auto;flex:none;}
++.settings-mode-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:16px;}
++.trainer-shell .settings-mode-choice {display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;white-space:normal;min-width:0;padding:16px;min-height:130px;border-radius:14px;background:var(--mode-bg);color:var(--ink);border:1px solid color-mix(in srgb,var(--mode-ink) 18%,transparent);transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease;}
++.trainer-shell .settings-mode-choice.training-mode-new {--mode-bg:#fff6e2;--mode-ink:#9b6714;}
++.trainer-shell .settings-mode-choice.training-mode-written {--mode-bg:#eaf5ff;--mode-ink:#2669ad;}
++.trainer-shell .settings-mode-choice[aria-pressed=true] {border-color:var(--mode-ink);box-shadow:inset 0 0 0 1px var(--mode-ink);}
++.trainer-shell .settings-mode-choice:hover {background:var(--mode-bg);border-color:var(--mode-ink);transform:translateY(-2px);}
++.settings-mode-copy {display:grid;gap:7px;min-width:0;flex:1;}
++.settings-mode-copy strong {font-size:17px;line-height:1.25;}
++.settings-mode-copy > span:not(.settings-mode-action) {font-size:12px;color:var(--muted);line-height:1.5;font-weight:400;}
++.settings-mode-action {font-size:12px;font-weight:700;color:var(--mode-ink);}
++.settings-mode-art {width:clamp(52px,27%,90px);height:auto;flex:none;transition:transform .25s ease;}
++.settings-mode-choice:hover .settings-mode-art {transform:translateY(-3px) rotate(-3deg);}
++.settings-mode-panel:not([hidden]) {animation:settings-panel-enter .24s ease both;}
++.settings-mode-panel[hidden] {display:none!important;}
++.settings-mode-panel h3 {margin:0 0 6px;font-size:19px;}
++.settings-source-hint {margin:14px 0 12px;padding:10px 12px;background:#f3f6f7;border-radius:8px;}
++.settings-mode-panel .preset-form {padding-bottom:0;}
++.settings-mode-panel .preset-form-grid > div p {margin:6px 0 0;}
++.settings-advanced > summary {display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer;list-style:none;}
++.settings-advanced > summary::-webkit-details-marker {display:none;}
++.settings-advanced > summary strong,.settings-advanced > summary small {display:block;}
++.settings-advanced > summary strong {font-size:16px;}
++.settings-advanced > summary small {color:var(--muted);margin-top:5px;font-weight:400;}
++.settings-chevron {font-size:24px;color:var(--green-dark);transition:transform .2s ease;}
++.settings-advanced[open] .settings-chevron {transform:rotate(180deg);}
++.settings-advanced[open] .settings-advanced-content {border-top:1px solid var(--line);margin-top:16px;padding-top:16px;animation:settings-panel-enter .24s ease both;}
++@keyframes settings-panel-enter {from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
++@media (max-width:620px) {.settings-mode-grid{grid-template-columns:1fr;}.trainer-shell .settings-mode-choice{min-height:104px;}.settings-mode-art{width:72px;}}
++@media (prefers-reduced-motion:reduce) {.trainer-shell .settings-mode-choice,.settings-mode-art,.settings-chevron{transition:none;}.trainer-shell .settings-mode-choice:hover,.settings-mode-choice:hover .settings-mode-art{transform:none;}.settings-mode-panel:not([hidden]),.settings-advanced[open] .settings-advanced-content{animation:none;}}
+diff --git a/src/services/aiTestLibrary.js b/src/services/aiTestLibrary.js
+index 7037b63..df5bd1d 100644
+--- a/src/services/aiTestLibrary.js
++++ b/src/services/aiTestLibrary.js
+@@ -31,18 +31,48 @@ export function newLibraryTest(snapshot, createdAt = new Date().toISOString()) {
+ export function migrateLibrary(library, history, language, paused = null) {
+   if (library !== undefined && !validLibrary(library,language)) fail('Invalid saved test library.');
+   const next = [...(library || [])], ids = new Set(next.map(t=>t.id));
++  // Recover the latest available revision when a legacy backup lacks a
++  // library entry, while retaining the original creation date. Existing
++  // library entries (including deletion tombstones) always take precedence.
++  const recovered = new Map();
+   const add = (snapshot, created) => {
+     if (!validSavedTest(snapshot,language) || ids.has(snapshot.id)) return;
+-    next.push(newLibraryTest(snapshot, date(created) ? created : new Date().toISOString())); ids.add(snapshot.id);
++    const previous = recovered.get(snapshot.id);
++    const timestamp = date(created) ? created : new Date().toISOString();
++    const createdAt = previous && Date.parse(previous.createdAt) < Date.parse(timestamp) ? previous.createdAt : timestamp;
++    const chosen = previous && revision(previous.snapshot) >= revision(snapshot) ? previous.snapshot : snapshot;
++    recovered.set(snapshot.id, {snapshot:chosen,createdAt});
+   };
+   for (const record of history.filter(r=>isHistoryAttempt(r) && replayable(r,language)).sort((a,b)=>a.startedAt.localeCompare(b.startedAt))) add(record.savedTest,record.startedAt);
+   if (paused && !paused.globalReview) add({version:1,id:paused.testId || paused.id,language,revision:paused.testRevision || 1,queue:paused.originalQueue},paused.startedAt);
++  for (const {snapshot,createdAt} of recovered.values()) next.push(newLibraryTest(snapshot, createdAt));
+   return next;
+ }
++// Only mistakes from the latest assessment that have not been corrected in
++// its attached review rounds. Preserve the original assessment score.
++export function remainingAttemptMistakes(record, history, language) {
++  const original = record.savedTest.queue;
++  const mistakes = new Map();
++  const key = (term, prompt) => JSON.stringify([term, prompt]);
++  for (const [i, answer] of record.answers.entries()) {
++    const word = original[i];
++    if (!answer.ok && word) mistakes.set(key(answer.term, answer.prompt), word);
++  }
++  const pending = new Map(mistakes);
++  for (const round of reviewRoundsFor(record, history, language)) {
++    for (const answer of round.answers) {
++      const id = key(answer.term, answer.prompt);
++      if (!mistakes.has(id)) continue;
++      if (answer.ok && answer.verdict === 'exact') pending.delete(id);
++      else if (!answer.ok) pending.set(id, mistakes.get(id));
++    }
++  }
++  return [...pending.values()];
++}
+ export function latestReviewableAttempt(test, history) {
+   const latest = history.filter(r=>isHistoryAttempt(r) && replayable(r,test.language) && r.fullAttempt && r.savedTest.id===test.id && revision(r.savedTest)===test.revision && sameTestQueue(r.savedTest.queue,test.queue))
+     .sort((a,b)=>b.finishedAt.localeCompare(a.finishedAt))[0];
+-  return latest?.answers.some(a=>!a.ok) ? latest : null;
++  return latest && remainingAttemptMistakes(latest,history,test.language).length ? latest : null;
+ }
+ export function summarizeTest(test, history, paused) {
+   const attempts = history.filter(r=>isHistoryAttempt(r) && replayable(r,test.language) && r.savedTest.id===test.id)
+diff --git a/src/services/navigationPages.js b/src/services/navigationPages.js
+index ee66418..d90507a 100644
+--- a/src/services/navigationPages.js
++++ b/src/services/navigationPages.js
+@@ -12,7 +12,6 @@ export const navigationGroups = [
+   ] },
+   { label: 'Analytics', pages: [
+     { id: 'history', label: 'History' },
+-    { id: 'statistics', label: 'Statistics', placeholder: true },
+   ] },
+   { label: 'Preferences', pages: [
+     { id: 'trainingSettings', label: 'Training settings' },
+diff --git a/src/services/trainingPresets.js b/src/services/trainingPresets.js
+index b82df7a..d9cbd5f 100644
+--- a/src/services/trainingPresets.js
++++ b/src/services/trainingPresets.js
+@@ -9,7 +9,7 @@ const preset = (id, name, description, changes = {}, available = true) => Object
+   id, name, description, available, defaults: Object.freeze({ ...base, ...changes, parts: Object.freeze([]) })
+ });
+ export const TRAINING_PRESETS = Object.freeze([
+-  preset('new', 'New Vocabulary', 'Practice with varied questions, multiple choice and answer tiles.', { count: 15, type: 'mixed', answerMode: 'mixed', period: 'month' }),
++  preset('new', 'Standard Practice', 'The main AI practice mode: varied questions, multiple choice and answer tiles.', { count: 15, type: 'mixed', answerMode: 'mixed', period: 'month' }),
+   preset('written', 'Written Recall', 'Recall words from memory and type the answer.', { answerMode: 'typed' })
+ ]);
+ const byId = new Map(TRAINING_PRESETS.map(p => [p.id, p]));
+@@ -24,7 +24,7 @@ export function normalizePreset(id, value = {}) {
+   return {
+     count: intIn(value.count, 1, AI_MAX_WORDS) ? value.count : defaults.count,
+     // Mode identity is a constraint, not a preference. Old stored settings
+-    // must not turn New Vocabulary into a single-format or typed exercise.
++    // must not turn Standard Practice into a single-format or typed exercise.
+     type: id === 'new' ? 'mixed' : Object.hasOwn(AI_TYPES, value.type) ? value.type : defaults.type,
+     answerMode: defaults.answerMode,
+     period: Object.hasOwn(AI_PERIODS, value.period) ? value.period : defaults.period,
+diff --git a/src/styles.css b/src/styles.css
+index a656622..2e5fc31 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -617,7 +617,7 @@ h1 {
+   line-height: 1.2;
+   margin-bottom: 9px;
+ }
+-h1::before {
++.app-brand h1::before {
+   content: '';
+   flex: none;
+   width: 43px;
+@@ -980,7 +980,7 @@ dialog::backdrop {
+     font-size: 27px;
+     gap: 10px;
+   }
+-  h1::before {
++  .app-brand h1::before {
+     width: 37px;
+     height: 37px;
+     background-size: 27px;
+diff --git a/tests/ai-test-library.test.mjs b/tests/ai-test-library.test.mjs
+index 121399b..4788186 100644
+--- a/tests/ai-test-library.test.mjs
++++ b/tests/ai-test-library.test.mjs
+@@ -1,6 +1,6 @@
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+-import { LIBRARY_KEY, validLibrary, newLibraryTest, migrateLibrary, summarizeTest, updateLibrary, mutateLibrary, questionRequest, regenerationPrompt, replaceQuestion, editQuestion, latestReviewableAttempt } from '../src/services/aiTestLibrary.js';
++import { LIBRARY_KEY, validLibrary, newLibraryTest, migrateLibrary, summarizeTest, updateLibrary, mutateLibrary, questionRequest, regenerationPrompt, replaceQuestion, editQuestion, latestReviewableAttempt, remainingAttemptMistakes } from '../src/services/aiTestLibrary.js';
+ import { masteredOnAttempt, mergeMasteredWords } from '../src/services/savedAITests.js';
+ import { makeHistoryRecord, validCheckpoint } from '../src/services/aiSessionProgress.js';
+ import { validateBackup } from '../src/services/backup.js';
+@@ -38,7 +38,8 @@ test('review rounds are attached, not counted as assessment attempts or mastery'
+   const first=attempt('1',initial,'wrong'),review=attempt('2',initial,'exact',{fullAttempt:false,reviewParentId:'1'});
+   const item=summarizeTest(initial,[review,first],null);
+   assert.equal(item.attempts.length,1);assert.equal(item.attempts[0].reviewRounds.length,1);assert.equal(item.mastered,false);assert.equal(item.best,0);
+-  assert.equal(latestReviewableAttempt(initial,[first,review]).id,'1');
++  assert.equal(latestReviewableAttempt(initial,[first,review]),null);
++  assert.equal(item.canReview,false);
+ });
+ test('rename, tags and archive are independent of content revisions',()=>{
+   const [renamed]=updateLibrary([initial],initial.id,1,{kind:'metadata',title:' Travel ',tags:['B2','B2','Travel']},null,time);
+@@ -104,3 +105,26 @@ test('library transaction preserves dictionary and history and aborts on write f
+   fail=true;await assert.rejects(mutateLibrary(db,'en',null,list=>updateLibrary(list,initial.id,1,{kind:'metadata',title:'Changed',tags:[]},null,time)),/quota/);
+   assert.equal(state.library[0].title,loaded.library[0].title);
+ });
++
++
++test('per-test mistake review only replays remaining wrong answers, not exact corrections', () => {
++  const first = attempt('1',initial,'wrong');
++  const corrected = {...attempt('2',initial,'exact',{fullAttempt:false,reviewParentId:first.id}),answers:[attempt('2').answers[0]]};
++  const alternative = {...attempt('3',initial,'alternative',{fullAttempt:false,reviewParentId:first.id}),answers:[attempt('3',initial,'alternative').answers[1]]};
++  const history=[first,corrected,alternative];
++  assert.deepEqual(remainingAttemptMistakes(first,history,'en').map(w=>w.term),['rough']);
++  assert.equal(summarizeTest(initial,history,null).attempts.length,1);
++  assert.equal(first.correct,0);
++  const final={...attempt('4',initial,'exact',{fullAttempt:false,reviewParentId:first.id}),answers:[attempt('4').answers[1]]};
++  assert.equal(latestReviewableAttempt(initial,[...history,final]),null);
++});
++test('missing library entries recover newest saved revision without resurrecting deleted tests', () => {
++  const edited={...initial,revision:2,queue:[{...queue[0],q:{...queue[0].q,prompt:'Water on normally dry land.'}},queue[1]]};
++  const first=attempt('1'),second=attempt('2',edited);
++  const [recovered]=migrateLibrary(undefined,[second,first],'en');
++  assert.equal(recovered.revision,2);
++  assert.deepEqual(recovered.queue,edited.queue);
++  assert.equal(recovered.createdAt,first.startedAt);
++  const deleted={...initial,deleted:true};
++  assert.deepEqual(migrateLibrary([deleted],[first,second],'en'),[deleted]);
++});
+diff --git a/tests/dashboard-layout.test.mjs b/tests/dashboard-layout.test.mjs
+index 2852649..eabfefa 100644
+--- a/tests/dashboard-layout.test.mjs
++++ b/tests/dashboard-layout.test.mjs
+@@ -11,15 +11,15 @@ const legacy = read('public/legacy/script.js').replace(/\r\n/g, '\n');
+ const session = read('src/components/TrainingSession.jsx');
+ const css = read('src/dashboard.css');
+ 
+-test('dashboard keeps all eleven tabs in the sidebar and mounts a single round', () => {
++test('dashboard keeps all ten tabs in the sidebar and mounts a single round', () => {
+   const app = read('src/App.jsx');
+   const nav = read('src/components/Navigation.jsx');
+   assert.match(app, /<aside className="app-rail"[^>]*>\s*<Header \/>\s*<Navigation \/>\s*<\/aside>/);
+-  assert.deepEqual(navigationPageIds, ['dashboard','aiLessons','aiTraining','myTests','reviewMistakes','dictionary','history','statistics','trainingSettings','lessonSettings','settings']);
++  assert.deepEqual(navigationPageIds, ['dashboard','aiLessons','aiTraining','myTests','reviewMistakes','dictionary','history','trainingSettings','lessonSettings','settings']);
+   assert.deepEqual(navigationGroups.map(g => g.label), ['Overview','Learn','Review','Analytics','Preferences']);
+   assert.match(nav, /navigationGroups.map/);
+   assert.match(app, /navigationPages.filter\(page => page.placeholder\)/);
+-  assert.deepEqual(navigationPages.filter(p=>p.placeholder).map(p=>p.id), ['dashboard','aiLessons','statistics','lessonSettings']);
++  assert.deepEqual(navigationPages.filter(p=>p.placeholder).map(p=>p.id), ['dashboard','aiLessons','lessonSettings']);
+   assert.match(app, /<MyTests \/>/);
+   assert.match(read('src/components/DevelopmentPage.jsx'), /uiText\("Under development"\)/);
+   assert.equal((app.match(/<TrainingSession\s*\/>/g) || []).length, 1);
+@@ -100,3 +100,19 @@ test('general and training settings are separate mounted pages with unique contr
+   assert.match(read('src/pages/AITraining.jsx'), /onSettings=\{\(\) => \{window\.languageTrainer\.showTab\('trainingSettings'\)/);
+   assert.match(css, /@media \(max-width: 480px\) \{[\s\S]*?repeat\(2, minmax\(0, 1fr\)\)/);
+ });
++
++
++test('settings use illustrated mode selectors and keep advanced legacy controls mounted',()=>{
++  const page=read('src/pages/TrainingSettings.jsx'),modes=read('src/components/training/TrainingPresetSettings.jsx');
++  assert.match(page, /<details className='card settings-advanced' id='trainingMechanicsSettings'>/);
++  assert.match(modes,/aria-pressed=\{selected === p.id\}/);
++  assert.match(modes,/hidden=\{selected !== p.id\}/);
++  assert.match(modes,/<TrainingArtwork kind=\{p.id\}/);
++  assert.match(read('src/pages/training-settings.css'),/prefers-reduced-motion/);
++  assert.match(read('src/styles.css'),/\.app-brand h1::before \{/);
++  assert.doesNotMatch(read('src/styles.css'),/^h1::before /m);
++  assert.match(read('src/pages/MyTests.jsx'),/className="workspace-page-title"/);
++  assert.match(read('src/pages/ReviewMistakes.jsx'),/className="workspace-page-title"/);
++  const reset=legacy.slice(legacy.indexOf("$('resetTrainingSettings').addEventListener"),legacy.indexOf('initTrainingMechanics()\n'));
++  assert.ok(reset.length>0);assert.doesNotMatch(reset,/saveSoundSettings|updateSoundControls/);
++});
+diff --git a/tests/training-presets.test.mjs b/tests/training-presets.test.mjs
+index 3bf1c93..87849dc 100644
+--- a/tests/training-presets.test.mjs
++++ b/tests/training-presets.test.mjs
+@@ -9,7 +9,7 @@ const storage = () => { const data = new Map(); return { getItem: key => data.ge
+ const now = new Date(2026, 11, 10, 12);
+ const words = [{id:'a',term:'Haus',partOfSpeech:'noun',createdAt:new Date(2026,11,9).toISOString()}, {id:'b',term:'gehen',partOfSpeech:'verb',createdAt:new Date(2026,10,9).toISOString()}, {id:'c',term:'gut',partOfSpeech:'adjective',createdAt:new Date(2026,11,5).toISOString()}];
+ 
+-test('only New Vocabulary and Written Recall are generation modes', () => {
++test('only Standard Practice and Written Recall are generation modes', () => {
+   assert.deepEqual(TRAINING_PRESETS.map(p=>p.id), ['new','written']);
+   for(const id of ['quick','mixed','mistakes','custom']) {
+     assert.throws(()=>presetRequestOptions(id, {}), RangeError);
+diff --git a/tests/training-session.test.mjs b/tests/training-session.test.mjs
+index 822855d..b5cb83b 100644
+--- a/tests/training-session.test.mjs
++++ b/tests/training-session.test.mjs
+@@ -189,7 +189,7 @@ for (const language of ['de', 'en']) {
+     const { run, nodes, events } = runtime(language);
+     const { request, raw } = fixture(language);
+     run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
+-    for (const tab of ['trainingSettings', 'settings', 'dashboard', 'aiLessons', 'myTests', 'reviewMistakes', 'statistics', 'lessonSettings', 'trainingSettings']) {
++    for (const tab of ['trainingSettings', 'settings', 'dashboard', 'aiLessons', 'myTests', 'reviewMistakes', 'lessonSettings', 'trainingSettings']) {
+       run(`showTab('${tab}')`);
+       assert.equal(run('currentTab()'), tab);
+       assert.equal(events.at(-1), tab);
+@@ -612,3 +612,25 @@ for (const language of ['en','de']) {
+     assert.equal(r.run('words.length'),0);
+   });
+ }
++
++
++test('leaving a completed result for History or My Tests releases the session for a retake',async()=>{
++  const r=libraryBridgeRuntime('en'); const {request,raw}=fixture('en');
++  await r.run(`startLibraryAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
++  recordAnswer(r.run,'wrong');recordAnswer(r.run,'exact');await r.run('finish()');
++  r.run("showTab('history')");
++  assert.equal(r.run('aiSession'),null);
++  assert.equal(r.run(`retakeSavedTest(${JSON.stringify(r.calls.records[0].id)})`),true);
++  recordAnswer(r.run,'wrong');recordAnswer(r.run,'exact');await r.run('finish()');
++  r.run("showTab('myTests')");
++  assert.equal(r.run('aiSession'),null);
++  const id=r.calls.library[0].id;
++  await r.run(`reviewLibraryMistakes(${JSON.stringify(id)})`);
++  assert.equal(r.run('queue.length'),1);
++  recordAnswer(r.run,'exact');await r.run('finish()');
++  r.run("showTab('myTests')");
++  const data=await r.run('readTestLibrary()');
++  assert.equal(data.items[0].canReview,false);
++  assert.equal(data.items[0].attempts.length,2);
++  assert.equal(data.items.length,1);
++});

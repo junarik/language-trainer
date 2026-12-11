@@ -10,7 +10,7 @@ export default class Navigation extends React.Component {
   handleTabChange = (event) => {
     this.setState({
       activeTab: event.detail,
-      sessionActive: !!window.languageTrainer?.aiRunActive(),
+      sessionActive: document.getElementById("trainingSession")?.hidden === false,
     });
   };
 
@@ -29,7 +29,7 @@ export default class Navigation extends React.Component {
       type="button"
       role="tab"
       aria-selected={this.state.activeTab === id}
-      aria-controls={id === "aiTraining" && this.state.sessionActive ? "trainingSession" : id}
+      aria-controls={id === this.state.activeTab && this.state.sessionActive ? "trainingSession" : id}
       onClick={() => window.languageTrainer?.showTab(id)}
     >
       {uiText(label)}

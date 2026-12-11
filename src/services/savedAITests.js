@@ -1,10 +1,10 @@
+import { LIBRARY_KEY, stageOf, freshGoldQueue, awardWordMedals, medalKind, medalLabel } from './goldMastery.js';
+
 // A test is identified independently of its attempts. Keep a complete snapshot
 // in history so replay and learning-data backups need no new IndexedDB store.
 const string = value => typeof value === 'string';
 const text = value => string(value) && !!value.trim();
 const strings = value => Array.isArray(value) && value.every(string);
-const termKey = value => value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
-const parts = ['verb','noun','adjective','adverb','pronoun','preposition','conjunction','determiner','numeral','interjection','phrase','other'];
 export function validTestQueue(queue) {
   return Array.isArray(queue) && queue.length > 0 && queue.length <= 100 && queue.every(w =>
     w && text(w.id) && text(w.term) && strings(w.tags) && (w.extraInfo === undefined || string(w.extraInfo)) &&
@@ -15,7 +15,7 @@ export function validTestQueue(queue) {
     !w.q.photo && !w.q.components && !w.q.secondaryType);
 }
 export function validSavedTest(test, language) {
-  return ['de','en'].includes(language) && test?.version === 1 && test.language === language && text(test.id) && validTestQueue(test.queue);
+  return ['de','en'].includes(language) && test?.version === 1 && test.language === language && (test.stage === undefined || test.stage === 'gold') && text(test.id) && (test.revision === undefined || (Number.isSafeInteger(test.revision) && test.revision > 0)) && validTestQueue(test.queue);
 }
 export function sameTestQueue(a, b) {
   // Old checkpoints may lack a full-round flag. Compare the ordered original
@@ -31,15 +31,16 @@ export function replayable(record, language) {
 export function isMistakeReview(record) {
   return record?.mode === 'ai-training' && record.fullAttempt === false;
 }
+export const MISTAKE_PRACTICE_MODE = 'ai-mistake-practice';
 export function isHistoryAttempt(record) {
-  return record?.mode !== 'ai-c1' && !isMistakeReview(record);
+  return record?.mode !== 'ai-c1' && record?.mode !== MISTAKE_PRACTICE_MODE && !isMistakeReview(record);
 }
 export function historyHasRound(history, id) {
   return history.some(r => r.id === id || r.reviewRounds?.some(round => round.id === id));
 }
 function sameSavedTest(a, b, language) {
   return replayable(a, language) && replayable(b, language) &&
-    a.savedTest.id === b.savedTest.id && sameTestQueue(a.savedTest.queue, b.savedTest.queue);
+    a.savedTest.id === b.savedTest.id && stageOf(a.savedTest) === stageOf(b.savedTest) && (a.savedTest.revision || 1) === (b.savedTest.revision || 1) && sameTestQueue(a.savedTest.queue, b.savedTest.queue);
 }
 export function reviewParentFor(review, history, language) {
   const candidates = history.filter(r => isHistoryAttempt(r) && sameSavedTest(r, review, language));
@@ -62,47 +63,34 @@ export function fullCompletion(record) {
     Array.isArray(record.answers) && record.answers.length === record.total &&
     record.answers.every((a,i) => a?.term === record.savedTest.queue[i].term);
 }
-export function masteredOnAttempt(record, history, language) {
-  return replayable(record, language) && fullCompletion(record) && record.correct === record.total &&
-    record.answers.every(a => a.ok === true && a.verdict === 'exact') &&
-    history.some(previous => previous.id !== record.id && replayable(previous, language) &&
-      previous.savedTest.id === record.savedTest.id && sameTestQueue(previous.savedTest.queue, record.savedTest.queue) && fullCompletion(previous));
+export function perfectFullAttempt(record) {
+  return fullCompletion(record) && record.correct === record.total &&
+    record.answers.every((a,i) => a.ok === true && a.verdict === 'exact' && a.prompt === record.savedTest.queue[i].q.prompt);
 }
-// Preserve existing words and context. Only an eligible full retake may add
-// vocabulary; each saved test contributes its questions at most once per word.
-export function mergeMasteredWords(words, record) {
-  const next = words.slice(), byTerm = new Map(next.map((w,i) => [termKey(w.term), i]));
-  const ids = new Set(next.map(w => w.id));
-  let added = 0, changed = false;
-  for (const [i, source] of record.savedTest.queue.entries()) {
-    const key = termKey(source.term);
-    const index = byTerm.get(key);
-    const q = { type: source.q.type, prompt: source.q.prompt, answers: [...source.q.answers],
-      distractors: [...source.q.distractors], note: source.q.note, enabled: true,
-      ...(source.q.correctAlternatives ? { correctAlternatives: [...source.q.correctAlternatives] } : {}),
-      ...(source.q.answerFormPreset ? { answerFormPreset: source.q.answerFormPreset } : {}),
-      createdAt: record.finishedAt, sourceTestId: record.savedTest.id, sourceQuestionIndex: i };
-    if (index !== undefined) {
-      const existing = next[index];
-      if (existing.questions.some(old => old.sourceTestId === q.sourceTestId && old.sourceQuestionIndex === i)) continue;
-      next[index] = {...existing, questions: [...existing.questions, q]};
-    } else {
-      let id = `ai-word:${record.savedTest.id}:${i}`;
-      while (ids.has(id)) id += '-';
-      ids.add(id); byTerm.set(key,next.length);
-      next.push({ id, term: source.term, tags: [...source.tags], partOfSpeech: parts.includes(source.partOfSpeech) ? source.partOfSpeech : '',
-        createdAt: record.finishedAt, questions: [q], ...(source.extraInfo ? {extraInfo:source.extraInfo} : {}) });
-      added++;
-    }
-    changed = true;
+// All progression is tied to the currently saved revision and its exact queue.
+// A review, historical retake of an edited revision or unrelated test cannot unlock or award.
+export function progressGold(library, record, language) {
+  if (!replayable(record,language) || !perfectFullAttempt(record)) return null;
+  const test = library?.find(t => !t.deleted && t.id === record.savedTest.id && t.language === language &&
+    (t.revision || 1) === (record.savedTest.revision || 1));
+  if (!test) return null;
+  if (stageOf(record.savedTest) === 'standard') {
+    if (test.gold || !sameTestQueue(test.queue,record.savedTest.queue)) return null;
+    return {test, gold:{unlockedAt:record.finishedAt}, unlocked:true};
   }
-  return {words:changed ? next : words, added, changed};
+  if (!test.gold?.queue || !freshGoldQueue(test.queue,test.gold.queue) || !sameTestQueue(test.gold.queue,record.savedTest.queue)) return null;
+  if (test.gold.awardedAt) return null;
+  return {test, gold:{...test.gold,awardedAt:record.finishedAt}, mastered:true};
 }
 // Calculate a single atomic write. The original attempt's score and answers
 // never change during mistake review, and review rounds cannot grant mastery.
-export function planSavedAttempt(history, words, record, language) {
-  const base = {history, words, added:0, mastered:false, changed:false, reviewSaved:false, recordToWrite:null};
+export function planSavedAttempt(history, words, record, language, library = []) {
+  const base = {history, words, added:0, awarded:0, unlocked:false, mastered:false, changed:false, reviewSaved:false, recordToWrite:null, libraryToWrite:null};
   if (historyHasRound(history, record.id)) return {...base, reviewSaved:isMistakeReview(record)};
+  if (record.mode === MISTAKE_PRACTICE_MODE) {
+    // Practice records are durable but are never assessments or mastery attempts.
+    return {...base, history:[...history,record], recordToWrite:record};
+  }
   if (isMistakeReview(record)) {
     const parent = reviewParentFor(record, history, language);
     if (!parent) return base; // Old/orphaned checkpoint: never create a fake test.
@@ -111,9 +99,10 @@ export function planSavedAttempt(history, words, record, language) {
     const updated = {...parent, reviewRounds:[...(parent.reviewRounds || []), round]};
     return {...base, history:history.map(r => r.id === parent.id ? updated : r), recordToWrite:updated, reviewSaved:true};
   }
-  const mastered = masteredOnAttempt(record,history,language);
-  const merged = mastered ? mergeMasteredWords(words, record) : {words,added:0,changed:false};
-  return {...base, history:[...history,record], ...merged, mastered, recordToWrite:record};
+  const progress = progressGold(library,record,language);
+  const libraryToWrite = progress ? library.map(t => t.id === progress.test.id ? {...t,gold:progress.gold,change:t.change+1,updatedAt:record.finishedAt} : t) : null;
+  const merged = progress?.mastered ? {...awardWordMedals(words,progress.test,record.finishedAt),medalLabel:medalLabel(medalKind(progress.test.queue))} : {};
+  return {...base, history:[...history,record], ...merged, unlocked:!!progress?.unlocked, mastered:!!progress?.mastered, libraryToWrite, recordToWrite:record};
 }
 // One transaction reads current history/dictionary and commits both together.
 // This also prevents lost dictionary updates when two tabs finish near each other.
@@ -121,22 +110,23 @@ export function commitSavedAttempt(db, record, language) {
   return new Promise((resolve,reject) => {
     const tx = db.transaction(['testHistory','dictionary'], 'readwrite');
     const historyStore = tx.objectStore('testHistory'), dictionaryStore = tx.objectStore('dictionary');
-    const h = historyStore.getAll(), d = dictionaryStore.get('current');
+    const h = historyStore.getAll(), d = dictionaryStore.get('current'), l = dictionaryStore.get(LIBRARY_KEY);
     let result, failure;
     tx.oncomplete = () => resolve(result);
     tx.onabort = () => reject(failure || tx.error || new Error('Could not save AI attempt'));
     let reads = 0;
     const completeRead = () => {
-      if (++reads !== 2) return;
+      if (++reads !== 3) return;
       try {
         const history = h.result, state = d.result || {words:[]};
         if (!Array.isArray(state.words)) throw new Error('Invalid dictionary');
-        const {recordToWrite, ...planned} = planSavedAttempt(history, state.words, record, language);
+        const {recordToWrite, libraryToWrite, ...planned} = planSavedAttempt(history, state.words, record, language, l.result);
+        if (libraryToWrite) dictionaryStore.put(libraryToWrite, LIBRARY_KEY);
         if (recordToWrite) historyStore.put(recordToWrite);
         if (planned.changed) dictionaryStore.put({...state, words:planned.words},'current');
-        result = planned;
+        result = {...planned, ...(libraryToWrite ? {library:libraryToWrite} : {})};
       } catch (error) { failure = error; tx.abort(); }
     };
-    h.onsuccess = d.onsuccess = completeRead;
+    h.onsuccess = d.onsuccess = l.onsuccess = completeRead;
   });
 }

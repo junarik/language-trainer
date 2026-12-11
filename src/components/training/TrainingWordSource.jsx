@@ -1,10 +1,10 @@
 import React, { useRef } from 'react';
 import ManualWordRows from './ManualWordRows.jsx';
-import { uiText } from '../../i18n/index.js';
+import { uiText, partOfSpeechOptions } from '../../i18n/index.js';
 import { AI_MAX_WORDS } from '../../services/aiTraining.js';
 import { WORD_IMAGE_ACCEPT } from '../../services/wordImageImport.js';
 
-export default function TrainingWordSource({ mode, onMode, draft, onDraft, count, error, busy, language, connected, photoBusy, photoError, photoNotice, onImage }) {
+export default function TrainingWordSource({ mode, onMode, dictionaryParts = [], onDictionaryParts, draft, onDraft, count, error, busy, language, connected, photoBusy, photoError, photoNotice, onImage }) {
   const imageInput = useRef(null);
   const manual = mode === 'manual';
   return <section className="training-word-source" aria-labelledby="training-word-source-title">
@@ -13,6 +13,15 @@ export default function TrainingWordSource({ mode, onMode, draft, onDraft, count
       <button type="button" aria-pressed={!manual} disabled={busy} onClick={() => onMode('dictionary')}>{uiText('From dictionary')}</button>
       <button type="button" aria-pressed={manual} disabled={busy} onClick={() => onMode('manual')}>{uiText('Enter new words')}</button>
     </div>
+    {!manual && <fieldset className="training-dictionary-parts" disabled={busy}>
+      <legend>{uiText('Parts of speech')}</legend>
+      <p className="hint">{uiText('Choose which parts of speech to include in this test.')}</p>
+      <div className="preset-chips">
+        <button type="button" aria-pressed={!dictionaryParts.length} onClick={() => onDictionaryParts([])}>{uiText('All')}</button>
+        {partOfSpeechOptions().map(([part, label]) => <button key={part} type="button" aria-pressed={dictionaryParts.includes(part)}
+          onClick={() => onDictionaryParts(dictionaryParts.includes(part) ? dictionaryParts.filter(p => p !== part) : [...dictionaryParts, part])}>{label}</button>)}
+      </div>
+    </fieldset>}
     {manual && <div className="training-source-input">
       <div className="training-source-heading">
         <div id="training-manual-words-label" className="training-source-label">{uiText('Words and expressions')}</div>
@@ -31,7 +40,7 @@ export default function TrainingWordSource({ mode, onMode, draft, onDraft, count
       <ManualWordRows draft={draft} onDraft={onDraft} busy={busy} language={language} error={error} />
       <div id="training-word-source-status" className={error ? 'bad' : 'training-source-count'} aria-live="polite">{error || uiText('{0} / {1} unique words', count, AI_MAX_WORDS)}</div>
       <p className="hint" id="training-word-source-hint">{uiText('Press Enter to add a new field. Paste a list to fill multiple fields at once.')}</p>
-      <p className="hint">{uiText('Words are added to the dictionary only after a perfect full retake.')}</p>
+      <p className="hint">{uiText('Complete the Gold Challenge with 100% to add words and medals to your dictionary.')}</p>
     </div>}
   </section>;
 }

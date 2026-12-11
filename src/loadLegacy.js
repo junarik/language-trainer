@@ -1,6 +1,8 @@
 import { navigationPageIds } from "./services/navigationPages.js";
 import * as studyLanguage from "./services/studyLanguage.js";
 import { uiText, uiLocale, partOfSpeechOptions } from "./i18n/index.js";
+import * as mistakeReview from "./services/mistakeReview.js";
+import * as aiTestLibrary from "./services/aiTestLibrary.js";
 import * as savedAITests from "./services/savedAITests.js";
 import * as aiSessionProgress from "./services/aiSessionProgress.js";
 import { makeAIQueue } from './services/aiTraining.js';
@@ -16,6 +18,8 @@ export function loadLegacy() {
   window.languageTrainerAI = Object.freeze({ makeAIQueue });
   window.languageTrainerAIProgress = aiSessionProgress;
   window.languageTrainerSavedTests = savedAITests;
+  window.languageTrainerTestLibrary = aiTestLibrary;
+  window.languageTrainerMistakes = mistakeReview;
   window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords, questionComponents, combinedPrompt, questionParts, questionPhotos });
   if (!loading) {
     loading = (async () => {
@@ -28,7 +32,9 @@ export function loadLegacy() {
           legacyUrl.searchParams.set('trainingSession', '6');
           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
           legacyUrl.searchParams.set('i18n', '1');
-          legacyUrl.searchParams.set('settingsPages', '2');
+          legacyUrl.searchParams.set('settingsPages', '4');
+          legacyUrl.searchParams.set('testLibrary', '4');
+          legacyUrl.searchParams.set('mistakeReview', '1');
           script.src = legacyUrl.href;
           script.async = false;
           script.onload = resolve;
