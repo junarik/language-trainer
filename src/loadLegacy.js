@@ -1,3 +1,4 @@
+import { navigationPageIds } from "./services/navigationPages.js";
 import * as studyLanguage from "./services/studyLanguage.js";
 import { uiText, uiLocale, partOfSpeechOptions } from "./i18n/index.js";
 import * as savedAITests from "./services/savedAITests.js";
@@ -9,6 +10,7 @@ import { getQuestionTypes, migrateStoredWords, questionComponents, combinedPromp
 let loading;
 
 export function loadLegacy() {
+  window.languageTrainerPageIds = navigationPageIds;
   window.languageTrainerStudy = studyLanguage;
   window.languageTrainerI18n = Object.freeze({ uiText, uiLocale, partOfSpeechOptions });
   window.languageTrainerAI = Object.freeze({ makeAIQueue });
@@ -26,7 +28,7 @@ export function loadLegacy() {
           legacyUrl.searchParams.set('trainingSession', '6');
           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
           legacyUrl.searchParams.set('i18n', '1');
-          legacyUrl.searchParams.set('settingsPages', '1');
+          legacyUrl.searchParams.set('settingsPages', '2');
           script.src = legacyUrl.href;
           script.async = false;
           script.onload = resolve;

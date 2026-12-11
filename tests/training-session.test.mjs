@@ -1,3 +1,4 @@
+import { navigationPageIds } from '../src/services/navigationPages.js';
 import * as savedAITests from '../src/services/savedAITests.js';
 import * as aiSessionProgress from '../src/services/aiSessionProgress.js';
 import { validateBackup } from '../src/services/backup.js';
@@ -28,7 +29,7 @@ function node() {
   };
 }
 function runtime(language = 'de', settings = {}) {
-  const sharedIds = ['dictionary', 'aiTraining', 'history', 'trainingSettings', 'settings', 'trainingSession',
+  const sharedIds = [...navigationPageIds, 'trainingSession',
     'testRound', 'testResult', 'restartTest', 'perfectBanner', 'delayPanel',
     'delayProgress', 'delayMessage', 'revealChoices', 'resultSaveStatus',
     'resultMeta', 'score', 'mistakes', 'retryMistakes', 'backToSetup', 'answerForm',
@@ -39,7 +40,7 @@ function runtime(language = 'de', settings = {}) {
   const events = [], calls = { questions: 0, history: 0, writes: 0, records: [], alerts: [], fail: false };
   const context = vm.createContext({ uiText, uiLocale,
     $: id => nodes.get(id) || null, LANGUAGE: language, TYPES: getQuestionTypes(language === 'en'),
-    window: { languageTrainerAIProgress: aiSessionProgress, languageTrainerSavedTests: {...savedAITests, async commitSavedAttempt(db,record,language) {
+    window: { languageTrainerPageIds: navigationPageIds, languageTrainerAIProgress: aiSessionProgress, languageTrainerSavedTests: {...savedAITests, async commitSavedAttempt(db,record,language) {
       calls.writes++; if (calls.fail) throw new Error('write failed');
       const history = JSON.parse(run('JSON.stringify(testHistory)')), words = JSON.parse(run('JSON.stringify(words)'));
       const {recordToWrite, ...result} = savedAITests.planSavedAttempt(history,words,record,language);
@@ -180,11 +181,11 @@ for (const language of ['de', 'en']) {
     const { run, nodes, events } = runtime(language);
     const { request, raw } = fixture(language);
     run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
-    for (const tab of ['trainingSettings', 'settings', 'trainingSettings']) {
+    for (const tab of ['trainingSettings', 'settings', 'dashboard', 'aiLessons', 'myTests', 'reviewMistakes', 'statistics', 'lessonSettings', 'trainingSettings']) {
       run(`showTab('${tab}')`);
       assert.equal(run('currentTab()'), tab);
       assert.equal(events.at(-1), tab);
-      for (const id of ['dictionary', 'aiTraining', 'history', 'trainingSettings', 'settings', 'trainingSession']) {
+      for (const id of [...navigationPageIds, 'trainingSession']) {
         assert.equal(nodes.get(id).hidden, id !== tab, id);
       }
       assert.equal(run('queue.length'), 2);

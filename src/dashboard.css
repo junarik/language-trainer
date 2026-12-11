@@ -86,8 +86,8 @@ main.trainer-shell {
   display: flex;
   justify-content: flex-start;
   width: 100%;
-  min-height: 44px;
-  padding: 9px 12px;
+  min-height: 36px;
+  padding: 6px 10px;
   gap: 11px;
   border: 1px solid transparent;
   border-radius: 9px;
@@ -98,6 +98,11 @@ main.trainer-shell {
   text-align: left;
   box-shadow: none;
 }
+.trainer-shell .app-rail .nav-group { display: grid; gap: 2px; min-width: 0; flex: 0 0 auto; }
+.trainer-shell .app-rail .nav-group-title { padding: 7px 10px 3px; font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .075em; }
+.trainer-shell .app-rail nav { gap: 8px; }
+.trainer-shell .app-rail nav button { font-size: 13px; overflow-wrap: anywhere; }
+.trainer-shell .app-rail .app-header { margin-bottom: 12px; }
 /* Keep Settings at the foot of the desktop rail. Short viewports can scroll;
    mobile uses a responsive grid of the same navigation items. */
 @media (min-width: 701px) {
@@ -194,14 +199,14 @@ main.trainer-shell {
   .trainer-shell .app-brand h1 { font-size: 16px; }
   .trainer-shell .app-header { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; padding: 0; }
   .trainer-shell .language-switch { width: auto; }
-  .trainer-shell .app-rail nav { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
-  .trainer-shell .app-rail nav button { flex-direction: column; justify-content: center; gap: 4px; padding: 7px 3px; font-size: 11px; text-align: center; }
+  .trainer-shell .app-rail nav { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .trainer-shell .app-rail nav button { flex-direction: row; justify-content: flex-start; gap: 7px; padding: 7px 8px; font-size: 12px; text-align: left; }
   .trainer-shell .app-workspace { padding: 16px 12px 24px; }
   .trainer-shell .card { padding: 16px; }
 }
 
 @media (max-width: 480px) {
-  .trainer-shell .app-rail nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .trainer-shell .app-rail nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* The active question is a distraction-free full-width view. Navigation and
@@ -335,3 +340,20 @@ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) 
 .paused-training h2, .paused-training p { margin: 0 0 5px; }
 .paused-training .actions { margin: 0; }
 .session-save-status:empty { display: none; }
+
+/* Shared empty state for pages that are not implemented yet. */
+.development-page { text-align: center; padding: 32px 24px; }
+.development-page h2 { text-align: left; }
+.development-art { width: 140px; margin: 24px auto 8px; }
+.development-art svg { display: block; width: 100%; }
+.development-badge { display: inline-block; padding: 4px 10px; border-radius: 20px; color: var(--green-dark); background: var(--green-soft); font-size: 12px; font-weight: 650; }
+.development-page h3 { font-size: 24px; margin: 12px 0 6px; }
+.development-page p { max-width: 420px; margin: 0 auto 20px; }
+.development-page .development-action { background: var(--green); color: white; border: 0; padding: 10px 18px; border-radius: 8px; margin-bottom: 16px; }
+.development-page .development-action:hover { background: var(--green-dark); }
+#dashboardTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%227%22%20height%3D%227%22%20rx%3D%221%22%2F%3E%3Crect%20x%3D%2214%22%20y%3D%223%22%20width%3D%227%22%20height%3D%227%22%20rx%3D%221%22%2F%3E%3Crect%20x%3D%223%22%20y%3D%2214%22%20width%3D%227%22%20height%3D%227%22%20rx%3D%221%22%2F%3E%3Crect%20x%3D%2214%22%20y%3D%2214%22%20width%3D%227%22%20height%3D%227%22%20rx%3D%221%22%2F%3E%3C%2Fsvg%3E"); }
+#aiLessonsTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%205h7l2%202%202-2h7v14h-7l-2%202-2-2H3zM12%207v14%22%2F%3E%3C%2Fsvg%3E"); }
+#myTestsTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%225%22%20y%3D%223%22%20width%3D%2214%22%20height%3D%2218%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M8%208h8M8%2012h8M8%2016h5%22%2F%3E%3C%2Fsvg%3E"); }
+#reviewMistakesTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%2010a8%208%200%201%201%202%208M4%204v6h6M10%2012l2%202%204-5%22%2F%3E%3C%2Fsvg%3E"); }
+#statisticsTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%2020V4m0%2016h16M8%2016v-5m5%205V7m5%209V3%22%2F%3E%3C%2Fsvg%3E"); }
+#lessonSettingsTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%206h16M4%2012h16M4%2018h16%22%2F%3E%3Ccircle%20cx%3D%229%22%20cy%3D%226%22%20r%3D%222%22%20fill%3D%22white%22%2F%3E%3Ccircle%20cx%3D%2215%22%20cy%3D%2212%22%20r%3D%222%22%20fill%3D%22white%22%2F%3E%3Ccircle%20cx%3D%2210%22%20cy%3D%2218%22%20r%3D%222%22%20fill%3D%22white%22%2F%3E%3C%2Fsvg%3E"); }

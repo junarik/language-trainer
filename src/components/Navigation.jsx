@@ -1,13 +1,7 @@
 import { uiText } from "../i18n/index.js";
 import React from "react";
 
-const tabs = [
-  ["dictionary", uiText("Dictionary")],
-  ["aiTraining", uiText("AI Training")],
-  ["trainingSettings", uiText("Training settings")],
-  ["history", uiText("History")],
-  ["settings", uiText("Settings")],
-];
+import { navigationGroups, settingsPage } from "../services/navigationPages.js";
 
 // React owns the selection state. The compatibility layer owns page visibility.
 export default class Navigation extends React.Component {
@@ -28,21 +22,30 @@ export default class Navigation extends React.Component {
     window.removeEventListener("trainer:tab", this.handleTabChange);
   }
 
+  renderTab = ({ id, label }) => (
+    <button
+      key={id}
+      id={`${id}Tab`}
+      type="button"
+      role="tab"
+      aria-selected={this.state.activeTab === id}
+      aria-controls={id === "aiTraining" && this.state.sessionActive ? "trainingSession" : id}
+      onClick={() => window.languageTrainer?.showTab(id)}
+    >
+      {uiText(label)}
+    </button>
+  );
+
   render() {
     return (
       <nav role="tablist" aria-label={uiText("Sections")}>
-        {tabs.map(([id, label]) => (
-          <button
-            key={id}
-            id={`${id}Tab`}
-            role="tab"
-            aria-selected={this.state.activeTab === id}
-            aria-controls={id === "aiTraining" && this.state.sessionActive ? "trainingSession" : id}
-            onClick={() => window.languageTrainer?.showTab(id)}
-          >
-            {label}
-          </button>
+        {navigationGroups.map(group => (
+          <div className="nav-group" role="group" aria-label={uiText(group.label)} key={group.label}>
+            <div className="nav-group-title" aria-hidden="true">{uiText(group.label)}</div>
+            {group.pages.map(this.renderTab)}
+          </div>
         ))}
+        {this.renderTab(settingsPage)}
       </nav>
     );
   }

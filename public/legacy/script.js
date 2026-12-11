@@ -2146,13 +2146,7 @@ $('learnedSort').addEventListener('change', () => renderLearnedList())
 // Short original offline sound cues, not audio assets from Duolingo.
 
 const WORKSPACE_KEY = languageKey('language-trainer-workspace-v1')
-const TAB_NAMES = [
-  'dictionary',
-  'aiTraining',
-  'trainingSettings',
-  'history',
-  'settings'
-]
+const TAB_NAMES = window.languageTrainerPageIds
 function currentTab () {
   return selectedTab
 }

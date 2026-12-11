@@ -1,3 +1,4 @@
+import { navigationGroups, navigationPages, navigationPageIds } from '../src/services/navigationPages.js';
 import * as studyLanguage from "../src/services/studyLanguage.js";
 import { uiText, uiLocale, partOfSpeechOptions } from "../src/i18n/index.js";
 import { test } from 'node:test';
@@ -10,11 +11,16 @@ const legacy = read('public/legacy/script.js').replace(/\r\n/g, '\n');
 const session = read('src/components/TrainingSession.jsx');
 const css = read('src/dashboard.css');
 
-test('dashboard keeps all five tabs in the sidebar and mounts a single round', () => {
+test('dashboard keeps all eleven tabs in the sidebar and mounts a single round', () => {
   const app = read('src/App.jsx');
   const nav = read('src/components/Navigation.jsx');
   assert.match(app, /<aside className="app-rail"[^>]*>\s*<Header \/>\s*<Navigation \/>\s*<\/aside>/);
-  for (const id of ['dictionary', 'aiTraining', 'trainingSettings', 'history', 'settings']) assert.match(nav, new RegExp(`\\["${id}",`));
+  assert.deepEqual(navigationPageIds, ['dashboard','aiLessons','aiTraining','myTests','reviewMistakes','dictionary','history','statistics','trainingSettings','lessonSettings','settings']);
+  assert.deepEqual(navigationGroups.map(g => g.label), ['Overview','Learn','Review','Analytics','Preferences']);
+  assert.match(nav, /navigationGroups.map/);
+  assert.match(app, /navigationPages.filter\(page => page.placeholder\)/);
+  assert.deepEqual(navigationPages.filter(p=>p.placeholder).map(p=>p.id), ['dashboard','aiLessons','myTests','reviewMistakes','statistics','lessonSettings']);
+  assert.match(read('src/components/DevelopmentPage.jsx'), /uiText\("Under development"\)/);
   assert.equal((app.match(/<TrainingSession\s*\/>/g) || []).length, 1);
   assert.match(css, /:has\(#trainingSession:not\(\[hidden\]\) #testRound:not\(\[hidden\]\)\)/);
 });
@@ -65,7 +71,7 @@ test('Settings sits at the bottom of the desktop sidebar with a responsive mobil
   assert.match(desktop, /\.app-rail \{ display: grid; grid-template-rows: auto minmax\(0, 1fr\);/);
   assert.match(desktop, /\.app-rail nav \{[^}]*min-height: 0;[^}]*flex-direction: column;/);
   assert.match(desktop, /#settingsTab \{ margin-top: auto; \}/);
-  assert.match(css, /@media \(max-width: 700px\) \{[\s\S]*?\.app-rail nav \{ grid-template-columns: repeat\(5, minmax\(0, 1fr\)\)/);
+  assert.match(css, /@media \(max-width: 700px\) \{[\s\S]*?\.app-rail nav \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
 });
 
 test('general and training settings are separate mounted pages with unique controls', () => {
@@ -91,5 +97,5 @@ test('general and training settings are separate mounted pages with unique contr
     assert.ok(!training.includes(`id='${id}'`), id);
   }
   assert.match(read('src/pages/AITraining.jsx'), /onSettings=\{\(\) => \{window\.languageTrainer\.showTab\('trainingSettings'\)/);
-  assert.match(css, /@media \(max-width: 480px\) \{[\s\S]*?repeat\(3, minmax\(0, 1fr\)\)/);
+  assert.match(css, /@media \(max-width: 480px\) \{[\s\S]*?repeat\(2, minmax\(0, 1fr\)\)/);
 });

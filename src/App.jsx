@@ -11,6 +11,8 @@ import AITraining from "./pages/AITraining.jsx";
 import History from "./pages/History.jsx";
 import Settings from "./pages/Settings.jsx";
 import TrainingSettings from "./pages/TrainingSettings.jsx";
+import DevelopmentPage from "./components/DevelopmentPage.jsx";
+import { navigationPages } from "./services/navigationPages.js";
 import { loadLegacy } from "./loadLegacy.js";
 
 // During migration, mount these pages once. Legacy controllers still modify
@@ -39,6 +41,7 @@ export default class App extends React.Component {
             <p id="storageWarning" className="bad" role="alert" hidden></p>
             <div className="dashboard-layout">
               <div className="dashboard-panels">
+                {navigationPages.filter(page => page.placeholder).map(page => <DevelopmentPage key={page.id} page={page} />)}
                 <Dictionary />
                 <AITraining />
                 <TrainingSession />

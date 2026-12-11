@@ -1,0 +1,385 @@
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index 107ff02..c3de248 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -2146,13 +2146,7 @@ $('learnedSort').addEventListener('change', () => renderLearnedList())
+ // Short original offline sound cues, not audio assets from Duolingo.
+ 
+ const WORKSPACE_KEY = languageKey('language-trainer-workspace-v1')
+-const TAB_NAMES = [
+-  'dictionary',
+-  'aiTraining',
+-  'trainingSettings',
+-  'history',
+-  'settings'
+-]
++const TAB_NAMES = window.languageTrainerPageIds
+ function currentTab () {
+   return selectedTab
+ }
+diff --git a/src/App.jsx b/src/App.jsx
+index 199f339..a064777 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -11,6 +11,8 @@ import AITraining from "./pages/AITraining.jsx";
+ import History from "./pages/History.jsx";
+ import Settings from "./pages/Settings.jsx";
+ import TrainingSettings from "./pages/TrainingSettings.jsx";
++import DevelopmentPage from "./components/DevelopmentPage.jsx";
++import { navigationPages } from "./services/navigationPages.js";
+ import { loadLegacy } from "./loadLegacy.js";
+ 
+ // During migration, mount these pages once. Legacy controllers still modify
+@@ -39,6 +41,7 @@ export default class App extends React.Component {
+             <p id="storageWarning" className="bad" role="alert" hidden></p>
+             <div className="dashboard-layout">
+               <div className="dashboard-panels">
++                {navigationPages.filter(page => page.placeholder).map(page => <DevelopmentPage key={page.id} page={page} />)}
+                 <Dictionary />
+                 <AITraining />
+                 <TrainingSession />
+diff --git a/src/components/DevelopmentPage.jsx b/src/components/DevelopmentPage.jsx
+new file mode 100644
+index 0000000..debbc41
+--- /dev/null
++++ b/src/components/DevelopmentPage.jsx
+@@ -0,0 +1,25 @@
++import React from "react";
++import { uiText } from "../i18n/index.js";
++
++export default function DevelopmentPage({ page }) {
++  return (
++    <section id={page.id} role="tabpanel" aria-labelledby={`${page.id}Tab`} hidden>
++      <div className="card development-page">
++        <h2>{uiText(page.label)}</h2>
++        <div className="development-art" aria-hidden="true">
++          <svg viewBox="0 0 120 96" fill="none">
++            <rect x="15" y="17" width="90" height="65" rx="12" fill="#dff3ef" />
++            <rect x="26" y="27" width="68" height="45" rx="6" fill="white" stroke="#77b9b0" strokeWidth="2" />
++            <path d="M26 39h68M35 33h2m5 0h2" stroke="#77b9b0" strokeWidth="2" strokeLinecap="round" />
++            <path d="m45 54 7 7 17-17" stroke="#087e72" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="5 5" />
++            <path d="M102 8v14m-7-7h14M11 70v10m-5-5h10" stroke="#087e72" strokeWidth="2" strokeLinecap="round" />
++          </svg>
++        </div>
++        <span className="development-badge">{uiText("Under development")}</span>
++        <h3>{uiText("Coming soon")}</h3>
++        <p className="muted">{uiText("This page is under development. In the meantime, you can continue practising in AI Training.")}</p>
++        <button type="button" className="development-action" onClick={() => window.languageTrainer?.showTab('aiTraining')}>{uiText("Go to AI Training")}</button>
++      </div>
++    </section>
++  );
++}
+diff --git a/src/components/Navigation.jsx b/src/components/Navigation.jsx
+index 4f03893..f070940 100644
+--- a/src/components/Navigation.jsx
++++ b/src/components/Navigation.jsx
+@@ -1,13 +1,7 @@
+ import { uiText } from "../i18n/index.js";
+ import React from "react";
+ 
+-const tabs = [
+-  ["dictionary", uiText("Dictionary")],
+-  ["aiTraining", uiText("AI Training")],
+-  ["trainingSettings", uiText("Training settings")],
+-  ["history", uiText("History")],
+-  ["settings", uiText("Settings")],
+-];
++import { navigationGroups, settingsPage } from "../services/navigationPages.js";
+ 
+ // React owns the selection state. The compatibility layer owns page visibility.
+ export default class Navigation extends React.Component {
+@@ -28,21 +22,30 @@ export default class Navigation extends React.Component {
+     window.removeEventListener("trainer:tab", this.handleTabChange);
+   }
+ 
++  renderTab = ({ id, label }) => (
++    <button
++      key={id}
++      id={`${id}Tab`}
++      type="button"
++      role="tab"
++      aria-selected={this.state.activeTab === id}
++      aria-controls={id === "aiTraining" && this.state.sessionActive ? "trainingSession" : id}
++      onClick={() => window.languageTrainer?.showTab(id)}
++    >
++      {uiText(label)}
++    </button>
++  );
++
+   render() {
+     return (
+       <nav role="tablist" aria-label={uiText("Sections")}>
+-        {tabs.map(([id, label]) => (
+-          <button
+-            key={id}
+-            id={`${id}Tab`}
+-            role="tab"
+-            aria-selected={this.state.activeTab === id}
+-            aria-controls={id === "aiTraining" && this.state.sessionActive ? "trainingSession" : id}
+-            onClick={() => window.languageTrainer?.showTab(id)}
+-          >
+-            {label}
+-          </button>
++        {navigationGroups.map(group => (
++          <div className="nav-group" role="group" aria-label={uiText(group.label)} key={group.label}>
++            <div className="nav-group-title" aria-hidden="true">{uiText(group.label)}</div>
++            {group.pages.map(this.renderTab)}
++          </div>
+         ))}
++        {this.renderTab(settingsPage)}
+       </nav>
+     );
+   }
+diff --git a/src/dashboard.css b/src/dashboard.css
+index 74cc613..09b6f29 100644
+--- a/src/dashboard.css
++++ b/src/dashboard.css
+@@ -86,8 +86,8 @@ main.trainer-shell {
+   display: flex;
+   justify-content: flex-start;
+   width: 100%;
+-  min-height: 44px;
+-  padding: 9px 12px;
++  min-height: 36px;
++  padding: 6px 10px;
+   gap: 11px;
+   border: 1px solid transparent;
+   border-radius: 9px;
+@@ -98,6 +98,11 @@ main.trainer-shell {
+   text-align: left;
+   box-shadow: none;
+ }
++.trainer-shell .app-rail .nav-group { display: grid; gap: 2px; min-width: 0; flex: 0 0 auto; }
++.trainer-shell .app-rail .nav-group-title { padding: 7px 10px 3px; font-size: 10px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .075em; }
++.trainer-shell .app-rail nav { gap: 8px; }
++.trainer-shell .app-rail nav button { font-size: 13px; overflow-wrap: anywhere; }
++.trainer-shell .app-rail .app-header { margin-bottom: 12px; }
+ /* Keep Settings at the foot of the desktop rail. Short viewports can scroll;
+    mobile uses a responsive grid of the same navigation items. */
+ @media (min-width: 701px) {
+@@ -194,14 +199,14 @@ main.trainer-shell {
+   .trainer-shell .app-brand h1 { font-size: 16px; }
+   .trainer-shell .app-header { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; padding: 0; }
+   .trainer-shell .language-switch { width: auto; }
+-  .trainer-shell .app-rail nav { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+-  .trainer-shell .app-rail nav button { flex-direction: column; justify-content: center; gap: 4px; padding: 7px 3px; font-size: 11px; text-align: center; }
++  .trainer-shell .app-rail nav { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
++  .trainer-shell .app-rail nav button { flex-direction: row; justify-content: flex-start; gap: 7px; padding: 7px 8px; font-size: 12px; text-align: left; }
+   .trainer-shell .app-workspace { padding: 16px 12px 24px; }
+   .trainer-shell .card { padding: 16px; }
+ }
+ 
+ @media (max-width: 480px) {
+-  .trainer-shell .app-rail nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
++  .trainer-shell .app-rail nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+ }
+ 
+ /* The active question is a distraction-free full-width view. Navigation and
+@@ -335,3 +340,20 @@ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden]))
+ .paused-training h2, .paused-training p { margin: 0 0 5px; }
+ .paused-training .actions { margin: 0; }
+ .session-save-status:empty { display: none; }
++
++/* Shared empty state for pages that are not implemented yet. */
++.development-page { text-align: center; padding: 32px 24px; }
++.development-page h2 { text-align: left; }
++.development-art { width: 140px; margin: 24px auto 8px; }
++.development-art svg { display: block; width: 100%; }
++.development-badge { display: inline-block; padding: 4px 10px; border-radius: 20px; color: var(--green-dark); background: var(--green-soft); font-size: 12px; font-weight: 650; }
++.development-page h3 { font-size: 24px; margin: 12px 0 6px; }
++.development-page p { max-width: 420px; margin: 0 auto 20px; }
++.development-page .development-action { background: var(--green); color: white; border: 0; padding: 10px 18px; border-radius: 8px; margin-bottom: 16px; }
++.development-page .development-action:hover { background: var(--green-dark); }
++#dashboardTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223%22%20y%3D%223%22%20width%3D%227%22%20height%3D%227%22%20rx%3D%221%22%2F%3E%3Crect%20x%3D%2214%22%20y%3D%223%22%20width%3D%227%22%20height%3D%227%22%20rx%3D%221%22%2F%3E%3Crect%20x%3D%223%22%20y%3D%2214%22%20width%3D%227%22%20height%3D%227%22%20rx%3D%221%22%2F%3E%3Crect%20x%3D%2214%22%20y%3D%2214%22%20width%3D%227%22%20height%3D%227%22%20rx%3D%221%22%2F%3E%3C%2Fsvg%3E"); }
++#aiLessonsTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%205h7l2%202%202-2h7v14h-7l-2%202-2-2H3zM12%207v14%22%2F%3E%3C%2Fsvg%3E"); }
++#myTestsTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%225%22%20y%3D%223%22%20width%3D%2214%22%20height%3D%2218%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M8%208h8M8%2012h8M8%2016h5%22%2F%3E%3C%2Fsvg%3E"); }
++#reviewMistakesTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%2010a8%208%200%201%201%202%208M4%204v6h6M10%2012l2%202%204-5%22%2F%3E%3C%2Fsvg%3E"); }
++#statisticsTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%2020V4m0%2016h16M8%2016v-5m5%205V7m5%209V3%22%2F%3E%3C%2Fsvg%3E"); }
++#lessonSettingsTab { --tab-icon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%206h16M4%2012h16M4%2018h16%22%2F%3E%3Ccircle%20cx%3D%229%22%20cy%3D%226%22%20r%3D%222%22%20fill%3D%22white%22%2F%3E%3Ccircle%20cx%3D%2215%22%20cy%3D%2212%22%20r%3D%222%22%20fill%3D%22white%22%2F%3E%3Ccircle%20cx%3D%2210%22%20cy%3D%2218%22%20r%3D%222%22%20fill%3D%22white%22%2F%3E%3C%2Fsvg%3E"); }
+diff --git a/src/i18n/de.js b/src/i18n/de.js
+index 1ca4c76..53bd096 100644
+--- a/src/i18n/de.js
++++ b/src/i18n/de.js
+@@ -575,4 +575,18 @@ export default Object.freeze({
+   "Mistake review saved with the original attempt. No new test was created.": "Fehlerwiederholung beim ursprünglichen Versuch gespeichert. Kein neuer Test wurde erstellt.",
+   "Mistake review complete. No new test was created.": "Fehlerwiederholung abgeschlossen. Kein neuer Test wurde erstellt.",
+   "{0}: invalid mistake reviews for test {1}.": "{0}: ungültige Fehlerwiederholungen für Test {1}.",
++  "Overview": "Übersicht",
++  "Learn": "Lernen",
++  "Review": "Wiederholen",
++  "Analytics": "Analyse",
++  "Preferences": "Präferenzen",
++  "Dashboard": "Übersicht",
++  "AI Lessons": "KI-Lektionen",
++  "My Tests": "Meine Tests",
++  "Statistics": "Statistik",
++  "Lesson settings": "Lektionseinstellungen",
++  "Under development": "In Entwicklung",
++  "Coming soon": "Demnächst",
++  "This page is under development. In the meantime, you can continue practising in AI Training.": "Diese Seite ist in Entwicklung. In der Zwischenzeit kannst du im KI-Training weiterlernen.",
++  "Go to AI Training": "Zum KI-Training",
+ });
+diff --git a/src/i18n/uk.js b/src/i18n/uk.js
+index 16c337f..e025182 100644
+--- a/src/i18n/uk.js
++++ b/src/i18n/uk.js
+@@ -575,4 +575,18 @@ export default Object.freeze({
+   "Mistake review saved with the original attempt. No new test was created.": "Повторення помилок збережено в початковій спробі. Новий тест не створено.",
+   "Mistake review complete. No new test was created.": "Повторення помилок завершено. Новий тест не створено.",
+   "{0}: invalid mistake reviews for test {1}.": "{0}: некоректні повторення помилок для тесту {1}.",
++  "Overview": "Огляд",
++  "Learn": "Навчання",
++  "Review": "Повторення",
++  "Analytics": "Аналітика",
++  "Preferences": "Параметри",
++  "Dashboard": "Огляд прогресу",
++  "AI Lessons": "AI-уроки",
++  "My Tests": "Мої тести",
++  "Statistics": "Статистика",
++  "Lesson settings": "Налаштування уроків",
++  "Under development": "У розробці",
++  "Coming soon": "Незабаром",
++  "This page is under development. In the meantime, you can continue practising in AI Training.": "Ця сторінка ще розробляється. Поки що ти можеш продовжувати навчання в AI-тренуванні.",
++  "Go to AI Training": "Перейти до AI-навчання",
+ });
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+index 1bcdde8..a2a234f 100644
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -1,3 +1,4 @@
++import { navigationPageIds } from "./services/navigationPages.js";
+ import * as studyLanguage from "./services/studyLanguage.js";
+ import { uiText, uiLocale, partOfSpeechOptions } from "./i18n/index.js";
+ import * as savedAITests from "./services/savedAITests.js";
+@@ -9,6 +10,7 @@ import { getQuestionTypes, migrateStoredWords, questionComponents, combinedPromp
+ let loading;
+ 
+ export function loadLegacy() {
++  window.languageTrainerPageIds = navigationPageIds;
+   window.languageTrainerStudy = studyLanguage;
+   window.languageTrainerI18n = Object.freeze({ uiText, uiLocale, partOfSpeechOptions });
+   window.languageTrainerAI = Object.freeze({ makeAIQueue });
+@@ -26,7 +28,7 @@ export function loadLegacy() {
+           legacyUrl.searchParams.set('trainingSession', '6');
+           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
+           legacyUrl.searchParams.set('i18n', '1');
+-          legacyUrl.searchParams.set('settingsPages', '1');
++          legacyUrl.searchParams.set('settingsPages', '2');
+           script.src = legacyUrl.href;
+           script.async = false;
+           script.onload = resolve;
+diff --git a/src/services/navigationPages.js b/src/services/navigationPages.js
+new file mode 100644
+index 0000000..f1abca9
+--- /dev/null
++++ b/src/services/navigationPages.js
+@@ -0,0 +1,24 @@
++// Shared page registry: labels are English translation keys, IDs are stable.
++export const navigationGroups = [
++  { label: 'Overview', pages: [{ id: 'dashboard', label: 'Dashboard', placeholder: true }] },
++  { label: 'Learn', pages: [
++    { id: 'aiLessons', label: 'AI Lessons', placeholder: true },
++    { id: 'aiTraining', label: 'AI Training' },
++    { id: 'myTests', label: 'My Tests', placeholder: true },
++  ] },
++  { label: 'Review', pages: [
++    { id: 'reviewMistakes', label: 'Review Mistakes', placeholder: true },
++    { id: 'dictionary', label: 'Dictionary' },
++  ] },
++  { label: 'Analytics', pages: [
++    { id: 'history', label: 'History' },
++    { id: 'statistics', label: 'Statistics', placeholder: true },
++  ] },
++  { label: 'Preferences', pages: [
++    { id: 'trainingSettings', label: 'Training settings' },
++    { id: 'lessonSettings', label: 'Lesson settings', placeholder: true },
++  ] },
++];
++export const settingsPage = { id: 'settings', label: 'Settings' };
++export const navigationPages = [...navigationGroups.flatMap(group => group.pages), settingsPage];
++export const navigationPageIds = navigationPages.map(page => page.id);
+diff --git a/tests/dashboard-layout.test.mjs b/tests/dashboard-layout.test.mjs
+index 559b0eb..6dcdc40 100644
+--- a/tests/dashboard-layout.test.mjs
++++ b/tests/dashboard-layout.test.mjs
+@@ -1,3 +1,4 @@
++import { navigationGroups, navigationPages, navigationPageIds } from '../src/services/navigationPages.js';
+ import * as studyLanguage from "../src/services/studyLanguage.js";
+ import { uiText, uiLocale, partOfSpeechOptions } from "../src/i18n/index.js";
+ import { test } from 'node:test';
+@@ -10,11 +11,16 @@ const legacy = read('public/legacy/script.js').replace(/\r\n/g, '\n');
+ const session = read('src/components/TrainingSession.jsx');
+ const css = read('src/dashboard.css');
+ 
+-test('dashboard keeps all five tabs in the sidebar and mounts a single round', () => {
++test('dashboard keeps all eleven tabs in the sidebar and mounts a single round', () => {
+   const app = read('src/App.jsx');
+   const nav = read('src/components/Navigation.jsx');
+   assert.match(app, /<aside className="app-rail"[^>]*>\s*<Header \/>\s*<Navigation \/>\s*<\/aside>/);
+-  for (const id of ['dictionary', 'aiTraining', 'trainingSettings', 'history', 'settings']) assert.match(nav, new RegExp(`\\["${id}",`));
++  assert.deepEqual(navigationPageIds, ['dashboard','aiLessons','aiTraining','myTests','reviewMistakes','dictionary','history','statistics','trainingSettings','lessonSettings','settings']);
++  assert.deepEqual(navigationGroups.map(g => g.label), ['Overview','Learn','Review','Analytics','Preferences']);
++  assert.match(nav, /navigationGroups.map/);
++  assert.match(app, /navigationPages.filter\(page => page.placeholder\)/);
++  assert.deepEqual(navigationPages.filter(p=>p.placeholder).map(p=>p.id), ['dashboard','aiLessons','myTests','reviewMistakes','statistics','lessonSettings']);
++  assert.match(read('src/components/DevelopmentPage.jsx'), /uiText\("Under development"\)/);
+   assert.equal((app.match(/<TrainingSession\s*\/>/g) || []).length, 1);
+   assert.match(css, /:has\(#trainingSession:not\(\[hidden\]\) #testRound:not\(\[hidden\]\)\)/);
+ });
+@@ -65,7 +71,7 @@ test('Settings sits at the bottom of the desktop sidebar with a responsive mobil
+   assert.match(desktop, /\.app-rail \{ display: grid; grid-template-rows: auto minmax\(0, 1fr\);/);
+   assert.match(desktop, /\.app-rail nav \{[^}]*min-height: 0;[^}]*flex-direction: column;/);
+   assert.match(desktop, /#settingsTab \{ margin-top: auto; \}/);
+-  assert.match(css, /@media \(max-width: 700px\) \{[\s\S]*?\.app-rail nav \{ grid-template-columns: repeat\(5, minmax\(0, 1fr\)\)/);
++  assert.match(css, /@media \(max-width: 700px\) \{[\s\S]*?\.app-rail nav \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+ });
+ 
+ test('general and training settings are separate mounted pages with unique controls', () => {
+@@ -91,5 +97,5 @@ test('general and training settings are separate mounted pages with unique contr
+     assert.ok(!training.includes(`id='${id}'`), id);
+   }
+   assert.match(read('src/pages/AITraining.jsx'), /onSettings=\{\(\) => \{window\.languageTrainer\.showTab\('trainingSettings'\)/);
+-  assert.match(css, /@media \(max-width: 480px\) \{[\s\S]*?repeat\(3, minmax\(0, 1fr\)\)/);
++  assert.match(css, /@media \(max-width: 480px\) \{[\s\S]*?repeat\(2, minmax\(0, 1fr\)\)/);
+ });
+diff --git a/tests/training-session.test.mjs b/tests/training-session.test.mjs
+index 6b147fb..a523b92 100644
+--- a/tests/training-session.test.mjs
++++ b/tests/training-session.test.mjs
+@@ -1,3 +1,4 @@
++import { navigationPageIds } from '../src/services/navigationPages.js';
+ import * as savedAITests from '../src/services/savedAITests.js';
+ import * as aiSessionProgress from '../src/services/aiSessionProgress.js';
+ import { validateBackup } from '../src/services/backup.js';
+@@ -28,7 +29,7 @@ function node() {
+   };
+ }
+ function runtime(language = 'de', settings = {}) {
+-  const sharedIds = ['dictionary', 'aiTraining', 'history', 'trainingSettings', 'settings', 'trainingSession',
++  const sharedIds = [...navigationPageIds, 'trainingSession',
+     'testRound', 'testResult', 'restartTest', 'perfectBanner', 'delayPanel',
+     'delayProgress', 'delayMessage', 'revealChoices', 'resultSaveStatus',
+     'resultMeta', 'score', 'mistakes', 'retryMistakes', 'backToSetup', 'answerForm',
+@@ -39,7 +40,7 @@ function runtime(language = 'de', settings = {}) {
+   const events = [], calls = { questions: 0, history: 0, writes: 0, records: [], alerts: [], fail: false };
+   const context = vm.createContext({ uiText, uiLocale,
+     $: id => nodes.get(id) || null, LANGUAGE: language, TYPES: getQuestionTypes(language === 'en'),
+-    window: { languageTrainerAIProgress: aiSessionProgress, languageTrainerSavedTests: {...savedAITests, async commitSavedAttempt(db,record,language) {
++    window: { languageTrainerPageIds: navigationPageIds, languageTrainerAIProgress: aiSessionProgress, languageTrainerSavedTests: {...savedAITests, async commitSavedAttempt(db,record,language) {
+       calls.writes++; if (calls.fail) throw new Error('write failed');
+       const history = JSON.parse(run('JSON.stringify(testHistory)')), words = JSON.parse(run('JSON.stringify(words)'));
+       const {recordToWrite, ...result} = savedAITests.planSavedAttempt(history,words,record,language);
+@@ -180,11 +181,11 @@ for (const language of ['de', 'en']) {
+     const { run, nodes, events } = runtime(language);
+     const { request, raw } = fixture(language);
+     run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
+-    for (const tab of ['trainingSettings', 'settings', 'trainingSettings']) {
++    for (const tab of ['trainingSettings', 'settings', 'dashboard', 'aiLessons', 'myTests', 'reviewMistakes', 'statistics', 'lessonSettings', 'trainingSettings']) {
+       run(`showTab('${tab}')`);
+       assert.equal(run('currentTab()'), tab);
+       assert.equal(events.at(-1), tab);
+-      for (const id of ['dictionary', 'aiTraining', 'history', 'trainingSettings', 'settings', 'trainingSession']) {
++      for (const id of [...navigationPageIds, 'trainingSession']) {
+         assert.equal(nodes.get(id).hidden, id !== tab, id);
+       }
+       assert.equal(run('queue.length'), 2);
