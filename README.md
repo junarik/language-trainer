@@ -173,7 +173,7 @@ In **AI Training → Enter new words**, choose **Import words from image** (JPEG
 
 - **Save and exit** leaves the test and keeps the original generated questions, checked answers, verdicts and elapsed active time. The Resume test card appears in AI Training and History. It continues at the first unanswered question; unsubmitted input is not preserved. No new ChatGPT request is needed.
 - The current attempt is checkpointed when it starts, after each graded answer, on explicit exit, and on pagehide. One unfinished attempt is supported per study language in localStorage. Resume or discard it before generating another in that language. Use the same browser profile and origin; concurrent tabs for the same attempt are not supported.
-- **End test** saves the checked answers so far after confirmation. A completed test or full retake is recorded separately in the existing IndexedDB `testHistory` store, with a stable attempt ID and `mode: ai-training`. Daily goal, test history, accuracy and word ranking use these records. A failed database write does not clear the attempt; retry finishing it. Old history and dictionary data are untouched.
+- **End test** saves the checked answers so far after confirmation. A completed test or full retake is recorded separately in the existing IndexedDB `testHistory` store, with a stable attempt ID and `mode: ai-training`. Test history, accuracy and word ranking use these records. A failed database write does not clear the attempt; retry finishing it. Old history and dictionary data are untouched.
 - Finished attempts are included in the existing learning-data backup. Unfinished checkpoints are local-only and not included in backups. This is attempt persistence, not the future saved-test library or persistent Review Mistakes preset.
 - `src/services/aiSessionProgress.js` validates checkpoints and creates history records; the legacy controller coordinates the UI and existing IndexedDB transaction. `PausedTraining.jsx` is shared by the AI Training and History pages.
 
@@ -222,3 +222,10 @@ Run `node --test tests/*.test.mjs` for regression coverage, then `npm run build`
 - Gold creates fresh questions for the same vocabulary and uses the existing JSON validator and connection. The challenge is stored once per revision, never as a duplicate test. Retakes and resumes do not call AI again. Standard Gold retains non-written mechanics with four choices for multiple choice; Written Gold uses typed recall.
 - The original test, Gold assessment attempts and mistake reviews retain their independent histories. Old perfect original attempts unlock Gold on migration; old dictionary entries are not removed or awarded medals retroactively.
 - Successful Gold completion saves the history, library achievement and dictionary medals atomically in the existing IndexedDB transaction. Data backups include all three; no schema upgrade. Deleting history or editing the test does not revoke word medals. A content edit resets Gold for the new revision.
+
+### Learning streak (03Y)
+
+- One completed full assessment in either study language earns one day in the shared streak, regardless of score. Reviews, paused and incomplete attempts do not count. A day is the local calendar day of completion.
+- Completing several tests on the same day does not increase the streak again. Yesterday's streak remains until today ends; a missed day resets the streak.
+- The 30-day calendar in History shows completed assessment counts. The streak and calendar are derived from both existing history databases without any new storage or migration. Deleting or restoring history recalculates them.
+- History tables retain summary rows only. Attempt snapshots, answers and review rounds remain stored and accessible through the existing test library.

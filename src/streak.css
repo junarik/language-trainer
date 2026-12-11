@@ -1,0 +1,52 @@
+/* One quiet, global streak card; history owns the activity calendar. */
+.streak-card { text-align:center; }
+.streak-title { text-align:left; }
+.streak-title h2 { margin:0; font-size:19px; }
+.streak-title p { margin:2px 0 0; font-size:12px; }
+.streak-emblem { width:114px; margin:9px auto 0; }
+.streak-emblem svg { display:block; width:100%; height:auto; overflow:visible; }
+.streak-star { transform-origin:60px 46px; transition:fill .25s ease, transform .25s ease; }
+.streak-card:not([data-state='complete']) .streak-star { fill:#83bcb5; stroke:#609c94; }
+.streak-card:not([data-state='complete']) .streak-spark { opacity:.4; }
+.streak-count { display:grid; justify-items:center; gap:0; }
+.streak-count strong { font-size:42px; line-height:1.08; font-weight:750; color:var(--green-dark); font-variant-numeric:tabular-nums; }
+.streak-count span { color:var(--muted); font-size:12px; font-weight:600; }
+.streak-message { background:#f4f6f7; border-radius:9px; color:var(--muted); padding:9px; font-size:12px; font-weight:650; margin:13px 0 8px; }
+.streak-card[data-state='complete'] .streak-message { background:#e3f4ed; color:#096b61; }
+.streak-foot { font-size:12px; color:var(--muted); margin:0; line-height:1.45; }
+.streak-celebrate .streak-star { animation:streak-star-pop .65s cubic-bezier(.2,.8,.2,1) both; }
+.streak-celebrate .streak-spark { animation:streak-spark-pop .8s ease both; transform-origin:60px 46px; }
+@keyframes streak-star-pop { 0% { transform:scale(.75) rotate(-12deg); } 55% { transform:scale(1.13) rotate(8deg); } 100% { transform:scale(1); } }
+@keyframes streak-spark-pop { 0% { opacity:0; transform:scale(.75); } 65% { opacity:1; transform:scale(1.12); } 100% { opacity:1; transform:scale(1); } }
+.activity-heading { align-items:flex-start; flex-wrap:wrap; gap:10px; }
+.activity-heading h2 { margin:0; }
+.activity-heading p { font-size:12px; margin:3px 0 0; }
+.activity-summary { color:var(--green-dark); background:var(--green-soft); padding:6px 10px; border-radius:8px; font-size:12px; }
+.lt-month-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; max-width:540px; margin:14px auto 0; }
+.lt-month-weekday { text-align:center; color:var(--muted); font-size:11px; font-weight:650; }
+.lt-month-cell { min-width:0; min-height:36px; border:1px solid var(--line); background:#f3f5f6; color:var(--muted); box-shadow:none; border-radius:8px; padding:5px 2px; font-size:12px; font-weight:600; transition:background .18s ease,transform .18s ease; }
+.lt-month-cell[data-active='true'] { background:#d9f0e9; border-color:#a4d5c9; color:#096b61; }
+.lt-month-cell[data-active='true']::after { content:' ✓'; font-size:10px; }
+.lt-month-cell[aria-current='date'] { border:2px solid #087e72; }
+.lt-month-cell[aria-pressed='true'] { outline:2px solid #087e72; outline-offset:1px; }
+.lt-month-cell:focus-visible { outline:2px solid #247abd; outline-offset:2px; }
+@media (hover:hover) { .lt-month-cell:hover { transform:translateY(-1px); background:#e7efed; } }
+.lt-month-detail { margin:13px auto 8px; max-width:540px; text-align:center; color:var(--muted); font-size:12px; }
+.lt-month-legend { display:flex; flex-wrap:wrap; justify-content:center; gap:12px; color:var(--muted); font-size:11px; }
+.lt-month-legend span { display:inline-flex; align-items:center; gap:5px; }
+.lt-month-legend i { width:12px; height:12px; border-radius:3px; background:#f3f5f6; border:1px solid var(--line); }
+.lt-month-legend i[data-active='true'] { background:#d9f0e9; border-color:#a4d5c9; }
+/* At narrow widths the compact streak is above the workspace, never hidden. */
+@media (max-width:1299px) {
+  .trainer-shell .daily-sidebar { grid-row:1; }
+  .streak-card { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; text-align:left; gap:4px 12px; }
+  .streak-title { grid-column:2; }
+  .streak-emblem { width:65px; grid-column:1; grid-row:1 / 3; margin:0; }
+  .streak-count { grid-column:2; display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+  .streak-count strong { font-size:28px; }
+  .streak-message { grid-column:1 / -1; margin:3px 0; text-align:center; }
+  .streak-foot { grid-column:1 / -1; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .streak-star,.streak-spark,.lt-month-cell { animation:none!important; transition:none!important; transform:none!important; }
+}

@@ -20,10 +20,9 @@ initializeStorage().then(() => {
   } catch {}
   if (TAB_NAMES.includes(tab)) showTab(tab);
   else if (pausedAI) showTab(pausedAI.globalReview ? 'reviewMistakes' : 'aiTraining');
-  lastDailyDay = localDay(new Date());
-  setInterval(refreshDailyDate, 30000);
+  setInterval(() => { if (!document.hidden) renderDaily(); }, 30000);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) refreshDailyDate();
+    if (!document.hidden) renderDaily();
   });
   document.querySelector('main').inert = false;
   window.addEventListener('pagehide', saveWorkspace);

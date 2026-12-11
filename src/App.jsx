@@ -2,7 +2,7 @@ import { uiText } from "./i18n/index.js";
 import React from "react";
 import Header from "./components/Header.jsx";
 import Navigation from "./components/Navigation.jsx";
-import DailySidebar from "./components/DailySidebar.jsx";
+import StreakSidebar from "./components/StreakSidebar.jsx";
 
 
 import Dictionary from "./pages/Dictionary.jsx";
@@ -53,7 +53,7 @@ export default class App extends React.Component {
                 <TrainingSettings />
                 <Settings />
               </div>
-              <DailySidebar />
+              <StreakSidebar />
             </div>
           </div>
         </main>

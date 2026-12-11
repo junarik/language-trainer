@@ -574,189 +574,93 @@ function dateText (date) {
 function accuracy (n, total) {
   return total ? Math.round((n / total) * 100) + '%' : '—'
 }
-function localDay (value) {
-  const d = new Date(value)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
-    2,
-    '0'
-  )}-${String(d.getDate()).padStart(2, '0')}`
-}
-function dayStats (day) {
-  const sessions = testHistory.filter(
-    r => savedTests.isHistoryAttempt(r) && localDay(r.finishedAt) === day
-  )
-  const unique = new Set()
-  let right = 0,
-    total = 0
-  for (const r of sessions) {
-    right += r.correct
-    total += r.answered
-    for (const a of r.answers || []) {
-      if (a.ok && typeof a.term === 'string') unique.add(normalize(a.term))
+// The shared streak is derived from completed assessments in both databases.
+// A late asynchronous response must never replace a newer snapshot.
+let activityRequest = 0, activitySignature = ''
+async function renderDaily () {
+  const request = ++activityRequest
+  const card = $('streakCard')
+  try {
+    const data = await window.languageTrainerStreak.readLearningStreak()
+    if (request !== activityRequest) return
+    const signature = JSON.stringify([data.today, data.length, data.days.map(d => d.tests)])
+    if (signature === activitySignature) return
+    const previous = Number($('streakCount').textContent)
+    activitySignature = signature
+    card.dataset.state = data.completedToday ? 'complete' : data.length ? 'waiting' : 'empty'
+    $('streakDate').textContent = data.days.at(-1).date.toLocaleDateString(uiLocale, {day:'numeric', month:'long'})
+    $('streakCount').textContent = String(data.length)
+    $('streakMessage').textContent = data.completedToday ? uiText('Today completed!') : data.length ? uiText('Finish a test to keep your streak.') : uiText('Finish a test to start your streak.')
+    card.classList.remove('streak-celebrate')
+    if (data.completedToday && Number.isFinite(previous) && data.length > previous) {
+      void card.offsetWidth
+      card.classList.add('streak-celebrate')
     }
+    renderActivityCalendar(data)
+  } catch (error) {
+    if (request !== activityRequest) return
+    activitySignature = ''
+    card.dataset.state = 'error'
+    card.classList.remove('streak-celebrate')
+    $('streakCount').textContent = '—'
+    $('streakMessage').textContent = uiText('Could not load activity. Try again.')
+    $('monthActivitySummary').textContent = '—'
+    $('monthActivityDetail').textContent = uiText('Could not load activity. Try again.')
+    $('weekChart').replaceChildren()
   }
-  return { words: unique.size, tests: sessions.length, right, total }
 }
-function renderDaily () {
-  const now = new Date(),
-    today = localDay(now),
-    data = dayStats(today),
-    goal = 10
-  $('dailyDate').textContent = now.toLocaleDateString(uiLocale, {
-    day: 'numeric',
-    month: 'long'
-  })
-  $('dailyWords').textContent = `${data.words}/${goal}`
-  $('dailyTests').textContent = data.tests
-  $('dailyAccuracy').textContent = accuracy(data.right, data.total)
-  $('goalRing').style.strokeDashoffset = String(
-    100 - Math.min(100, (data.words / goal) * 100)
-  )
-  $('dailyMessage').textContent =
-    data.words >= goal
-      ? data.words === goal
-        ? uiText("Goal reached!")
-        : uiText("Goal exceeded: +{0}", data.words - goal)
-      : uiText("Remaining: {0}", goal - data.words)
-  const days = []
-  for (let i = 29; i >= 0; i--) {
-    const date = new Date(now)
-    date.setDate(date.getDate() - i)
-    const key = localDay(date)
-    const words = dayStats(key).words
-    const level = words === 0 ? 0 : words < goal * 0.4 ? 1
-      : words < goal * 0.7 ? 2 : words < goal ? 3 : words === goal ? 4 : 5
-    days.push({ date, key, words, level })
-  }
-  const chart = $('weekChart')
-  if (!chart) return
-  // React mounts the existing sidebar once; the legacy controller owns its DOM.
-  // Enhance the existing chart in place, without depending on JSX formatting.
-  const { detail, summary } = ensureMonthlyActivity(chart)
-  const offset = (days[0].date.getDay() + 6) % 7
-  const weeks = Math.ceil((offset + days.length) / 7)
-  const focusedKey = chart.contains(document.activeElement)
-    ? document.activeElement.dataset.day : null
+function renderActivityCalendar ({days, today, activeDays}) {
+  const chart = $('weekChart'), detail = $('monthActivityDetail')
+  $('monthActivitySummary').textContent = uiText('{0} / 30 active days', activeDays)
+  const focusedKey = chart.contains(document.activeElement) ? document.activeElement.dataset.day : null
   let selected = days.findIndex(d => d.key === (focusedKey || chart.dataset.selectedDay))
   if (selected < 0) selected = days.length - 1
   chart.replaceChildren()
-  chart.style.setProperty('--lt-month-weeks', String(weeks))
-  summary.textContent = uiText("{0} / 30 active days", days.filter(d => d.words > 0).length)
+  const describe = d => uiText('{0} · Completed tests: {1}', d.date.toLocaleDateString(uiLocale, {day:'numeric', month:'long'}), d.tests)
   const cells = []
-  const describe = d => {
-    const date = d.date.toLocaleDateString(uiLocale, { day: 'numeric', month: 'long' })
-    const status = d.words > goal ? " " + uiText("· Goal +{0}!", d.words - goal)
-      : d.words === goal ? " " + uiText("· Goal reached!") : ''
-    return uiText("{0} · Words: {1}{2}", date, d.words, status)
-  }
-  function showDay (i) {
-    const d = days[i]
-    detail.textContent = describe(d)
-    detail.dataset.level = String(d.level)
-  }
-  function selectDay (i) {
+  function selectDay(i) {
     selected = i
     chart.dataset.selectedDay = days[i].key
-    cells.forEach((cell, j) => {
+    cells.forEach((cell,j) => {
       cell.tabIndex = j === i ? 0 : -1
       cell.setAttribute('aria-pressed', String(j === i))
     })
-    showDay(i)
+    detail.textContent = describe(days[i])
   }
-  for (const label of [uiText("Mon"), uiText("Tue"), uiText("Wed"), uiText("Thu"), uiText("Fri"), uiText("Sat"), uiText("Sun")]) {
+  for (const label of [uiText('Mon'),uiText('Tue'),uiText('Wed'),uiText('Thu'),uiText('Fri'),uiText('Sat'),uiText('Sun')]) {
     const node = element('span', label, 'lt-month-weekday')
-    node.setAttribute('aria-hidden', 'true')
+    node.setAttribute('aria-hidden','true')
     chart.append(node)
   }
-  for (let i = 0; i < weeks * 7; i++) {
-    const d = days[i - offset]
-    if (!d) {
-      const blank = element('span', '', 'lt-month-blank')
-      blank.setAttribute('aria-hidden', 'true')
-      chart.append(blank)
-      continue
-    }
-    const dayIndex = i - offset
-    const cell = element('button', '', 'lt-month-cell')
+  const offset = (days[0].date.getDay()+6)%7
+  for (let i=0;i<offset;i++) {
+    const blank = element('span','','lt-month-blank')
+    blank.setAttribute('aria-hidden','true')
+    chart.append(blank)
+  }
+  days.forEach((d,i) => {
+    const cell = element('button',String(d.date.getDate()),'lt-month-cell')
     cell.type = 'button'
-    cell.dataset.level = String(d.level)
     cell.dataset.day = d.key
-    cell.setAttribute('aria-label', describe(d) + (d.key === today ? " " + uiText("· Today") : ''))
-    if (d.key === today) cell.setAttribute('aria-current', 'date')
-    cell.addEventListener('pointerenter', () => showDay(dayIndex))
-    cell.addEventListener('pointerleave', () => showDay(selected))
-    cell.addEventListener('focus', () => selectDay(dayIndex))
-    cell.addEventListener('click', () => selectDay(dayIndex))
-    cell.addEventListener('keydown', e => {
-      const step = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 }[e.key]
-      if (step === undefined && e.key !== 'Home' && e.key !== 'End') return
+    cell.dataset.active = String(d.tests>0)
+    cell.setAttribute('aria-label', describe(d) + (d.key===today ? ' '+uiText('· Today') : ''))
+    if (d.key===today) cell.setAttribute('aria-current','date')
+    cell.addEventListener('focus',()=>selectDay(i))
+    cell.addEventListener('click',()=>selectDay(i))
+    cell.addEventListener('pointerenter',()=>{detail.textContent=describe(d)})
+    cell.addEventListener('pointerleave',()=>{detail.textContent=describe(days[selected])})
+    cell.addEventListener('keydown',e=>{
+      const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7}[e.key]
+      if (step===undefined && e.key!=='Home' && e.key!=='End') return
       e.preventDefault()
-      const next = e.key === 'Home' ? 0 : e.key === 'End' ? days.length - 1 : dayIndex + step
-      if (next >= 0 && next < cells.length) cells[next].focus()
+      const next=e.key==='Home'?0:e.key==='End'?days.length-1:i+step
+      cells[next]?.focus()
     })
     cells.push(cell)
     chart.append(cell)
-  }
+  })
   selectDay(selected)
-  if (focusedKey) cells[selected].focus({ preventScroll: true })
-}
-// Initialize the calendar shell only once for this DOM node.
-function ensureMonthlyActivity (chart) {
-  const card = chart.closest('.week-card') || chart.parentElement
-  card.classList.add('lt-month-card')
-  chart.classList.add('lt-month-grid')
-  chart.setAttribute('role', 'group')
-  chart.setAttribute('aria-label', uiText("Activity in the last 30 days"))
-  if (!$('ltMonthlyActivityStyles')) {
-    const link = document.createElement('link')
-    link.id = 'ltMonthlyActivityStyles'
-    link.rel = 'stylesheet'
-    link.href = new URL('legacy/monthly-activity.css?ui=dashboard-1', document.baseURI).href
-    document.head.append(link)
-  }
-  let title = card.querySelector('.week-title') || card.querySelector('h3')
-  if (!title) {
-    title = element('h3', '', 'week-title')
-    chart.before(title)
-  }
-  title.textContent = uiText("Last 30 days")
-  let summary = card.querySelector('#monthActivitySummary')
-  if (!summary) {
-    summary = element('p', '', 'lt-month-summary')
-    summary.id = 'monthActivitySummary'
-    chart.before(summary)
-  }
-  let detail = card.querySelector('#monthActivityDetail')
-  if (!detail) {
-    detail = element('p', '', 'lt-month-detail')
-    detail.id = 'monthActivityDetail'
-    detail.setAttribute('aria-live', 'polite')
-    chart.after(detail)
-  }
-  if (!card.querySelector('.lt-month-legend')) {
-    const legend = element('div', '', 'lt-month-legend')
-    legend.setAttribute('aria-label', uiText("From no activity to goal exceeded"))
-    legend.append(element('span', '0'))
-    for (let level = 0; level <= 5; level++) {
-      const swatch = element('span', '', 'lt-month-swatch')
-      swatch.dataset.level = String(level)
-      swatch.setAttribute('aria-hidden', 'true')
-      legend.append(swatch)
-    }
-    legend.append(element('span', uiText("Goal+")))
-    detail.after(legend)
-  }
-  // Hide only the obsolete chart caption, never the daily-goal explanation.
-  for (const caption of card.querySelectorAll('.goal-foot')) caption.hidden = true
-  return { detail, summary }
-}
-let lastDailyDay = ''
-function refreshDailyDate () {
-  const day = localDay(new Date())
-  if (day !== lastDailyDay && db) {
-    lastDailyDay = day
-    renderDaily()
-  }
+  if (focusedKey) cells[selected].focus({preventScroll:true})
 }
 function renderHistory () {
   renderDaily()
@@ -783,6 +687,7 @@ function renderHistory () {
       else testCell.append(element('strong', title))
       testCell.append(element('p', uiText('Version {0}', r.savedTest.revision || 1) + (r.savedTest.stage === 'gold' ? ' · ' + uiText('Gold Challenge') : ''), 'hint'))
     } else testCell.textContent = '—'
+    if (r.answered !== r.total) testCell.append(element('p', uiText('Ended early'), 'hint'))
     tr.append(testCell)
     for (const [text, cls] of [
       [dateText(r.startedAt), ''],
@@ -793,49 +698,6 @@ function renderHistory () {
       [accuracy(r.correct, r.answered), 'history-percent']
     ])
       tr.append(element('td', text, cls))
-    const cell = element('td'),
-      details = element('details')
-    details.append(
-      element('summary', r.answered === r.total ? uiText("View") : uiText("Ended early"))
-    )
-    details.append(element('p', uiText("Finished:") + " " + dateText(r.finishedAt), 'hint'))
-    for (const a of r.answers || []) {
-      const item = element('div', '', 'history-answer')
-      item.append(
-        element('strong', a.term + ' · ' + a.type),
-        element('p', a.prompt)
-      )
-      for (const photo of historyPhotos(a)) item.append(photoPreview({ photo }))
-      item.append(
-        element(
-          'p',
-          uiText("Your answer:") + " " + (a.answer || '—') + (a.correctAlternative ? " " + uiText("· Correct alternative") : a.verdict === 'alternative' ? " " + uiText("· Acceptable alternative") : ''),
-          a.verdict === 'alternative' ? 'lt-alternative-text' : a.ok ? 'good' : 'bad'
-        ),
-        element('p', a.verdict ? uiText("Expected:") + " " + (a.accepted[0] || '—') : uiText("Acceptable:") + " " + a.accepted.join(' / '))
-      )
-      appendAttemptDetails(item, a)
-      if (a.note) item.append(element('p', a.note, 'muted'))
-      appendExtraInfo(item, a.extraInfo)
-      details.append(item)
-    }
-    const reviews = savedTests.reviewRoundsFor(r, testHistory, LANGUAGE)
-    if (reviews.length) {
-      const reviewDetails = element('details')
-      reviewDetails.append(element('summary', uiText("Mistake review rounds ({0})", reviews.length)))
-      for (const round of reviews) {
-        const detail = element('details', '', 'history-answer')
-        detail.append(element('summary', dateText(round.finishedAt) + ' · ' + round.correct + ' / ' + round.total))
-        for (const a of round.answers) {
-          detail.append(element('p', a.term + ' · ' + uiText("Your answer:") + ' ' + (a.answer || '—'), a.verdict === 'alternative' ? 'lt-alternative-text' : a.ok ? 'good' : 'bad'))
-          detail.append(element('p', uiText("Expected:") + ' ' + (a.accepted[0] || '—')))
-        }
-        reviewDetails.append(detail)
-      }
-      details.append(reviewDetails)
-    }
-    cell.append(details)
-    tr.append(cell)
     const actions = element('td', '', 'history-actions')
     if (savedTests.replayable(r, LANGUAGE) && !testLibrary.find(t => t.id === r.savedTest.id)?.deleted) {
       const changed = linkedTest && (linkedTest.revision || 1) !== (r.savedTest.revision || 1)
@@ -1001,7 +863,6 @@ function renderDictionaryTags () {
   }
   $('dictionaryTag').value = tags.includes(old) ? old : ''
 }
-function historyPhotos (a) { return Array.isArray(a.photos) ? a.photos : a.photo ? [a.photo] : [] }
 function photoPreview (q) {
   const img = document.createElement('img')
   img.className = 'photo-small'
@@ -1612,25 +1473,6 @@ $('retryAlternative').addEventListener('click', () => {
 $('acceptAlternative').addEventListener('click', () => {
   if (alternativePending && !checked) check(false, true)
 })
-function appendAttemptDetails (parent, a) {
-  if (typeof a.answerFormText === 'string' && a.answerFormText)
-    parent.append(element('p', uiText("Answer form:") + " " + a.answerFormText, 'muted'))
-  if (a.normalizedInfinitive) parent.append(element('p', uiText("Infinitive accepted with or without to."), 'good'))
-  if (a.verdict && a.accepted?.length > 1) {
-    const marked = markedAlternatives(a.accepted, a.correctAlternatives)
-    const soft = a.accepted.slice(1).filter(value => !marked.includes(normalize(value)))
-    if (marked.length) parent.append(element('p', uiText("Also correct:") + " " + marked.join(' / '), 'good'))
-    if (soft.length) parent.append(element('p', uiText("Acceptable:") + " " + soft.join(' / '), 'muted'))
-  }
-  if (Array.isArray(a.attempts)) {
-    const labels = { exact: uiText("exact"), alternative: uiText("alternative"), wrong: uiText("incorrect") }
-    const modes = { typed: uiText("written"), tiles: uiText("tiles"), standard: uiText("choice"), spelling: uiText("similar words") }
-    parent.append(element('p', uiText("Mode: {0} · Hints: {1}", modes[a.mechanic] || a.mechanic || '—', a.choicesSeen ? uiText("shown") : uiText("not shown")), 'muted'))
-    if (a.modeChanges?.length) parent.append(element('p', uiText("Mode changes:") + " " + [a.plannedMechanic, ...a.modeChanges].map(m => modes[m] || '—').join(' → '), 'muted'))
-    for (const [i, attempt] of a.attempts.entries())
-      parent.append(element('p', `${i + 1}. ${attempt.answer || '—'} · ${attempt.correctAlternative ? uiText("correct alternative") : labels[attempt.verdict] || '—'} · ${modes[attempt.mechanic] || '—'}${attempt.choicesSeen ? " " + uiText("· with hints") : ''}`, attempt.correctAlternative ? 'good' : attempt.verdict === 'alternative' ? 'lt-alternative-text' : 'muted'))
-  }
-}
 // Presentation-only snapshot: numbered steps never change the round order.
 function publishRoundProgress () {
   window.dispatchEvent(new CustomEvent('trainer:round-progress', { detail: {
@@ -2046,14 +1888,12 @@ function learningData () {
           last: r.finishedAt,
           right: 0,
           total: 0,
-          attempts: [],
           tags: [...(tagsByTerm.get(key) || [])]
         }
         map.set(key, w)
       }
       w.last = r.finishedAt
       w.total++
-      w.attempts.push({ date: r.finishedAt, a })
       if (a.ok) w.right++
     }
   }
@@ -2106,36 +1946,6 @@ function renderLearnedList (data = learningData()) {
       [accuracy(w.right, w.total), 'history-percent']
     ])
       row.append(element('td', v, c))
-    const cell = element('td', '', 'learned-detail'),
-      details = element('details'),
-      content = element('div')
-    details.append(element('summary', uiText("History")), content)
-    details.addEventListener('toggle', () => {
-      if (!details.open || content.childElementCount) return
-      for (const { date, a } of [...w.attempts].reverse()) {
-        const item = element('div', '', 'history-answer')
-        item.append(
-          element(
-            'strong',
-            dateText(date) + ' · ' + (a.correctAlternative ? uiText("Correct alternative") : a.verdict === 'alternative' ? uiText("Acceptable alternative") : a.ok ? uiText("Correct") : uiText("Mistake")),
-            a.verdict === 'alternative' ? 'lt-alternative-text' : a.ok ? 'good' : 'bad'
-          ),
-          element('p', a.type || ''),
-          element('p', a.prompt || '')
-        )
-        for (const photo of historyPhotos(a)) item.append(photoPreview({ photo }))
-        item.append(
-          element('p', uiText("Your answer:") + " " + (a.answer || '—')),
-          element('p', a.verdict ? uiText("Expected:") + " " + ((a.accepted || [])[0] || '—') : uiText("Acceptable:") + " " + (a.accepted || []).join(' / '))
-        )
-        appendAttemptDetails(item, a)
-        if (a.note) item.append(element('p', a.note, 'muted'))
-        appendExtraInfo(item, a.extraInfo)
-        content.append(item)
-      }
-    })
-    cell.append(details)
-    row.append(cell)
     body.append(row)
   }
 }

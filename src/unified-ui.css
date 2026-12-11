@@ -48,7 +48,6 @@ main.lt-ui .lt-progress[data-kind='delay'] .lt-progress-fill {
   transition: width 100ms linear, background-color 200ms ease;
 }
 main.lt-ui .lt-progress[data-reset] .lt-progress-fill { transition: none; }
-main.lt-ui .goal-fill { transition: stroke-dashoffset var(--lt-motion) var(--lt-ease); }
 /* Dictionary filter shares its shape, selection colors and focus treatment
    with the test tag/type chips and the existing tag suggestion picker. */
 main.lt-ui #dictionary .dictionary-tools { flex-wrap: wrap; gap: 8px; }
@@ -120,7 +119,7 @@ main.lt-ui .lt-tag-clear { width: 100%; margin-top: 8px; color: var(--accent); f
   main.lt-ui .lt-tag-panel { left: 0; right: 0; width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  main.lt-ui .lt-progress-fill, main.lt-ui .goal-fill, main.lt-ui .lt-chevron, main.lt-ui .lt-tag-chip { transition: none; }
+  main.lt-ui .lt-progress-fill, main.lt-ui .lt-chevron, main.lt-ui .lt-tag-chip { transition: none; }
   main.lt-ui .lt-tag-panel { animation: none; }
 }
 

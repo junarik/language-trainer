@@ -1,3 +1,4 @@
+import { summarizeStreak } from '../src/services/learningStreak.js';
 import * as mistakeReview from '../src/services/mistakeReview.js';
 import { navigationPageIds } from '../src/services/navigationPages.js';
 import * as savedAITests from '../src/services/savedAITests.js';
@@ -334,9 +335,10 @@ test('new AI history contributes to daily statistics without changing dictionary
   const history = r.calls.records;
   const dictionary = [{term:'unrelated',tags:[]}];
   const ctx = vm.createContext({ savedTests:savedAITests, testHistory:history, words:dictionary, normalize: s => s.trim() });
-  vm.runInContext(section('function localDay (', 'function renderDaily (') + section('function learningData ()', 'function renderLearnedList ('), ctx);
-  const stats = JSON.parse(JSON.stringify(vm.runInContext('dayStats(localDay(testHistory[0].finishedAt))',ctx)));
-  assert.deepEqual(stats,{words:1,tests:1,right:1,total:2});
+  vm.runInContext(section('function learningData ()', 'function renderLearnedList ('), ctx);
+  const streak = summarizeStreak([history], new Date(history[0].finishedAt));
+  assert.equal(streak.length,1);
+  assert.equal(streak.days.at(-1).tests,1);
   assert.equal(vm.runInContext('learningData().items.length',ctx),2);
   assert.deepEqual(dictionary,[{term:'unrelated',tags:[]}]);
 });
@@ -462,7 +464,7 @@ for (const language of ['de','en']) {
   });
 }
 
-test('legacy review rows are excluded from statistics and still accessible as review details', async () => {
+test('legacy review rows are excluded from statistics and preserved with their original attempt', async () => {
   const r=runtime('en'); const {request,raw}=fixture('en');
   r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
   recordAnswer(r.run,'wrong'); recordAnswer(r.run,'exact'); await r.run('finish()');
@@ -472,8 +474,9 @@ test('legacy review rows are excluded from statistics and still accessible as re
   assert.deepEqual(history.filter(savedAITests.isHistoryAttempt),[original]);
   assert.deepEqual(savedAITests.reviewRoundsFor(original,history,'en'),[review]);
   const ctx=vm.createContext({savedTests:savedAITests,testHistory:history,words:[],normalize:s=>s.trim()});
-  vm.runInContext(section('function localDay (','function renderDaily (')+section('function learningData ()','function renderLearnedList ('),ctx);
-  assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('dayStats(localDay(testHistory[0].finishedAt))',ctx))),{words:1,tests:1,right:1,total:2});
+  vm.runInContext(section('function learningData ()','function renderLearnedList ('),ctx);
+  const streak = summarizeStreak([history], new Date(original.finishedAt));
+  assert.equal(streak.days.at(-1).tests,1);
   assert.equal(vm.runInContext('learningData().items.reduce((sum,w)=>sum+w.total,0)',ctx),2);
 });
 

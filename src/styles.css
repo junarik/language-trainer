@@ -426,22 +426,6 @@ nav {
   color: var(--red);
   background: var(--red-soft);
 }
-.history-table details {
-  min-width: 105px;
-}
-.history-table details[open] {
-  min-width: 210px;
-}
-.history-answer {
-  border-top: 1px solid var(--line);
-  padding: 8px 0;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-.history-answer p {
-  margin: 2px 0;
-  font-size: 13px;
-}
 .history-percent {
   font-weight: 700;
   color: var(--accent);
@@ -1057,169 +1041,6 @@ main {
 .daily-sidebar .card {
   padding: 18px;
 }
-.daily-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 13px;
-}
-.daily-title h2 {
-  font-size: 19px;
-  margin: 0;
-}
-.daily-emblem {
-  width: 42px;
-  height: 42px;
-  display: grid;
-  place-items: center;
-  background: #fff2cf;
-  color: #ae7700;
-  border: 2px solid #f3d683;
-  border-radius: 13px;
-  flex: none;
-}
-.daily-emblem svg {
-  width: 26px;
-  height: 26px;
-}
-.daily-date {
-  font-size: 12px;
-  margin: 2px 0 0;
-  color: var(--muted);
-}
-.goal-visual {
-  position: relative;
-  width: 140px;
-  height: 140px;
-  margin: 16px auto 10px;
-}
-.goal-visual svg {
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
-}
-.goal-track {
-  fill: none;
-  stroke: #e8eee4;
-  stroke-width: 11;
-}
-.goal-fill {
-  fill: none;
-  stroke: #58cc02;
-  stroke-width: 11;
-  stroke-linecap: round;
-  stroke-dasharray: 100;
-  stroke-dashoffset: 100;
-  transition: stroke-dashoffset 0.45s ease;
-}
-.goal-number {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-}
-.goal-number strong {
-  font-size: 34px;
-  line-height: 1.05;
-  letter-spacing: -0.05em;
-  color: var(--green-dark);
-  font-weight: 850;
-}
-.goal-number small {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 650;
-  margin-top: 5px;
-}
-.goal-message {
-  text-align: center;
-  font-weight: 750;
-  color: var(--green-dark);
-  margin: 8px 0 14px;
-  min-height: 23px;
-}
-.goal-foot {
-  font-size: 12px;
-  color: var(--muted);
-  margin: 12px 0 0;
-  line-height: 1.45;
-}
-.daily-metrics {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.daily-metric {
-  background: #edf7ff;
-  border: 2px solid #d5e9f8;
-  border-radius: 13px;
-  padding: 10px;
-  min-width: 0;
-}
-.daily-metric:last-child {
-  background: #fff8e6;
-  border-color: #f0e2b6;
-}
-.daily-metric strong {
-  display: block;
-  font-size: 23px;
-  color: var(--accent);
-  line-height: 1.2;
-}
-.daily-metric:last-child strong {
-  color: #906200;
-}
-.daily-metric span {
-  font-size: 11px;
-  color: var(--muted);
-  font-weight: 650;
-}
-.week-title {
-  font-size: 16px;
-  margin: 0 0 13px;
-}
-.week-chart {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 5px;
-  align-items: end;
-}
-.week-day {
-  min-width: 0;
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--muted);
-}
-.week-bar {
-  width: 20px;
-  max-width: 100%;
-  height: 64px;
-  background: #edf1e9;
-  border-radius: 7px;
-  display: flex;
-  align-items: end;
-  overflow: hidden;
-}
-.week-bar i {
-  width: 100%;
-  background: #a7db79;
-  border-radius: 7px;
-  min-height: 0;
-}
-.week-day.today {
-  color: var(--green-dark);
-  font-weight: 800;
-}
-.week-day.today .week-bar i {
-  background: var(--green);
-}
-.week-day b {
-  font-size: 12px;
-}
 
 .setting-block {
   border: 2px solid var(--line);
@@ -1329,11 +1150,6 @@ main {
   .daily-sidebar .card {
     margin-bottom: 0;
   }
-  .goal-visual {
-    width: 115px;
-    height: 115px;
-    margin: 8px auto;
-  }
 }
 @media (max-width: 650px) {
   .daily-sidebar {
@@ -1343,16 +1159,6 @@ main {
   .daily-sidebar .card {
     padding: 14px;
   }
-  .daily-sidebar .week-card {
-    display: none;
-  }
-  .goal-visual {
-    width: 105px;
-    height: 105px;
-  }
-  .goal-number strong {
-    font-size: 27px;
-  }
   .dashboard-layout {
     gap: 14px;
   }
@@ -1361,7 +1167,6 @@ main {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .goal-fill,
   .perfect-trophy,
   .confetti-piece {
     animation: none;
@@ -1538,13 +1343,6 @@ nav {
 .learned-table td:first-child {
   min-width: 130px;
   overflow-wrap: anywhere;
-}
-.learned-table .learned-detail {
-  min-width: 210px;
-  max-width: 320px;
-}
-.learned-table details[open] {
-  min-width: 240px;
 }
 .learned-tags {
   display: flex;

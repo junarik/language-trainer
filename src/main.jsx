@@ -7,6 +7,7 @@ import "./typed-answer.css";
 import "./learning-context.css";
 import "./unified-ui.css";
 import "./dashboard.css";
+import "./streak.css";
 import "./components/training/gold-challenge.css";
 import { mountUnifiedUIWhenReady } from "./unified-ui.js";
 

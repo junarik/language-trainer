@@ -1,0 +1,1578 @@
+diff --git a/README.md b/README.md
+index 6c07d61..97b393d 100644
+--- a/README.md
++++ b/README.md
+@@ -173,7 +173,7 @@ In **AI Training → Enter new words**, choose **Import words from image** (JPEG
+ 
+ - **Save and exit** leaves the test and keeps the original generated questions, checked answers, verdicts and elapsed active time. The Resume test card appears in AI Training and History. It continues at the first unanswered question; unsubmitted input is not preserved. No new ChatGPT request is needed.
+ - The current attempt is checkpointed when it starts, after each graded answer, on explicit exit, and on pagehide. One unfinished attempt is supported per study language in localStorage. Resume or discard it before generating another in that language. Use the same browser profile and origin; concurrent tabs for the same attempt are not supported.
+-- **End test** saves the checked answers so far after confirmation. A completed test or full retake is recorded separately in the existing IndexedDB `testHistory` store, with a stable attempt ID and `mode: ai-training`. Daily goal, test history, accuracy and word ranking use these records. A failed database write does not clear the attempt; retry finishing it. Old history and dictionary data are untouched.
++- **End test** saves the checked answers so far after confirmation. A completed test or full retake is recorded separately in the existing IndexedDB `testHistory` store, with a stable attempt ID and `mode: ai-training`. Test history, accuracy and word ranking use these records. A failed database write does not clear the attempt; retry finishing it. Old history and dictionary data are untouched.
+ - Finished attempts are included in the existing learning-data backup. Unfinished checkpoints are local-only and not included in backups. This is attempt persistence, not the future saved-test library or persistent Review Mistakes preset.
+ - `src/services/aiSessionProgress.js` validates checkpoints and creates history records; the legacy controller coordinates the UI and existing IndexedDB transaction. `PausedTraining.jsx` is shared by the AI Training and History pages.
+ 
+@@ -222,3 +222,10 @@ Run `node --test tests/*.test.mjs` for regression coverage, then `npm run build`
+ - Gold creates fresh questions for the same vocabulary and uses the existing JSON validator and connection. The challenge is stored once per revision, never as a duplicate test. Retakes and resumes do not call AI again. Standard Gold retains non-written mechanics with four choices for multiple choice; Written Gold uses typed recall.
+ - The original test, Gold assessment attempts and mistake reviews retain their independent histories. Old perfect original attempts unlock Gold on migration; old dictionary entries are not removed or awarded medals retroactively.
+ - Successful Gold completion saves the history, library achievement and dictionary medals atomically in the existing IndexedDB transaction. Data backups include all three; no schema upgrade. Deleting history or editing the test does not revoke word medals. A content edit resets Gold for the new revision.
++
++### Learning streak (03Y)
++
++- One completed full assessment in either study language earns one day in the shared streak, regardless of score. Reviews, paused and incomplete attempts do not count. A day is the local calendar day of completion.
++- Completing several tests on the same day does not increase the streak again. Yesterday's streak remains until today ends; a missed day resets the streak.
++- The 30-day calendar in History shows completed assessment counts. The streak and calendar are derived from both existing history databases without any new storage or migration. Deleting or restoring history recalculates them.
++- History tables retain summary rows only. Attempt snapshots, answers and review rounds remain stored and accessible through the existing test library.
+diff --git a/public/legacy/main.js b/public/legacy/main.js
+index 6cb79b8..26203e1 100644
+--- a/public/legacy/main.js
++++ b/public/legacy/main.js
+@@ -20,10 +20,9 @@ initializeStorage().then(() => {
+   } catch {}
+   if (TAB_NAMES.includes(tab)) showTab(tab);
+   else if (pausedAI) showTab(pausedAI.globalReview ? 'reviewMistakes' : 'aiTraining');
+-  lastDailyDay = localDay(new Date());
+-  setInterval(refreshDailyDate, 30000);
++  setInterval(() => { if (!document.hidden) renderDaily(); }, 30000);
+   document.addEventListener('visibilitychange', () => {
+-    if (!document.hidden) refreshDailyDate();
++    if (!document.hidden) renderDaily();
+   });
+   document.querySelector('main').inert = false;
+   window.addEventListener('pagehide', saveWorkspace);
+diff --git a/public/legacy/monthly-activity.css b/public/legacy/monthly-activity.css
+deleted file mode 100644
+index a089728..0000000
+--- a/public/legacy/monthly-activity.css
++++ /dev/null
+@@ -1,115 +0,0 @@
+-/* Activity calendar — the same daily goal and saved-history metric as the ring. */
+-.daily-sidebar .week-card.lt-month-card {
+-  display: block;
+-  --lt-month-empty: #e8edf0;
+-  --lt-month-radius: 6px;
+-  --lt-month-gap: 4px;
+-  min-width: 0;
+-}
+-.lt-month-card .week-title { margin-bottom: 4px; }
+-.lt-month-card .lt-month-summary {
+-  margin: 0 0 12px;
+-  color: var(--muted, #66736d);
+-  font-size: 12px;
+-  font-weight: 650;
+-}
+-.lt-month-card .lt-month-grid {
+-  display: grid;
+-  grid-auto-flow: column;
+-  grid-template-rows: repeat(7, auto);
+-  grid-template-columns: 23px repeat(var(--lt-month-weeks, 6), minmax(0, 27px));
+-  justify-content: center;
+-  align-items: center;
+-  gap: var(--lt-month-gap);
+-  width: 100%;
+-}
+-.lt-month-card .lt-month-weekday {
+-  color: var(--muted, #66736d);
+-  font-size: 10px;
+-  font-weight: 650;
+-  text-align: left;
+-  user-select: none;
+-}
+-.lt-month-card .lt-month-cell,
+-.lt-month-card .lt-month-swatch {
+-  --lt-cell-bg: var(--lt-month-empty);
+-  --lt-cell-edge: #dce3e7;
+-  --lt-cell-shine: none;
+-  display: block;
+-  box-sizing: border-box;
+-  background: var(--lt-cell-bg);
+-  border: 1px solid var(--lt-cell-edge);
+-  border-radius: var(--lt-month-radius);
+-  box-shadow: var(--lt-cell-shine);
+-}
+-.lt-month-card [data-level='1'] { --lt-cell-bg: #d7efea; --lt-cell-edge: #c1e3dc; }
+-.lt-month-card [data-level='2'] { --lt-cell-bg: #a7dcd3; --lt-cell-edge: #92cdc3; }
+-.lt-month-card [data-level='3'] { --lt-cell-bg: #58b8aa; --lt-cell-edge: #4ca89c; }
+-.lt-month-card [data-level='4'] { --lt-cell-bg: var(--green, #0e887b); --lt-cell-edge: #08776b; }
+-.lt-month-card [data-level='5'] {
+-  --lt-cell-bg: #096b61;
+-  --lt-cell-edge: #07574e;
+-  --lt-cell-shine: none;
+-}
+-.lt-month-card .lt-month-cell,
+-.lt-month-card .lt-month-blank {
+-  width: 100%;
+-  aspect-ratio: 1;
+-  min-width: 0;
+-  min-height: 0;
+-}
+-.lt-month-card .lt-month-cell {
+-  padding: 0;
+-  margin: 0;
+-  cursor: pointer;
+-  transition: filter 140ms ease, transform 140ms ease, outline-color 140ms ease;
+-}
+-.lt-month-card .lt-month-cell:not(:disabled):hover {
+-  background: var(--lt-cell-bg);
+-  border-color: var(--lt-cell-edge);
+-  filter: brightness(1.06);
+-  transform: scale(1.08);
+-}
+-.lt-month-card .lt-month-cell:not(:disabled):active { transform: scale(.95); }
+-.lt-month-card .lt-month-cell[aria-current='date'] {
+-  outline: 1px solid var(--green-dark, #367d07);
+-  outline-offset: 1px;
+-}
+-.lt-month-card .lt-month-cell[aria-pressed='true'] { border-color: #096b61; }
+-.lt-month-card .lt-month-cell:focus-visible { outline: 2px solid #1cb0f6; outline-offset: 1px; }
+-.lt-month-card .lt-month-detail {
+-  min-height: 2.8em;
+-  display: flex;
+-  align-items: center;
+-  margin: 12px 0 9px;
+-  padding: 7px 9px;
+-  border: 1px solid var(--line, #dce4da);
+-  border-radius: 9px;
+-  background: #f8fafb;
+-  color: var(--muted, #66736d);
+-  font-size: 11px;
+-  font-weight: 700;
+-  line-height: 1.4;
+-  overflow-wrap: anywhere;
+-}
+-.lt-month-card .lt-month-detail[data-level='4'],
+-.lt-month-card .lt-month-detail[data-level='5'] {
+-  color: var(--green-dark, #367d07);
+-  border-color: #b5dcd5;
+-  background: var(--green-soft, #effbe3);
+-}
+-.lt-month-card .lt-month-legend {
+-  display: flex;
+-  align-items: center;
+-  justify-content: center;
+-  gap: 4px;
+-  color: var(--muted, #66736d);
+-  font-size: 10px;
+-  font-weight: 650;
+-}
+-.lt-month-card .lt-month-swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+-@media (prefers-reduced-motion: reduce) {
+-  .lt-month-card .lt-month-cell { transition: none; }
+-  .lt-month-card .lt-month-cell:not(:disabled):hover,
+-  .lt-month-card .lt-month-cell:not(:disabled):active { transform: none; }
+-}
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index 2a17927..f7256ad 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -574,189 +574,93 @@ function dateText (date) {
+ function accuracy (n, total) {
+   return total ? Math.round((n / total) * 100) + '%' : '—'
+ }
+-function localDay (value) {
+-  const d = new Date(value)
+-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(
+-    2,
+-    '0'
+-  )}-${String(d.getDate()).padStart(2, '0')}`
+-}
+-function dayStats (day) {
+-  const sessions = testHistory.filter(
+-    r => savedTests.isHistoryAttempt(r) && localDay(r.finishedAt) === day
+-  )
+-  const unique = new Set()
+-  let right = 0,
+-    total = 0
+-  for (const r of sessions) {
+-    right += r.correct
+-    total += r.answered
+-    for (const a of r.answers || []) {
+-      if (a.ok && typeof a.term === 'string') unique.add(normalize(a.term))
+-    }
+-  }
+-  return { words: unique.size, tests: sessions.length, right, total }
+-}
+-function renderDaily () {
+-  const now = new Date(),
+-    today = localDay(now),
+-    data = dayStats(today),
+-    goal = 10
+-  $('dailyDate').textContent = now.toLocaleDateString(uiLocale, {
+-    day: 'numeric',
+-    month: 'long'
+-  })
+-  $('dailyWords').textContent = `${data.words}/${goal}`
+-  $('dailyTests').textContent = data.tests
+-  $('dailyAccuracy').textContent = accuracy(data.right, data.total)
+-  $('goalRing').style.strokeDashoffset = String(
+-    100 - Math.min(100, (data.words / goal) * 100)
+-  )
+-  $('dailyMessage').textContent =
+-    data.words >= goal
+-      ? data.words === goal
+-        ? uiText("Goal reached!")
+-        : uiText("Goal exceeded: +{0}", data.words - goal)
+-      : uiText("Remaining: {0}", goal - data.words)
+-  const days = []
+-  for (let i = 29; i >= 0; i--) {
+-    const date = new Date(now)
+-    date.setDate(date.getDate() - i)
+-    const key = localDay(date)
+-    const words = dayStats(key).words
+-    const level = words === 0 ? 0 : words < goal * 0.4 ? 1
+-      : words < goal * 0.7 ? 2 : words < goal ? 3 : words === goal ? 4 : 5
+-    days.push({ date, key, words, level })
+-  }
+-  const chart = $('weekChart')
+-  if (!chart) return
+-  // React mounts the existing sidebar once; the legacy controller owns its DOM.
+-  // Enhance the existing chart in place, without depending on JSX formatting.
+-  const { detail, summary } = ensureMonthlyActivity(chart)
+-  const offset = (days[0].date.getDay() + 6) % 7
+-  const weeks = Math.ceil((offset + days.length) / 7)
+-  const focusedKey = chart.contains(document.activeElement)
+-    ? document.activeElement.dataset.day : null
++// The shared streak is derived from completed assessments in both databases.
++// A late asynchronous response must never replace a newer snapshot.
++let activityRequest = 0, activitySignature = ''
++async function renderDaily () {
++  const request = ++activityRequest
++  const card = $('streakCard')
++  try {
++    const data = await window.languageTrainerStreak.readLearningStreak()
++    if (request !== activityRequest) return
++    const signature = JSON.stringify([data.today, data.length, data.days.map(d => d.tests)])
++    if (signature === activitySignature) return
++    const previous = Number($('streakCount').textContent)
++    activitySignature = signature
++    card.dataset.state = data.completedToday ? 'complete' : data.length ? 'waiting' : 'empty'
++    $('streakDate').textContent = data.days.at(-1).date.toLocaleDateString(uiLocale, {day:'numeric', month:'long'})
++    $('streakCount').textContent = String(data.length)
++    $('streakMessage').textContent = data.completedToday ? uiText('Today completed!') : data.length ? uiText('Finish a test to keep your streak.') : uiText('Finish a test to start your streak.')
++    card.classList.remove('streak-celebrate')
++    if (data.completedToday && Number.isFinite(previous) && data.length > previous) {
++      void card.offsetWidth
++      card.classList.add('streak-celebrate')
++    }
++    renderActivityCalendar(data)
++  } catch (error) {
++    if (request !== activityRequest) return
++    activitySignature = ''
++    card.dataset.state = 'error'
++    card.classList.remove('streak-celebrate')
++    $('streakCount').textContent = '—'
++    $('streakMessage').textContent = uiText('Could not load activity. Try again.')
++    $('monthActivitySummary').textContent = '—'
++    $('monthActivityDetail').textContent = uiText('Could not load activity. Try again.')
++    $('weekChart').replaceChildren()
++  }
++}
++function renderActivityCalendar ({days, today, activeDays}) {
++  const chart = $('weekChart'), detail = $('monthActivityDetail')
++  $('monthActivitySummary').textContent = uiText('{0} / 30 active days', activeDays)
++  const focusedKey = chart.contains(document.activeElement) ? document.activeElement.dataset.day : null
+   let selected = days.findIndex(d => d.key === (focusedKey || chart.dataset.selectedDay))
+   if (selected < 0) selected = days.length - 1
+   chart.replaceChildren()
+-  chart.style.setProperty('--lt-month-weeks', String(weeks))
+-  summary.textContent = uiText("{0} / 30 active days", days.filter(d => d.words > 0).length)
++  const describe = d => uiText('{0} · Completed tests: {1}', d.date.toLocaleDateString(uiLocale, {day:'numeric', month:'long'}), d.tests)
+   const cells = []
+-  const describe = d => {
+-    const date = d.date.toLocaleDateString(uiLocale, { day: 'numeric', month: 'long' })
+-    const status = d.words > goal ? " " + uiText("· Goal +{0}!", d.words - goal)
+-      : d.words === goal ? " " + uiText("· Goal reached!") : ''
+-    return uiText("{0} · Words: {1}{2}", date, d.words, status)
+-  }
+-  function showDay (i) {
+-    const d = days[i]
+-    detail.textContent = describe(d)
+-    detail.dataset.level = String(d.level)
+-  }
+-  function selectDay (i) {
++  function selectDay(i) {
+     selected = i
+     chart.dataset.selectedDay = days[i].key
+-    cells.forEach((cell, j) => {
++    cells.forEach((cell,j) => {
+       cell.tabIndex = j === i ? 0 : -1
+       cell.setAttribute('aria-pressed', String(j === i))
+     })
+-    showDay(i)
++    detail.textContent = describe(days[i])
+   }
+-  for (const label of [uiText("Mon"), uiText("Tue"), uiText("Wed"), uiText("Thu"), uiText("Fri"), uiText("Sat"), uiText("Sun")]) {
++  for (const label of [uiText('Mon'),uiText('Tue'),uiText('Wed'),uiText('Thu'),uiText('Fri'),uiText('Sat'),uiText('Sun')]) {
+     const node = element('span', label, 'lt-month-weekday')
+-    node.setAttribute('aria-hidden', 'true')
++    node.setAttribute('aria-hidden','true')
+     chart.append(node)
+   }
+-  for (let i = 0; i < weeks * 7; i++) {
+-    const d = days[i - offset]
+-    if (!d) {
+-      const blank = element('span', '', 'lt-month-blank')
+-      blank.setAttribute('aria-hidden', 'true')
+-      chart.append(blank)
+-      continue
+-    }
+-    const dayIndex = i - offset
+-    const cell = element('button', '', 'lt-month-cell')
++  const offset = (days[0].date.getDay()+6)%7
++  for (let i=0;i<offset;i++) {
++    const blank = element('span','','lt-month-blank')
++    blank.setAttribute('aria-hidden','true')
++    chart.append(blank)
++  }
++  days.forEach((d,i) => {
++    const cell = element('button',String(d.date.getDate()),'lt-month-cell')
+     cell.type = 'button'
+-    cell.dataset.level = String(d.level)
+     cell.dataset.day = d.key
+-    cell.setAttribute('aria-label', describe(d) + (d.key === today ? " " + uiText("· Today") : ''))
+-    if (d.key === today) cell.setAttribute('aria-current', 'date')
+-    cell.addEventListener('pointerenter', () => showDay(dayIndex))
+-    cell.addEventListener('pointerleave', () => showDay(selected))
+-    cell.addEventListener('focus', () => selectDay(dayIndex))
+-    cell.addEventListener('click', () => selectDay(dayIndex))
+-    cell.addEventListener('keydown', e => {
+-      const step = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 }[e.key]
+-      if (step === undefined && e.key !== 'Home' && e.key !== 'End') return
++    cell.dataset.active = String(d.tests>0)
++    cell.setAttribute('aria-label', describe(d) + (d.key===today ? ' '+uiText('· Today') : ''))
++    if (d.key===today) cell.setAttribute('aria-current','date')
++    cell.addEventListener('focus',()=>selectDay(i))
++    cell.addEventListener('click',()=>selectDay(i))
++    cell.addEventListener('pointerenter',()=>{detail.textContent=describe(d)})
++    cell.addEventListener('pointerleave',()=>{detail.textContent=describe(days[selected])})
++    cell.addEventListener('keydown',e=>{
++      const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7}[e.key]
++      if (step===undefined && e.key!=='Home' && e.key!=='End') return
+       e.preventDefault()
+-      const next = e.key === 'Home' ? 0 : e.key === 'End' ? days.length - 1 : dayIndex + step
+-      if (next >= 0 && next < cells.length) cells[next].focus()
++      const next=e.key==='Home'?0:e.key==='End'?days.length-1:i+step
++      cells[next]?.focus()
+     })
+     cells.push(cell)
+     chart.append(cell)
+-  }
++  })
+   selectDay(selected)
+-  if (focusedKey) cells[selected].focus({ preventScroll: true })
+-}
+-// Initialize the calendar shell only once for this DOM node.
+-function ensureMonthlyActivity (chart) {
+-  const card = chart.closest('.week-card') || chart.parentElement
+-  card.classList.add('lt-month-card')
+-  chart.classList.add('lt-month-grid')
+-  chart.setAttribute('role', 'group')
+-  chart.setAttribute('aria-label', uiText("Activity in the last 30 days"))
+-  if (!$('ltMonthlyActivityStyles')) {
+-    const link = document.createElement('link')
+-    link.id = 'ltMonthlyActivityStyles'
+-    link.rel = 'stylesheet'
+-    link.href = new URL('legacy/monthly-activity.css?ui=dashboard-1', document.baseURI).href
+-    document.head.append(link)
+-  }
+-  let title = card.querySelector('.week-title') || card.querySelector('h3')
+-  if (!title) {
+-    title = element('h3', '', 'week-title')
+-    chart.before(title)
+-  }
+-  title.textContent = uiText("Last 30 days")
+-  let summary = card.querySelector('#monthActivitySummary')
+-  if (!summary) {
+-    summary = element('p', '', 'lt-month-summary')
+-    summary.id = 'monthActivitySummary'
+-    chart.before(summary)
+-  }
+-  let detail = card.querySelector('#monthActivityDetail')
+-  if (!detail) {
+-    detail = element('p', '', 'lt-month-detail')
+-    detail.id = 'monthActivityDetail'
+-    detail.setAttribute('aria-live', 'polite')
+-    chart.after(detail)
+-  }
+-  if (!card.querySelector('.lt-month-legend')) {
+-    const legend = element('div', '', 'lt-month-legend')
+-    legend.setAttribute('aria-label', uiText("From no activity to goal exceeded"))
+-    legend.append(element('span', '0'))
+-    for (let level = 0; level <= 5; level++) {
+-      const swatch = element('span', '', 'lt-month-swatch')
+-      swatch.dataset.level = String(level)
+-      swatch.setAttribute('aria-hidden', 'true')
+-      legend.append(swatch)
+-    }
+-    legend.append(element('span', uiText("Goal+")))
+-    detail.after(legend)
+-  }
+-  // Hide only the obsolete chart caption, never the daily-goal explanation.
+-  for (const caption of card.querySelectorAll('.goal-foot')) caption.hidden = true
+-  return { detail, summary }
+-}
+-let lastDailyDay = ''
+-function refreshDailyDate () {
+-  const day = localDay(new Date())
+-  if (day !== lastDailyDay && db) {
+-    lastDailyDay = day
+-    renderDaily()
+-  }
++  if (focusedKey) cells[selected].focus({preventScroll:true})
+ }
+ function renderHistory () {
+   renderDaily()
+@@ -783,6 +687,7 @@ function renderHistory () {
+       else testCell.append(element('strong', title))
+       testCell.append(element('p', uiText('Version {0}', r.savedTest.revision || 1) + (r.savedTest.stage === 'gold' ? ' · ' + uiText('Gold Challenge') : ''), 'hint'))
+     } else testCell.textContent = '—'
++    if (r.answered !== r.total) testCell.append(element('p', uiText('Ended early'), 'hint'))
+     tr.append(testCell)
+     for (const [text, cls] of [
+       [dateText(r.startedAt), ''],
+@@ -793,49 +698,6 @@ function renderHistory () {
+       [accuracy(r.correct, r.answered), 'history-percent']
+     ])
+       tr.append(element('td', text, cls))
+-    const cell = element('td'),
+-      details = element('details')
+-    details.append(
+-      element('summary', r.answered === r.total ? uiText("View") : uiText("Ended early"))
+-    )
+-    details.append(element('p', uiText("Finished:") + " " + dateText(r.finishedAt), 'hint'))
+-    for (const a of r.answers || []) {
+-      const item = element('div', '', 'history-answer')
+-      item.append(
+-        element('strong', a.term + ' · ' + a.type),
+-        element('p', a.prompt)
+-      )
+-      for (const photo of historyPhotos(a)) item.append(photoPreview({ photo }))
+-      item.append(
+-        element(
+-          'p',
+-          uiText("Your answer:") + " " + (a.answer || '—') + (a.correctAlternative ? " " + uiText("· Correct alternative") : a.verdict === 'alternative' ? " " + uiText("· Acceptable alternative") : ''),
+-          a.verdict === 'alternative' ? 'lt-alternative-text' : a.ok ? 'good' : 'bad'
+-        ),
+-        element('p', a.verdict ? uiText("Expected:") + " " + (a.accepted[0] || '—') : uiText("Acceptable:") + " " + a.accepted.join(' / '))
+-      )
+-      appendAttemptDetails(item, a)
+-      if (a.note) item.append(element('p', a.note, 'muted'))
+-      appendExtraInfo(item, a.extraInfo)
+-      details.append(item)
+-    }
+-    const reviews = savedTests.reviewRoundsFor(r, testHistory, LANGUAGE)
+-    if (reviews.length) {
+-      const reviewDetails = element('details')
+-      reviewDetails.append(element('summary', uiText("Mistake review rounds ({0})", reviews.length)))
+-      for (const round of reviews) {
+-        const detail = element('details', '', 'history-answer')
+-        detail.append(element('summary', dateText(round.finishedAt) + ' · ' + round.correct + ' / ' + round.total))
+-        for (const a of round.answers) {
+-          detail.append(element('p', a.term + ' · ' + uiText("Your answer:") + ' ' + (a.answer || '—'), a.verdict === 'alternative' ? 'lt-alternative-text' : a.ok ? 'good' : 'bad'))
+-          detail.append(element('p', uiText("Expected:") + ' ' + (a.accepted[0] || '—')))
+-        }
+-        reviewDetails.append(detail)
+-      }
+-      details.append(reviewDetails)
+-    }
+-    cell.append(details)
+-    tr.append(cell)
+     const actions = element('td', '', 'history-actions')
+     if (savedTests.replayable(r, LANGUAGE) && !testLibrary.find(t => t.id === r.savedTest.id)?.deleted) {
+       const changed = linkedTest && (linkedTest.revision || 1) !== (r.savedTest.revision || 1)
+@@ -1001,7 +863,6 @@ function renderDictionaryTags () {
+   }
+   $('dictionaryTag').value = tags.includes(old) ? old : ''
+ }
+-function historyPhotos (a) { return Array.isArray(a.photos) ? a.photos : a.photo ? [a.photo] : [] }
+ function photoPreview (q) {
+   const img = document.createElement('img')
+   img.className = 'photo-small'
+@@ -1612,25 +1473,6 @@ $('retryAlternative').addEventListener('click', () => {
+ $('acceptAlternative').addEventListener('click', () => {
+   if (alternativePending && !checked) check(false, true)
+ })
+-function appendAttemptDetails (parent, a) {
+-  if (typeof a.answerFormText === 'string' && a.answerFormText)
+-    parent.append(element('p', uiText("Answer form:") + " " + a.answerFormText, 'muted'))
+-  if (a.normalizedInfinitive) parent.append(element('p', uiText("Infinitive accepted with or without to."), 'good'))
+-  if (a.verdict && a.accepted?.length > 1) {
+-    const marked = markedAlternatives(a.accepted, a.correctAlternatives)
+-    const soft = a.accepted.slice(1).filter(value => !marked.includes(normalize(value)))
+-    if (marked.length) parent.append(element('p', uiText("Also correct:") + " " + marked.join(' / '), 'good'))
+-    if (soft.length) parent.append(element('p', uiText("Acceptable:") + " " + soft.join(' / '), 'muted'))
+-  }
+-  if (Array.isArray(a.attempts)) {
+-    const labels = { exact: uiText("exact"), alternative: uiText("alternative"), wrong: uiText("incorrect") }
+-    const modes = { typed: uiText("written"), tiles: uiText("tiles"), standard: uiText("choice"), spelling: uiText("similar words") }
+-    parent.append(element('p', uiText("Mode: {0} · Hints: {1}", modes[a.mechanic] || a.mechanic || '—', a.choicesSeen ? uiText("shown") : uiText("not shown")), 'muted'))
+-    if (a.modeChanges?.length) parent.append(element('p', uiText("Mode changes:") + " " + [a.plannedMechanic, ...a.modeChanges].map(m => modes[m] || '—').join(' → '), 'muted'))
+-    for (const [i, attempt] of a.attempts.entries())
+-      parent.append(element('p', `${i + 1}. ${attempt.answer || '—'} · ${attempt.correctAlternative ? uiText("correct alternative") : labels[attempt.verdict] || '—'} · ${modes[attempt.mechanic] || '—'}${attempt.choicesSeen ? " " + uiText("· with hints") : ''}`, attempt.correctAlternative ? 'good' : attempt.verdict === 'alternative' ? 'lt-alternative-text' : 'muted'))
+-  }
+-}
+ // Presentation-only snapshot: numbered steps never change the round order.
+ function publishRoundProgress () {
+   window.dispatchEvent(new CustomEvent('trainer:round-progress', { detail: {
+@@ -2046,14 +1888,12 @@ function learningData () {
+           last: r.finishedAt,
+           right: 0,
+           total: 0,
+-          attempts: [],
+           tags: [...(tagsByTerm.get(key) || [])]
+         }
+         map.set(key, w)
+       }
+       w.last = r.finishedAt
+       w.total++
+-      w.attempts.push({ date: r.finishedAt, a })
+       if (a.ok) w.right++
+     }
+   }
+@@ -2106,36 +1946,6 @@ function renderLearnedList (data = learningData()) {
+       [accuracy(w.right, w.total), 'history-percent']
+     ])
+       row.append(element('td', v, c))
+-    const cell = element('td', '', 'learned-detail'),
+-      details = element('details'),
+-      content = element('div')
+-    details.append(element('summary', uiText("History")), content)
+-    details.addEventListener('toggle', () => {
+-      if (!details.open || content.childElementCount) return
+-      for (const { date, a } of [...w.attempts].reverse()) {
+-        const item = element('div', '', 'history-answer')
+-        item.append(
+-          element(
+-            'strong',
+-            dateText(date) + ' · ' + (a.correctAlternative ? uiText("Correct alternative") : a.verdict === 'alternative' ? uiText("Acceptable alternative") : a.ok ? uiText("Correct") : uiText("Mistake")),
+-            a.verdict === 'alternative' ? 'lt-alternative-text' : a.ok ? 'good' : 'bad'
+-          ),
+-          element('p', a.type || ''),
+-          element('p', a.prompt || '')
+-        )
+-        for (const photo of historyPhotos(a)) item.append(photoPreview({ photo }))
+-        item.append(
+-          element('p', uiText("Your answer:") + " " + (a.answer || '—')),
+-          element('p', a.verdict ? uiText("Expected:") + " " + ((a.accepted || [])[0] || '—') : uiText("Acceptable:") + " " + (a.accepted || []).join(' / '))
+-        )
+-        appendAttemptDetails(item, a)
+-        if (a.note) item.append(element('p', a.note, 'muted'))
+-        appendExtraInfo(item, a.extraInfo)
+-        content.append(item)
+-      }
+-    })
+-    cell.append(details)
+-    row.append(cell)
+     body.append(row)
+   }
+ }
+diff --git a/src/App.jsx b/src/App.jsx
+index c0d8d55..4e95c76 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -2,7 +2,7 @@ import { uiText } from "./i18n/index.js";
+ import React from "react";
+ import Header from "./components/Header.jsx";
+ import Navigation from "./components/Navigation.jsx";
+-import DailySidebar from "./components/DailySidebar.jsx";
++import StreakSidebar from "./components/StreakSidebar.jsx";
+ 
+ 
+ import Dictionary from "./pages/Dictionary.jsx";
+@@ -53,7 +53,7 @@ export default class App extends React.Component {
+                 <TrainingSettings />
+                 <Settings />
+               </div>
+-              <DailySidebar />
++              <StreakSidebar />
+             </div>
+           </div>
+         </main>
+diff --git a/src/components/ActivityCalendar.jsx b/src/components/ActivityCalendar.jsx
+new file mode 100644
+index 0000000..0af9a4a
+--- /dev/null
++++ b/src/components/ActivityCalendar.jsx
+@@ -0,0 +1,11 @@
++import React from 'react';
++import { uiText } from '../i18n/index.js';
++
++export default function ActivityCalendar() {
++  return <div className="card lt-month-card">
++    <div className="list-head activity-heading"><div><h2>{uiText('Last 30 days')}</h2><p className="muted">{uiText('Completed tests across both study languages.')}</p></div><strong id="monthActivitySummary" className="activity-summary" aria-live="polite">—</strong></div>
++    <div id="weekChart" className="lt-month-grid" role="group" aria-label={uiText('Activity in the last 30 days')}></div>
++    <p id="monthActivityDetail" className="lt-month-detail" aria-live="polite">{uiText('Loading activity…')}</p>
++    <div className="lt-month-legend"><span><i aria-hidden="true"/>{uiText('No completed test')}</span><span><i data-active="true" aria-hidden="true"/>{uiText('Test completed')}</span></div>
++  </div>;
++}
+diff --git a/src/components/DailySidebar.jsx b/src/components/DailySidebar.jsx
+deleted file mode 100644
+index efe59de..0000000
+--- a/src/components/DailySidebar.jsx
++++ /dev/null
+@@ -1,51 +0,0 @@
+-import { uiText } from "../i18n/index.js";
+-import React from "react";
+-
+-export default function DailySidebar() {
+-  return (
+-    <aside className="daily-sidebar" aria-label={uiText("Learning statistics")}>
+-      <div className="card daily-card">
+-        <div className="daily-title">
+-          <div className="daily-emblem" aria-hidden="true">
+-            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.5">
+-              <circle cx="15" cy="17" r="11"></circle>
+-              <circle cx="15" cy="17" r="6"></circle>
+-              <path d="m15 17 12-12m-5 0h5v5" strokeLinecap="round" strokeLinejoin="round"></path>
+-            </svg>
+-          </div>
+-          <div>
+-            <h2>{uiText("Daily goal")}</h2>
+-            <p id="dailyDate" className="daily-date"></p>
+-          </div>
+-        </div>
+-        <div className="goal-visual">
+-          <svg viewBox="0 0 120 120" aria-hidden="true">
+-            <circle className="goal-track" cx="60" cy="60" r="49"></circle>
+-            <circle id="goalRing" className="goal-fill" cx="60" cy="60" r="49" pathLength="100"></circle>
+-          </svg>
+-          <div className="goal-number">
+-            <strong id="dailyWords" aria-live="polite">0/10</strong>
+-            <small>{uiText("words today")}</small>
+-          </div>
+-        </div>
+-        <p id="dailyMessage" className="goal-message">{uiText("10 words remaining")}</p>
+-        <div className="daily-metrics">
+-          <div className="daily-metric">
+-            <strong id="dailyTests">0</strong>
+-            <span>{uiText("Tests today")}</span>
+-          </div>
+-          <div className="daily-metric">
+-            <strong id="dailyAccuracy">—</strong>
+-            <span>{uiText("Accuracy")}</span>
+-          </div>
+-        </div>
+-        <p className="goal-foot">{uiText("Counts distinct words answered correctly today in saved tests. Repeating a word does not increase the count.")}</p>
+-      </div>
+-      <div className="card week-card">
+-        <h3 className="week-title">{uiText("Last 7 days")}</h3>
+-        <div id="weekChart" className="week-chart" aria-label={uiText("Distinct correct words by day")}></div>
+-        <p className="goal-foot">{uiText("Distinct words answered correctly per day.")}</p>
+-      </div>
+-    </aside>
+-  );
+-}
+diff --git a/src/components/StreakSidebar.jsx b/src/components/StreakSidebar.jsx
+new file mode 100644
+index 0000000..dd74ce9
+--- /dev/null
++++ b/src/components/StreakSidebar.jsx
+@@ -0,0 +1,24 @@
++import { uiText } from '../i18n/index.js';
++import React from 'react';
++
++export default function StreakSidebar() {
++  return (
++    <aside className="daily-sidebar" aria-label={uiText('Learning streak')}>
++      <div className="card streak-card" id="streakCard" data-state="loading">
++        <div className="streak-title"><h2>{uiText('Learning streak')}</h2><p id="streakDate" className="muted"></p></div>
++        <div className="streak-emblem" aria-hidden="true">
++          <svg viewBox="0 0 120 100" fill="none">
++            <ellipse cx="60" cy="88" rx="25" ry="4" fill="#d9e8e5"/>
++            <circle cx="60" cy="46" r="39" fill="#e5f4f0"/>
++            <path className="streak-star" d="M60 10C63 33 73 43 96 46C73 49 63 59 60 82C57 59 47 49 24 46C47 43 57 33 60 10Z" fill="#16a394" stroke="#087e72" strokeWidth="1.5" strokeLinejoin="round"/>
++            <path d="M60 22V46H36C49 43 56 35 60 22Z" fill="#a5e8d9"/>
++            <path className="streak-spark" d="M96 8v16M88 16h16M21 66v12M15 72h12" stroke="#d5a74a" strokeWidth="3" strokeLinecap="round"/>
++          </svg>
++        </div>
++        <div className="streak-count"><strong id="streakCount" aria-live="polite">—</strong><span>{uiText('Consecutive days')}</span></div>
++        <p id="streakMessage" className="streak-message" role="status">{uiText('Loading activity…')}</p>
++        <p className="streak-foot">{uiText('Finish one full test each day, in either study language. Any score counts.')}</p>
++      </div>
++    </aside>
++  );
++}
+diff --git a/src/dashboard.css b/src/dashboard.css
+index 296ad69..d41edfd 100644
+--- a/src/dashboard.css
++++ b/src/dashboard.css
+@@ -137,7 +137,7 @@ main.trainer-shell {
+ .trainer-shell .dashboard-panels { min-width: 0; }
+ .trainer-shell .daily-sidebar {
+   display: grid;
+-  grid-template-columns: repeat(2, minmax(0, 1fr));
++  grid-template-columns: minmax(0, 1fr);
+   gap: 14px;
+   position: static;
+   inset: auto;
+@@ -148,7 +148,6 @@ main.trainer-shell {
+   min-width: 0;
+ }
+ .trainer-shell .daily-sidebar .card { margin: 0; }
+-.trainer-shell .daily-sidebar .week-card { display: block; }
+ @media (min-width: 1300px) {
+   .trainer-shell .dashboard-layout { grid-template-columns: minmax(0, 1fr) minmax(245px, 280px); }
+   .trainer-shell .daily-sidebar { grid-template-columns: minmax(0, 1fr); }
+@@ -179,11 +178,6 @@ main.trainer-shell {
+ .trainer-shell button.danger { color: var(--red); }
+ .trainer-shell .tag { background: #f0f3f5; color: #4a535d; border-color: var(--line); }
+ .trainer-shell .setting-block { border: 1px solid var(--line); border-radius: 12px; background: #fafbfc; box-shadow: none; }
+-.trainer-shell .goal-fill { stroke: var(--green); }
+-.trainer-shell .goal-track { stroke: #e9edf0; }
+-.trainer-shell .goal-number strong { font-weight: 750; }
+-.trainer-shell .daily-emblem { border: 0; }
+-.trainer-shell .daily-metric { border-width: 1px; border-radius: 10px; }
+ .trainer-shell .lt-tag-panel { border: 1px solid var(--line); box-shadow: 0 8px 24px #20242c13; }
+ .trainer-shell #aiTraining .ai-link,
+ .trainer-shell #aiTraining .ai-upload { border-width: 1px; }
+diff --git a/src/i18n/de.js b/src/i18n/de.js
+index 31fa329..b8daa20 100644
+--- a/src/i18n/de.js
++++ b/src/i18n/de.js
+@@ -1,5 +1,17 @@
+ // Interface messages. English keys are the source of truth.
+ export default Object.freeze({
++  "Learning streak": "Lernserie",
++  "Consecutive days": "Tage in Folge",
++  "Loading activity…": "Aktivität wird geladen…",
++  "Finish one full test each day, in either study language. Any score counts.": "Schließe jeden Tag einen vollständigen Test in einer der beiden Lernsprachen ab. Jedes Ergebnis zählt.",
++  "Completed tests across both study languages.": "Abgeschlossene Tests in beiden Lernsprachen.",
++  "No completed test": "Kein abgeschlossener Test",
++  "Test completed": "Test abgeschlossen",
++  "Today completed!": "Für heute geschafft!",
++  "Finish a test to keep your streak.": "Schließe einen Test ab, um deine Serie fortzusetzen.",
++  "Finish a test to start your streak.": "Schließe einen Test ab, um deine Serie zu starten.",
++  "Could not load activity. Try again.": "Aktivität konnte nicht geladen werden. Versuche es erneut.",
++  "{0} · Completed tests: {1}": "{0} · Abgeschlossene Tests: {1}",
+   "Word count and dates apply only when using the dictionary.": "Wortanzahl und Zeitraum gelten nur bei Verwendung des Wörterbuchs.",
+   "{0} answer options: one correct answer and three incorrect options.": "{0} Antwortoptionen: eine richtige Antwort und drei falsche Optionen.",
+   "Choose which parts of speech to include in this test.": "Wähle die Wortarten für diesen Test aus.",
+@@ -21,7 +33,6 @@ export default Object.freeze({
+   "Retake current version": "Aktuelle Version wiederholen",
+   "Delete attempt": "Versuch löschen",
+   "Test": "Test",
+-  "10 words remaining": "Noch 10 Wörter",
+   "100% — perfect!": "100 % — perfekt!",
+   "A learning data file is required, not settings.": "Eine Lerndatendatei ist erforderlich, keine Einstellungsdatei.",
+   "A settings file is required, not learning data.": "Eine Einstellungsdatei ist erforderlich, keine Lerndatendatei.",
+@@ -107,12 +118,10 @@ export default Object.freeze({
+   "Could not save settings in this browser.": "Einstellungen konnten nicht in diesem Browser gespeichert werden.",
+   "Could not save settings.": "Einstellungen konnten nicht gespeichert werden.",
+   "Could not switch study language:": "Lernsprache konnte nicht gewechselt werden:",
+-  "Counts distinct words answered correctly today in saved tests. Repeating a word does not increase the count.": "Zählt verschiedene Wörter, die heute in gespeicherten Tests richtig beantwortet wurden. Wiederholungen erhöhen den Zähler nicht.",
+   "Create a new selection? The current prompt and imported exercises will be replaced.": "Neue Auswahl erstellen? Der aktuelle Prompt und importierte Aufgaben werden ersetzt.",
+   "Create exercises from your dictionary with ChatGPT.": "Erstelle mit ChatGPT Aufgaben aus deinem Wörterbuch.",
+   "Created": "Erstellt",
+   "Created:": "Erstellt:",
+-  "Daily goal": "Tagesziel",
+   "Data management": "Datenverwaltung",
+   "Database unavailable": "Datenbank nicht verfügbar",
+   "Default settings for the selected study language restored.": "Standardeinstellungen der gewählten Lernsprache wiederhergestellt.",
+@@ -131,8 +140,6 @@ export default Object.freeze({
+   "Dictionary, questions, photos, tags and test history.": "Wörterbuch, Fragen, Fotos, Tags und Testverlauf.",
+   "Difficulty": "Schwierigkeit",
+   "Difficulty, answer counts, tiles, sound and filters.": "Schwierigkeit, Antwortanzahl, Bausteine, Ton und Filter.",
+-  "Distinct correct words by day": "Verschiedene richtige Wörter pro Tag",
+-  "Distinct words answered correctly per day.": "Verschiedene richtig beantwortete Wörter pro Tag.",
+   "Duration": "Dauer",
+   "Duration includes breaks. Words shows tested / planned words. History may include unfinished attempts.": "Die Dauer umfasst Pausen. Wörter zeigt geprüfte / geplante Wörter. Der Verlauf kann vorzeitig beendete Versuche enthalten.",
+   "Easy": "Leicht",
+@@ -166,13 +173,9 @@ export default Object.freeze({
+   "First tested (newest)": "Zuerst geprüft (neueste)",
+   "Fri": "Fr",
+   "From 1 to {0}. If there are fewer words, all available words are used.": "Von 1 bis {0}. Sind weniger Wörter vorhanden, werden alle verfügbaren verwendet.",
+-  "From no activity to goal exceeded": "Von keiner Aktivität bis Ziel übertroffen",
+   "Generate a prompt first.": "Erstelle zuerst einen Prompt.",
+   "Generate prompt": "Prompt erstellen",
+   "German": "Deutsch",
+-  "Goal exceeded: +{0}": "Ziel übertroffen: +{0}",
+-  "Goal reached!": "Ziel erreicht!",
+-  "Goal+": "Ziel+",
+   "Hard": "Schwer",
+   "Hidden type": "Ausgeblendeter Typ",
+   "History": "Verlauf",
+@@ -212,10 +215,8 @@ export default Object.freeze({
+   "Keep at least one question type visible.": "Lasse mindestens einen Fragetyp sichtbar.",
+   "Language Trainer ·": "Language Trainer ·",
+   "Last 30 days": "Letzte 30 Tage",
+-  "Last 7 days": "Letzte 7 Tage",
+   "Last tested": "Zuletzt geprüft",
+   "Learning data": "Lerndaten",
+-  "Learning statistics": "Lernstatistik",
+   "Loading dictionary…": "Wörterbuch wird geladen…",
+   "Local": "Lokal",
+   "Lowest accuracy": "Niedrigste Genauigkeit",
+@@ -291,7 +292,6 @@ export default Object.freeze({
+   "Questions: {0}": "Fragen: {0}",
+   "Rank · Word / tags": "Rang · Wort / Tags",
+   "Ranked by attempts, including correct, incorrect and skipped answers. The number is the word’s rank.": "Rangliste nach Versuchen, einschließlich richtiger, falscher und übersprungener Antworten. Die Zahl zeigt den Rang des Wortes.",
+-  "Remaining: {0}": "Verbleibend: {0}",
+   "Replace {0} for {1}? A backup will be prepared before writing.": "{0} für {1} ersetzen? Vor dem Schreiben wird eine Sicherung erstellt.",
+   "Reset answer modes, training and sound settings for the selected study language? Dictionary and history will remain.": "Antwortmodi, Trainings- und Toneinstellungen der gewählten Lernsprache zurücksetzen? Wörterbuch und Verlauf bleiben erhalten.",
+   "Reset filter": "Filter zurücksetzen",
+@@ -336,7 +336,6 @@ export default Object.freeze({
+   "Test history": "Testverlauf",
+   "Test progress": "Testfortschritt",
+   "Test setup": "Testkonfiguration",
+-  "Tests today": "Tests heute",
+   "The app is not ready yet.": "Die App ist noch nicht bereit.",
+   "The database was updated in another tab. Reload the page.": "Die Datenbank wurde in einem anderen Tab aktualisiert. Lade die Seite neu.",
+   "The dictionary is empty.": "Das Wörterbuch ist leer.",
+@@ -420,12 +419,10 @@ export default Object.freeze({
+   "unknown": "unbekannt",
+   "unknown or duplicate word ID, or extra fields.": "unbekannte oder doppelte Wort-ID oder zusätzliche Felder.",
+   "words": "Wörter",
+-  "words today": "Wörter heute",
+   "written": "schriftlich",
+   "{0} / 30 active days": "{0} / 30 aktive Tage",
+   "{0} h {1} min {2} s": "{0} Std. {1} Min. {2} Sek.",
+   "{0} min {1} s": "{0} Min. {1} Sek.",
+-  "{0} · Words: {1}{2}": "{0} · Wörter: {1}{2}",
+   "{0}: correct answer count mismatch in test {1}.": "{0}: Anzahl richtiger Antworten in Test {1} stimmt nicht überein.",
+   "{0}: corrupted answer in test {1}.": "{0}: beschädigte Antwort in Test {1}.",
+   "{0}: corrupted test {1}.": "{0}: beschädigter Test {1}.",
+@@ -444,8 +441,6 @@ export default Object.freeze({
+   "{0}: words": "{0}: Wörter",
+   "· Acceptable alternative": "· Zulässige Alternative",
+   "· Correct alternative": "· Richtige Alternative",
+-  "· Goal +{0}!": "· Ziel +{0}!",
+-  "· Goal reached!": "· Ziel erreicht!",
+   "· Today": "· Heute",
+   "· defaults": "· Standardwerte",
+   "· with hints": "· mit Hinweisen",
+diff --git a/src/i18n/uk.js b/src/i18n/uk.js
+index f913884..378ac99 100644
+--- a/src/i18n/uk.js
++++ b/src/i18n/uk.js
+@@ -1,5 +1,17 @@
+ // Interface messages. English keys are the source of truth.
+ export default Object.freeze({
++  "Learning streak": "Серія навчання",
++  "Consecutive days": "Днів поспіль",
++  "Loading activity…": "Завантаження активності…",
++  "Finish one full test each day, in either study language. Any score counts.": "Щодня завершуй один повний тест будь-якою мовою навчання. Результат не має значення.",
++  "Completed tests across both study languages.": "Завершені тести з обох мов навчання.",
++  "No completed test": "Немає завершеного тесту",
++  "Test completed": "Тест завершено",
++  "Today completed!": "Сьогодні виконано!",
++  "Finish a test to keep your streak.": "Заверши тест, щоб продовжити серію.",
++  "Finish a test to start your streak.": "Заверши тест, щоб розпочати серію.",
++  "Could not load activity. Try again.": "Не вдалося завантажити активність. Спробуй ще раз.",
++  "{0} · Completed tests: {1}": "{0} · Завершені тести: {1}",
+   "Word count and dates apply only when using the dictionary.": "Кількість слів і період застосовуються лише під час вибору зі словника.",
+   "{0} answer options: one correct answer and three incorrect options.": "{0} варіанти відповіді: одна правильна відповідь і три неправильні.",
+   "Choose which parts of speech to include in this test.": "Обери частини мови для цього тесту.",
+@@ -21,7 +33,6 @@ export default Object.freeze({
+   "Retake current version": "Пройти поточну версію",
+   "Delete attempt": "Видалити спробу",
+   "Test": "Тест",
+-  "10 words remaining": "Залишилось 10 слів",
+   "100% — perfect!": "100% — ідеально!",
+   "A learning data file is required, not settings.": "Потрібен файл навчальних даних, а не налаштувань.",
+   "A settings file is required, not learning data.": "Потрібен файл налаштувань, а не навчальних даних.",
+@@ -107,12 +118,10 @@ export default Object.freeze({
+   "Could not save settings in this browser.": "Не вдалося зберегти налаштування у браузері.",
+   "Could not save settings.": "Не вдалося зберегти налаштування.",
+   "Could not switch study language:": "Не вдалося перемкнути мову:",
+-  "Counts distinct words answered correctly today in saved tests. Repeating a word does not increase the count.": "Зараховуються різні слова, на які ти правильно відповів сьогодні у збережених тестах. Повтор одного слова не збільшує лічильник.",
+   "Create a new selection? The current prompt and imported exercises will be replaced.": "Створити нову вибірку? Поточний промпт та імпортовані завдання буде замінено.",
+   "Create exercises from your dictionary with ChatGPT.": "Створюй завдання зі слів свого словника за допомогою ChatGPT.",
+   "Created": "Створено",
+   "Created:": "Створено:",
+-  "Daily goal": "Щоденна ціль",
+   "Data management": "Керування даними",
+   "Database unavailable": "База даних недоступна",
+   "Default settings for the selected study language restored.": "Відновлено стандартні налаштування поточної мови.",
+@@ -131,8 +140,6 @@ export default Object.freeze({
+   "Dictionary, questions, photos, tags and test history.": "Словник, запитання, фото, теги та історія тестів.",
+   "Difficulty": "Складність",
+   "Difficulty, answer counts, tiles, sound and filters.": "Складність, кількість відповідей, частини слів, звук і фільтри.",
+-  "Distinct correct words by day": "Правильні унікальні слова за днями",
+-  "Distinct words answered correctly per day.": "Правильно відгадані різні слова за день.",
+   "Duration": "Тривалість",
+   "Duration includes breaks. Words shows tested / planned words. History may include unfinished attempts.": "Тривалість — від початку до завершення тесту, включно з паузами. Слова — кількість перевірених / запланованих. Історія може містити достроково завершені спроби.",
+   "Easy": "Легкий",
+@@ -166,13 +173,9 @@ export default Object.freeze({
+   "First tested (newest)": "Перша перевірка (найновіші)",
+   "Fri": "Пт",
+   "From 1 to {0}. If there are fewer words, all available words are used.": "Від 1 до {0}. Якщо слів менше, використаємо всі доступні.",
+-  "From no activity to goal exceeded": "Від відсутності активності до перевиконаної цілі",
+   "Generate a prompt first.": "Спочатку сформуй промпт.",
+   "Generate prompt": "Сформувати промпт",
+   "German": "Німецька",
+-  "Goal exceeded: +{0}": "Ціль перевиконано: +{0}",
+-  "Goal reached!": "Ціль виконано!",
+-  "Goal+": "Ціль+",
+   "Hard": "Складний",
+   "Hidden type": "Прихований тип",
+   "History": "Історія",
+@@ -212,10 +215,8 @@ export default Object.freeze({
+   "Keep at least one question type visible.": "Залиш хоча б один видимий тип запитань.",
+   "Language Trainer ·": "Вивчення мов ·",
+   "Last 30 days": "Останні 30 днів",
+-  "Last 7 days": "Останні 7 днів",
+   "Last tested": "Остання перевірка",
+   "Learning data": "Навчальні дані",
+-  "Learning statistics": "Статистика навчання",
+   "Loading dictionary…": "Завантаження словника…",
+   "Local": "Локально",
+   "Lowest accuracy": "Найнижча точність",
+@@ -291,7 +292,6 @@ export default Object.freeze({
+   "Questions: {0}": "Запитань: {0}",
+   "Rank · Word / tags": "Місце · Слово / теги",
+   "Ranked by attempts, including correct, incorrect and skipped answers. The number is the word’s rank.": "Рейтинг за кількістю спроб, включно з правильними, неправильними та пропущеними відповідями. Номер біля слова — його місце за кількістю спроб.",
+-  "Remaining: {0}": "Залишилось: {0}",
+   "Replace {0} for {1}? A backup will be prepared before writing.": "Замінити {0} для {1}? Перед записом буде підготовлено резервну копію.",
+   "Reset answer modes, training and sound settings for the selected study language? Dictionary and history will remain.": "Повернути налаштування механіки, тестування та звуку для поточної мови? Словник та історія залишаться.",
+   "Reset filter": "Скинути фільтр",
+@@ -336,7 +336,6 @@ export default Object.freeze({
+   "Test history": "Історія тестів",
+   "Test progress": "Прогрес тесту",
+   "Test setup": "Налаштування тесту",
+-  "Tests today": "Тестів сьогодні",
+   "The app is not ready yet.": "Контролер програми ще не готовий.",
+   "The database was updated in another tab. Reload the page.": "Базу даних оновлено в іншій вкладці. Перезавантаж сторінку.",
+   "The dictionary is empty.": "Словник поки порожній.",
+@@ -420,12 +419,10 @@ export default Object.freeze({
+   "unknown": "невідомо",
+   "unknown or duplicate word ID, or extra fields.": "невідомий або повторений ID слова, або зайві поля.",
+   "words": "слів",
+-  "words today": "слів сьогодні",
+   "written": "письмово",
+   "{0} / 30 active days": "{0} / 30 активних днів",
+   "{0} h {1} min {2} s": "{0} год {1} хв {2} с",
+   "{0} min {1} s": "{0} хв {1} с",
+-  "{0} · Words: {1}{2}": "{0} · Слів: {1}{2}",
+   "{0}: correct answer count mismatch in test {1}.": "{0}: не збігається кількість правильних відповідей у тесті {1}.",
+   "{0}: corrupted answer in test {1}.": "{0}: пошкоджена відповідь у тесті {1}.",
+   "{0}: corrupted test {1}.": "{0}: пошкоджений тест {1}.",
+@@ -444,8 +441,6 @@ export default Object.freeze({
+   "{0}: words": "{0}: слова",
+   "· Acceptable alternative": "· Допустима альтернатива",
+   "· Correct alternative": "· Правильна альтернатива",
+-  "· Goal +{0}!": "· Ціль +{0}!",
+-  "· Goal reached!": "· Ціль виконано!",
+   "· Today": "· Сьогодні",
+   "· defaults": "· стандартні",
+   "· with hints": "· з підказками",
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+index 4dd5e22..3aa7d72 100644
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -1,3 +1,4 @@
++import * as learningStreak from "./services/learningStreak.js";
+ import { navigationPageIds } from "./services/navigationPages.js";
+ import * as studyLanguage from "./services/studyLanguage.js";
+ import { uiText, uiLocale, partOfSpeechOptions } from "./i18n/index.js";
+@@ -20,6 +21,7 @@ export function loadLegacy() {
+   window.languageTrainerSavedTests = savedAITests;
+   window.languageTrainerTestLibrary = aiTestLibrary;
+   window.languageTrainerMistakes = mistakeReview;
++  window.languageTrainerStreak = learningStreak;
+   window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords, questionComponents, combinedPrompt, questionParts, questionPhotos });
+   if (!loading) {
+     loading = (async () => {
+@@ -33,7 +35,7 @@ export function loadLegacy() {
+           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
+           legacyUrl.searchParams.set('i18n', '1');
+           legacyUrl.searchParams.set('settingsPages', '4');
+-          legacyUrl.searchParams.set('testLibrary', '4');
++          legacyUrl.searchParams.set('testLibrary', '5');
+           legacyUrl.searchParams.set('mistakeReview', '1');
+           script.src = legacyUrl.href;
+           script.async = false;
+diff --git a/src/main.jsx b/src/main.jsx
+index 8a22de9..9b224cd 100644
+--- a/src/main.jsx
++++ b/src/main.jsx
+@@ -7,6 +7,7 @@ import "./typed-answer.css";
+ import "./learning-context.css";
+ import "./unified-ui.css";
+ import "./dashboard.css";
++import "./streak.css";
+ import "./components/training/gold-challenge.css";
+ import { mountUnifiedUIWhenReady } from "./unified-ui.js";
+ 
+diff --git a/src/pages/History.jsx b/src/pages/History.jsx
+index 05b4e03..490cb24 100644
+--- a/src/pages/History.jsx
++++ b/src/pages/History.jsx
+@@ -1,15 +1,16 @@
+ import { uiText } from "../i18n/index.js";
+ import React from "react";
++import ActivityCalendar from "../components/ActivityCalendar.jsx";
+ import PausedTraining from "../components/training/PausedTraining.jsx";
+ 
+ export default function History() {
+   return (
+     <section id="history" role="tabpanel" aria-labelledby="historyTab" hidden>
+       <PausedTraining prefix="history" />
++      <ActivityCalendar />
+       <div className="card">
+         <div className="list-head">
+           <h2>{uiText("Test history")}</h2>
+-          <span className="badge">{uiText("IndexedDB · local")}</span>
+         </div>
+         <p className="muted">{uiText("Retake a saved AI test at any time. Newest attempts first.")}</p>
+         <div className="history-summary">
+@@ -38,7 +39,6 @@ export default function History() {
+                 <th>{uiText("Correct")}</th>
+                 <th>{uiText("Mistakes")}</th>
+                 <th>{uiText("Result")}</th>
+-                <th>{uiText("Details")}</th>
+                 <th className="history-actions" scope="col" aria-label={uiText("Actions")}></th>
+               </tr>
+             </thead>
+@@ -79,7 +79,6 @@ export default function History() {
+                 <th>{uiText("Correct")}</th>
+                 <th>{uiText("Mistakes / skips")}</th>
+                 <th>{uiText("Accuracy")}</th>
+-                <th>{uiText("Details")}</th>
+               </tr>
+             </thead>
+             <tbody id="learnedRows"></tbody>
+diff --git a/src/services/learningStreak.js b/src/services/learningStreak.js
+new file mode 100644
+index 0000000..9c76427
+--- /dev/null
++++ b/src/services/learningStreak.js
+@@ -0,0 +1,73 @@
++import { isHistoryAttempt } from './savedAITests.js';
++import { STUDY_DATABASES } from './studyLanguage.js';
++
++// Local calendar days, not rolling 24-hour windows (including DST changes).
++export function localDay(value) {
++  const date = new Date(value);
++  if (!Number.isFinite(date.getTime())) return null;
++  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
++}
++function dayBefore(date, count) {
++  const day = new Date(date);
++  day.setHours(12, 0, 0, 0);
++  day.setDate(day.getDate() - count);
++  return day;
++}
++
++// A full assessment counts even when every answer is wrong. Review rounds,
++// abandoned tests and incomplete attempts are never qualifying activity.
++export function qualifiesForStreak(record) {
++  return !!record && isHistoryAttempt(record) && record.fullAttempt !== false &&
++    Number.isInteger(record.total) && record.total > 0 && record.answered === record.total &&
++    typeof record.finishedAt === 'string' && localDay(record.finishedAt) !== null;
++}
++export function summarizeStreak(histories, now = new Date()) {
++  const today = localDay(now), counts = new Map();
++  for (const history of histories) for (const record of history) {
++    if (!qualifiesForStreak(record)) continue;
++    const day = localDay(record.finishedAt);
++    if (day > today) continue;
++    counts.set(day, (counts.get(day) || 0) + 1);
++  }
++  const completedToday = counts.has(today);
++  let length = 0;
++  // Yesterday's streak remains alive until the end of today's local day.
++  for (let i = completedToday ? 0 : 1; counts.has(localDay(dayBefore(now,i))); i++) length++;
++  const days = Array.from({length:30}, (_,i) => {
++    const date = dayBefore(now,29-i), key = localDay(date);
++    return {date,key,tests:counts.get(key) || 0};
++  });
++  return {length, completedToday, today, days, activeDays:days.filter(d=>d.tests>0).length};
++}
++
++// Read both existing language databases. Opening a missing database is aborted
++// so merely viewing the streak never creates or migrates a study workspace.
++export function readExistingHistory(name, factory = globalThis.indexedDB) {
++  return new Promise((resolve,reject) => {
++    const request = factory.open(name);
++    let missing = false, blocked = false;
++    request.onupgradeneeded = event => {
++      missing = event.oldVersion === 0;
++      request.transaction.abort();
++    };
++    request.onblocked = () => { blocked = true; reject(new Error('History database is blocked')); };
++    request.onerror = () => {
++      if (missing && request.error?.name === 'AbortError') resolve([]);
++      else reject(request.error || new Error('Could not open history database'));
++    };
++    request.onsuccess = () => {
++      const db = request.result;
++      if (blocked) { db.close(); return; }
++      try {
++        const tx = db.transaction('testHistory','readonly');
++        const records = tx.objectStore('testHistory').getAll();
++        tx.oncomplete = () => { db.close(); resolve(records.result); };
++        tx.onabort = () => { db.close(); reject(tx.error || new Error('Could not read history')); };
++      } catch (error) { db.close(); reject(error); }
++    };
++  });
++}
++export async function readLearningStreak(factory = globalThis.indexedDB) {
++  const histories = await Promise.all(Object.values(STUDY_DATABASES).map(name=>readExistingHistory(name,factory)));
++  return summarizeStreak(histories);
++}
+diff --git a/src/streak.css b/src/streak.css
+new file mode 100644
+index 0000000..057f1d8
+--- /dev/null
++++ b/src/streak.css
+@@ -0,0 +1,52 @@
++/* One quiet, global streak card; history owns the activity calendar. */
++.streak-card { text-align:center; }
++.streak-title { text-align:left; }
++.streak-title h2 { margin:0; font-size:19px; }
++.streak-title p { margin:2px 0 0; font-size:12px; }
++.streak-emblem { width:114px; margin:9px auto 0; }
++.streak-emblem svg { display:block; width:100%; height:auto; overflow:visible; }
++.streak-star { transform-origin:60px 46px; transition:fill .25s ease, transform .25s ease; }
++.streak-card:not([data-state='complete']) .streak-star { fill:#83bcb5; stroke:#609c94; }
++.streak-card:not([data-state='complete']) .streak-spark { opacity:.4; }
++.streak-count { display:grid; justify-items:center; gap:0; }
++.streak-count strong { font-size:42px; line-height:1.08; font-weight:750; color:var(--green-dark); font-variant-numeric:tabular-nums; }
++.streak-count span { color:var(--muted); font-size:12px; font-weight:600; }
++.streak-message { background:#f4f6f7; border-radius:9px; color:var(--muted); padding:9px; font-size:12px; font-weight:650; margin:13px 0 8px; }
++.streak-card[data-state='complete'] .streak-message { background:#e3f4ed; color:#096b61; }
++.streak-foot { font-size:12px; color:var(--muted); margin:0; line-height:1.45; }
++.streak-celebrate .streak-star { animation:streak-star-pop .65s cubic-bezier(.2,.8,.2,1) both; }
++.streak-celebrate .streak-spark { animation:streak-spark-pop .8s ease both; transform-origin:60px 46px; }
++@keyframes streak-star-pop { 0% { transform:scale(.75) rotate(-12deg); } 55% { transform:scale(1.13) rotate(8deg); } 100% { transform:scale(1); } }
++@keyframes streak-spark-pop { 0% { opacity:0; transform:scale(.75); } 65% { opacity:1; transform:scale(1.12); } 100% { opacity:1; transform:scale(1); } }
++.activity-heading { align-items:flex-start; flex-wrap:wrap; gap:10px; }
++.activity-heading h2 { margin:0; }
++.activity-heading p { font-size:12px; margin:3px 0 0; }
++.activity-summary { color:var(--green-dark); background:var(--green-soft); padding:6px 10px; border-radius:8px; font-size:12px; }
++.lt-month-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; max-width:540px; margin:14px auto 0; }
++.lt-month-weekday { text-align:center; color:var(--muted); font-size:11px; font-weight:650; }
++.lt-month-cell { min-width:0; min-height:36px; border:1px solid var(--line); background:#f3f5f6; color:var(--muted); box-shadow:none; border-radius:8px; padding:5px 2px; font-size:12px; font-weight:600; transition:background .18s ease,transform .18s ease; }
++.lt-month-cell[data-active='true'] { background:#d9f0e9; border-color:#a4d5c9; color:#096b61; }
++.lt-month-cell[data-active='true']::after { content:' ✓'; font-size:10px; }
++.lt-month-cell[aria-current='date'] { border:2px solid #087e72; }
++.lt-month-cell[aria-pressed='true'] { outline:2px solid #087e72; outline-offset:1px; }
++.lt-month-cell:focus-visible { outline:2px solid #247abd; outline-offset:2px; }
++@media (hover:hover) { .lt-month-cell:hover { transform:translateY(-1px); background:#e7efed; } }
++.lt-month-detail { margin:13px auto 8px; max-width:540px; text-align:center; color:var(--muted); font-size:12px; }
++.lt-month-legend { display:flex; flex-wrap:wrap; justify-content:center; gap:12px; color:var(--muted); font-size:11px; }
++.lt-month-legend span { display:inline-flex; align-items:center; gap:5px; }
++.lt-month-legend i { width:12px; height:12px; border-radius:3px; background:#f3f5f6; border:1px solid var(--line); }
++.lt-month-legend i[data-active='true'] { background:#d9f0e9; border-color:#a4d5c9; }
++/* At narrow widths the compact streak is above the workspace, never hidden. */
++@media (max-width:1299px) {
++  .trainer-shell .daily-sidebar { grid-row:1; }
++  .streak-card { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; text-align:left; gap:4px 12px; }
++  .streak-title { grid-column:2; }
++  .streak-emblem { width:65px; grid-column:1; grid-row:1 / 3; margin:0; }
++  .streak-count { grid-column:2; display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
++  .streak-count strong { font-size:28px; }
++  .streak-message { grid-column:1 / -1; margin:3px 0; text-align:center; }
++  .streak-foot { grid-column:1 / -1; }
++}
++@media (prefers-reduced-motion:reduce) {
++  .streak-star,.streak-spark,.lt-month-cell { animation:none!important; transition:none!important; transform:none!important; }
++}
+diff --git a/src/styles.css b/src/styles.css
+index b18841e..2a1daa1 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -426,22 +426,6 @@ nav {
+   color: var(--red);
+   background: var(--red-soft);
+ }
+-.history-table details {
+-  min-width: 105px;
+-}
+-.history-table details[open] {
+-  min-width: 210px;
+-}
+-.history-answer {
+-  border-top: 1px solid var(--line);
+-  padding: 8px 0;
+-  overflow-wrap: anywhere;
+-  white-space: normal;
+-}
+-.history-answer p {
+-  margin: 2px 0;
+-  font-size: 13px;
+-}
+ .history-percent {
+   font-weight: 700;
+   color: var(--accent);
+@@ -1057,169 +1041,6 @@ main {
+ .daily-sidebar .card {
+   padding: 18px;
+ }
+-.daily-title {
+-  display: flex;
+-  align-items: center;
+-  gap: 10px;
+-  margin-bottom: 13px;
+-}
+-.daily-title h2 {
+-  font-size: 19px;
+-  margin: 0;
+-}
+-.daily-emblem {
+-  width: 42px;
+-  height: 42px;
+-  display: grid;
+-  place-items: center;
+-  background: #fff2cf;
+-  color: #ae7700;
+-  border: 2px solid #f3d683;
+-  border-radius: 13px;
+-  flex: none;
+-}
+-.daily-emblem svg {
+-  width: 26px;
+-  height: 26px;
+-}
+-.daily-date {
+-  font-size: 12px;
+-  margin: 2px 0 0;
+-  color: var(--muted);
+-}
+-.goal-visual {
+-  position: relative;
+-  width: 140px;
+-  height: 140px;
+-  margin: 16px auto 10px;
+-}
+-.goal-visual svg {
+-  width: 100%;
+-  height: 100%;
+-  transform: rotate(-90deg);
+-}
+-.goal-track {
+-  fill: none;
+-  stroke: #e8eee4;
+-  stroke-width: 11;
+-}
+-.goal-fill {
+-  fill: none;
+-  stroke: #58cc02;
+-  stroke-width: 11;
+-  stroke-linecap: round;
+-  stroke-dasharray: 100;
+-  stroke-dashoffset: 100;
+-  transition: stroke-dashoffset 0.45s ease;
+-}
+-.goal-number {
+-  position: absolute;
+-  inset: 0;
+-  display: flex;
+-  flex-direction: column;
+-  justify-content: center;
+-  align-items: center;
+-}
+-.goal-number strong {
+-  font-size: 34px;
+-  line-height: 1.05;
+-  letter-spacing: -0.05em;
+-  color: var(--green-dark);
+-  font-weight: 850;
+-}
+-.goal-number small {
+-  color: var(--muted);
+-  font-size: 12px;
+-  font-weight: 650;
+-  margin-top: 5px;
+-}
+-.goal-message {
+-  text-align: center;
+-  font-weight: 750;
+-  color: var(--green-dark);
+-  margin: 8px 0 14px;
+-  min-height: 23px;
+-}
+-.goal-foot {
+-  font-size: 12px;
+-  color: var(--muted);
+-  margin: 12px 0 0;
+-  line-height: 1.45;
+-}
+-.daily-metrics {
+-  display: grid;
+-  grid-template-columns: 1fr 1fr;
+-  gap: 8px;
+-}
+-.daily-metric {
+-  background: #edf7ff;
+-  border: 2px solid #d5e9f8;
+-  border-radius: 13px;
+-  padding: 10px;
+-  min-width: 0;
+-}
+-.daily-metric:last-child {
+-  background: #fff8e6;
+-  border-color: #f0e2b6;
+-}
+-.daily-metric strong {
+-  display: block;
+-  font-size: 23px;
+-  color: var(--accent);
+-  line-height: 1.2;
+-}
+-.daily-metric:last-child strong {
+-  color: #906200;
+-}
+-.daily-metric span {
+-  font-size: 11px;
+-  color: var(--muted);
+-  font-weight: 650;
+-}
+-.week-title {
+-  font-size: 16px;
+-  margin: 0 0 13px;
+-}
+-.week-chart {
+-  display: grid;
+-  grid-template-columns: repeat(7, minmax(0, 1fr));
+-  gap: 5px;
+-  align-items: end;
+-}
+-.week-day {
+-  min-width: 0;
+-  display: grid;
+-  justify-items: center;
+-  gap: 4px;
+-  font-size: 11px;
+-  color: var(--muted);
+-}
+-.week-bar {
+-  width: 20px;
+-  max-width: 100%;
+-  height: 64px;
+-  background: #edf1e9;
+-  border-radius: 7px;
+-  display: flex;
+-  align-items: end;
+-  overflow: hidden;
+-}
+-.week-bar i {
+-  width: 100%;
+-  background: #a7db79;
+-  border-radius: 7px;
+-  min-height: 0;
+-}
+-.week-day.today {
+-  color: var(--green-dark);
+-  font-weight: 800;
+-}
+-.week-day.today .week-bar i {
+-  background: var(--green);
+-}
+-.week-day b {
+-  font-size: 12px;
+-}
+ 
+ .setting-block {
+   border: 2px solid var(--line);
+@@ -1329,11 +1150,6 @@ main {
+   .daily-sidebar .card {
+     margin-bottom: 0;
+   }
+-  .goal-visual {
+-    width: 115px;
+-    height: 115px;
+-    margin: 8px auto;
+-  }
+ }
+ @media (max-width: 650px) {
+   .daily-sidebar {
+@@ -1343,16 +1159,6 @@ main {
+   .daily-sidebar .card {
+     padding: 14px;
+   }
+-  .daily-sidebar .week-card {
+-    display: none;
+-  }
+-  .goal-visual {
+-    width: 105px;
+-    height: 105px;
+-  }
+-  .goal-number strong {
+-    font-size: 27px;
+-  }
+   .dashboard-layout {
+     gap: 14px;
+   }
+@@ -1361,7 +1167,6 @@ main {
+   }
+ }
+ @media (prefers-reduced-motion: reduce) {
+-  .goal-fill,
+   .perfect-trophy,
+   .confetti-piece {
+     animation: none;
+@@ -1539,13 +1344,6 @@ nav {
+   min-width: 130px;
+   overflow-wrap: anywhere;
+ }
+-.learned-table .learned-detail {
+-  min-width: 210px;
+-  max-width: 320px;
+-}
+-.learned-table details[open] {
+-  min-width: 240px;
+-}
+ .learned-tags {
+   display: flex;
+   flex-wrap: wrap;
+diff --git a/src/unified-ui.css b/src/unified-ui.css
+index 9416843..f437050 100644
+--- a/src/unified-ui.css
++++ b/src/unified-ui.css
+@@ -48,7 +48,6 @@ main.lt-ui .lt-progress[data-kind='delay'] .lt-progress-fill {
+   transition: width 100ms linear, background-color 200ms ease;
+ }
+ main.lt-ui .lt-progress[data-reset] .lt-progress-fill { transition: none; }
+-main.lt-ui .goal-fill { transition: stroke-dashoffset var(--lt-motion) var(--lt-ease); }
+ /* Dictionary filter shares its shape, selection colors and focus treatment
+    with the test tag/type chips and the existing tag suggestion picker. */
+ main.lt-ui #dictionary .dictionary-tools { flex-wrap: wrap; gap: 8px; }
+@@ -120,7 +119,7 @@ main.lt-ui .lt-tag-clear { width: 100%; margin-top: 8px; color: var(--accent); f
+   main.lt-ui .lt-tag-panel { left: 0; right: 0; width: 100%; }
+ }
+ @media (prefers-reduced-motion: reduce) {
+-  main.lt-ui .lt-progress-fill, main.lt-ui .goal-fill, main.lt-ui .lt-chevron, main.lt-ui .lt-tag-chip { transition: none; }
++  main.lt-ui .lt-progress-fill, main.lt-ui .lt-chevron, main.lt-ui .lt-tag-chip { transition: none; }
+   main.lt-ui .lt-tag-panel { animation: none; }
+ }
+ 
+diff --git a/tests/learning-streak.test.mjs b/tests/learning-streak.test.mjs
+new file mode 100644
+index 0000000..93e0db0
+--- /dev/null
++++ b/tests/learning-streak.test.mjs
+@@ -0,0 +1,90 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { localDay, qualifiesForStreak, summarizeStreak, readExistingHistory, readLearningStreak } from '../src/services/learningStreak.js';
++import { translate } from '../src/i18n/index.js';
++const date = day => new Date(2026,11,day,12);
++const attempt = (day, extra={}) => ({mode:'ai-training',fullAttempt:true,total:10,answered:10,correct:0,finishedAt:date(day).toISOString(),...extra});
++
++test('seven consecutive days count once each, including zero scores and both languages',()=>{
++  const de=[attempt(5),attempt(7),attempt(9),attempt(11),attempt(11)];
++  const en=[attempt(6),attempt(8),attempt(10),attempt(11)];
++  const result=summarizeStreak([de,en],date(11));
++  assert.equal(result.length,7);assert.equal(result.completedToday,true);
++  assert.equal(result.activeDays,7);assert.equal(result.days.length,30);
++  assert.equal(result.days.at(-1).tests,3);
++});
++test('yesterday is alive until midnight; one missed local day breaks the streak',()=>{
++  const history=Array.from({length:6},(_,i)=>attempt(i+5));
++  assert.equal(summarizeStreak([history],date(11)).length,6);
++  assert.equal(summarizeStreak([history],date(11)).completedToday,false);
++  assert.equal(summarizeStreak([history],date(12)).length,0);
++  assert.equal(summarizeStreak([[...history,attempt(12)]],date(12)).length,1);
++});
++test('incomplete, empty, global and per-test reviews do not qualify; full Gold does',()=>{
++  for(const record of [attempt(11,{answered:9}),attempt(11,{total:0,answered:0}),attempt(11,{fullAttempt:false}),attempt(11,{mode:'ai-mistake-practice'}),attempt(11,{mode:'ai-c1'}),attempt(11,{finishedAt:'invalid'}),null]) assert.equal(qualifiesForStreak(record),false);
++  assert.equal(qualifiesForStreak(attempt(11,{savedTest:{stage:'gold'}})),true);
++  assert.equal(qualifiesForStreak(attempt(11,{mode:'standard',fullAttempt:undefined})),true);
++  assert.equal(summarizeStreak([[attempt(12)]],date(11)).length,0);
++});
++test('streak can exceed the 30-day calendar and calendar crosses month boundaries',()=>{
++  const history=Array.from({length:45},(_,i)=>attempt(11-i));
++  const data=summarizeStreak([history],date(11));
++  assert.equal(data.length,45);assert.equal(data.activeDays,30);
++  assert.equal(data.days[0].key,'2026-11-12');assert.equal(data.days[29].key,'2026-12-11');
++  assert.equal(localDay(new Date(2026,2,29,23,59)),'2026-03-29');
++});
++test('missing database is not created and existing history is read without writing',async()=>{
++  let aborted=0,closed=0,reads=0;
++  const factory={open(name){
++    const request={};
++    queueMicrotask(()=>{
++      if(name.endsWith('-EN')){
++        request.transaction={abort(){aborted++;request.error={name:'AbortError'};request.onerror();}};
++        request.onupgradeneeded({oldVersion:0});
++      }else{
++        request.result={close(){closed++;},transaction(store,mode){
++          assert.equal(store,'testHistory');assert.equal(mode,'readonly');
++          const tx={objectStore(){return {getAll(){reads++;return {result:[attempt(11)]};}};}};
++          queueMicrotask(()=>tx.oncomplete());return tx;
++        }};request.onsuccess();
++      }
++    });return request;
++  }};
++  const result=await readLearningStreak(factory);
++  assert.equal(result.days.length,30);assert.equal(aborted,1);assert.equal(closed,1);assert.equal(reads,1);
++  await assert.rejects(readExistingHistory('missing',{open(){const r={};queueMicrotask(()=>{r.error=Error('read failed');r.onerror();});return r;}}),/read failed/);
++});
++test('calendar lives only in History; neither history table renders answer details',()=>{
++  const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
++  const page=read('src/pages/History.jsx'), app=read('src/App.jsx'), legacy=read('public/legacy/script.js');
++  assert.match(page,/<ActivityCalendar \/>/);assert.doesNotMatch(page,/uiText\("Details"\)/);
++  assert.match(app,/<StreakSidebar \/>/);assert.doesNotMatch(app,/<ActivityCalendar/);
++  assert.doesNotMatch(legacy,/function (appendAttemptDetails|historyPhotos|dayStats) \(/);
++  assert.doesNotMatch(read('src/components/StreakSidebar.jsx'),/weekChart|dailyWords/);
++  assert.match(legacy,/window.languageTrainerStreak.readLearningStreak\(\)/);
++  assert.match(legacy,/if \(request !== activityRequest\) return/);
++  for(const locale of ['de','uk']) for(const key of ['Learning streak','Consecutive days','Today completed!','{0} · Completed tests: {1}']) assert.notEqual(translate(locale,key),key);
++});
++
++test('controller updates the counter and calendar from one snapshot and ignores stale reads', async()=>{
++  const {default:vm}=await import('node:vm');
++  const source=readFileSync(new URL('../public/legacy/script.js',import.meta.url),'utf8');
++  const code=source.slice(source.indexOf('let activityRequest'),source.indexOf('function renderHistory ()'));
++  const node=()=>({dataset:{},children:[],textContent:'',classList:{add(){},remove(){}},attrs:{},setAttribute(k,v){this.attrs[k]=v;},addEventListener(){},append(child){this.children.push(child);},replaceChildren(){this.children=[];},contains(){return false;},focus(){}});
++  const ids=['streakCard','streakDate','streakCount','streakMessage','monthActivitySummary','monthActivityDetail','weekChart'];
++  const nodes=Object.fromEntries(ids.map(id=>[id,node()]));
++  nodes.streakCount.textContent='6';
++  const pending=[];
++  const ctx=vm.createContext({$:id=>nodes[id],uiLocale:'en',uiText:(key,...values)=>translate('en',key,...values),document:{activeElement:null},element:(tag,label)=>Object.assign(node(),{tag,textContent:label}),window:{languageTrainerStreak:{readLearningStreak:()=>new Promise(resolve=>pending.push(resolve))}}});
++  vm.runInContext(code,ctx);
++  const first=vm.runInContext('renderDaily()',ctx),second=vm.runInContext('renderDaily()',ctx);
++  const history=Array.from({length:7},(_,i)=>attempt(5+i));
++  pending[1](summarizeStreak([history],date(11)));await second;
++  pending[0](summarizeStreak([[]],date(11)));await first;
++  assert.equal(nodes.streakCount.textContent,'7');assert.equal(nodes.streakCard.dataset.state,'complete');
++  assert.equal(nodes.monthActivitySummary.textContent,'7 / 30 active days');
++  const buttons=nodes.weekChart.children.filter(child=>child.tag==='button');
++  assert.equal(buttons.length,30);assert.equal(buttons.filter(c=>c.dataset.active==='true').length,7);
++  assert.equal(buttons.at(-1).attrs['aria-current'],'date');
++});
+diff --git a/tests/training-session.test.mjs b/tests/training-session.test.mjs
+index 55f92b9..3cfdf62 100644
+--- a/tests/training-session.test.mjs
++++ b/tests/training-session.test.mjs
+@@ -1,3 +1,4 @@
++import { summarizeStreak } from '../src/services/learningStreak.js';
+ import * as mistakeReview from '../src/services/mistakeReview.js';
+ import { navigationPageIds } from '../src/services/navigationPages.js';
+ import * as savedAITests from '../src/services/savedAITests.js';
+@@ -334,9 +335,10 @@ test('new AI history contributes to daily statistics without changing dictionary
+   const history = r.calls.records;
+   const dictionary = [{term:'unrelated',tags:[]}];
+   const ctx = vm.createContext({ savedTests:savedAITests, testHistory:history, words:dictionary, normalize: s => s.trim() });
+-  vm.runInContext(section('function localDay (', 'function renderDaily (') + section('function learningData ()', 'function renderLearnedList ('), ctx);
+-  const stats = JSON.parse(JSON.stringify(vm.runInContext('dayStats(localDay(testHistory[0].finishedAt))',ctx)));
+-  assert.deepEqual(stats,{words:1,tests:1,right:1,total:2});
++  vm.runInContext(section('function learningData ()', 'function renderLearnedList ('), ctx);
++  const streak = summarizeStreak([history], new Date(history[0].finishedAt));
++  assert.equal(streak.length,1);
++  assert.equal(streak.days.at(-1).tests,1);
+   assert.equal(vm.runInContext('learningData().items.length',ctx),2);
+   assert.deepEqual(dictionary,[{term:'unrelated',tags:[]}]);
+ });
+@@ -462,7 +464,7 @@ for (const language of ['de','en']) {
+   });
+ }
+ 
+-test('legacy review rows are excluded from statistics and still accessible as review details', async () => {
++test('legacy review rows are excluded from statistics and preserved with their original attempt', async () => {
+   const r=runtime('en'); const {request,raw}=fixture('en');
+   r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
+   recordAnswer(r.run,'wrong'); recordAnswer(r.run,'exact'); await r.run('finish()');
+@@ -472,8 +474,9 @@ test('legacy review rows are excluded from statistics and still accessible as re
+   assert.deepEqual(history.filter(savedAITests.isHistoryAttempt),[original]);
+   assert.deepEqual(savedAITests.reviewRoundsFor(original,history,'en'),[review]);
+   const ctx=vm.createContext({savedTests:savedAITests,testHistory:history,words:[],normalize:s=>s.trim()});
+-  vm.runInContext(section('function localDay (','function renderDaily (')+section('function learningData ()','function renderLearnedList ('),ctx);
+-  assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('dayStats(localDay(testHistory[0].finishedAt))',ctx))),{words:1,tests:1,right:1,total:2});
++  vm.runInContext(section('function learningData ()','function renderLearnedList ('),ctx);
++  const streak = summarizeStreak([history], new Date(original.finishedAt));
++  assert.equal(streak.days.at(-1).tests,1);
+   assert.equal(vm.runInContext('learningData().items.reduce((sum,w)=>sum+w.total,0)',ctx),2);
+ });
+ 

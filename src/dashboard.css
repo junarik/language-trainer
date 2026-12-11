@@ -137,7 +137,7 @@ main.trainer-shell {
 .trainer-shell .dashboard-panels { min-width: 0; }
 .trainer-shell .daily-sidebar {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   position: static;
   inset: auto;
@@ -148,7 +148,6 @@ main.trainer-shell {
   min-width: 0;
 }
 .trainer-shell .daily-sidebar .card { margin: 0; }
-.trainer-shell .daily-sidebar .week-card { display: block; }
 @media (min-width: 1300px) {
   .trainer-shell .dashboard-layout { grid-template-columns: minmax(0, 1fr) minmax(245px, 280px); }
   .trainer-shell .daily-sidebar { grid-template-columns: minmax(0, 1fr); }
@@ -179,11 +178,6 @@ main.trainer-shell {
 .trainer-shell button.danger { color: var(--red); }
 .trainer-shell .tag { background: #f0f3f5; color: #4a535d; border-color: var(--line); }
 .trainer-shell .setting-block { border: 1px solid var(--line); border-radius: 12px; background: #fafbfc; box-shadow: none; }
-.trainer-shell .goal-fill { stroke: var(--green); }
-.trainer-shell .goal-track { stroke: #e9edf0; }
-.trainer-shell .goal-number strong { font-weight: 750; }
-.trainer-shell .daily-emblem { border: 0; }
-.trainer-shell .daily-metric { border-width: 1px; border-radius: 10px; }
 .trainer-shell .lt-tag-panel { border: 1px solid var(--line); box-shadow: 0 8px 24px #20242c13; }
 .trainer-shell #aiTraining .ai-link,
 .trainer-shell #aiTraining .ai-upload { border-width: 1px; }

@@ -1,3 +1,4 @@
+import * as learningStreak from "./services/learningStreak.js";
 import { navigationPageIds } from "./services/navigationPages.js";
 import * as studyLanguage from "./services/studyLanguage.js";
 import { uiText, uiLocale, partOfSpeechOptions } from "./i18n/index.js";
@@ -20,6 +21,7 @@ export function loadLegacy() {
   window.languageTrainerSavedTests = savedAITests;
   window.languageTrainerTestLibrary = aiTestLibrary;
   window.languageTrainerMistakes = mistakeReview;
+  window.languageTrainerStreak = learningStreak;
   window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords, questionComponents, combinedPrompt, questionParts, questionPhotos });
   if (!loading) {
     loading = (async () => {
@@ -33,7 +35,7 @@ export function loadLegacy() {
           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
           legacyUrl.searchParams.set('i18n', '1');
           legacyUrl.searchParams.set('settingsPages', '4');
-          legacyUrl.searchParams.set('testLibrary', '4');
+          legacyUrl.searchParams.set('testLibrary', '5');
           legacyUrl.searchParams.set('mistakeReview', '1');
           script.src = legacyUrl.href;
           script.async = false;

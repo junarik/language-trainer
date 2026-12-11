@@ -1,15 +1,16 @@
 import { uiText } from "../i18n/index.js";
 import React from "react";
+import ActivityCalendar from "../components/ActivityCalendar.jsx";
 import PausedTraining from "../components/training/PausedTraining.jsx";
 
 export default function History() {
   return (
     <section id="history" role="tabpanel" aria-labelledby="historyTab" hidden>
       <PausedTraining prefix="history" />
+      <ActivityCalendar />
       <div className="card">
         <div className="list-head">
           <h2>{uiText("Test history")}</h2>
-          <span className="badge">{uiText("IndexedDB · local")}</span>
         </div>
         <p className="muted">{uiText("Retake a saved AI test at any time. Newest attempts first.")}</p>
         <div className="history-summary">
@@ -38,7 +39,6 @@ export default function History() {
                 <th>{uiText("Correct")}</th>
                 <th>{uiText("Mistakes")}</th>
                 <th>{uiText("Result")}</th>
-                <th>{uiText("Details")}</th>
                 <th className="history-actions" scope="col" aria-label={uiText("Actions")}></th>
               </tr>
             </thead>
@@ -79,7 +79,6 @@ export default function History() {
                 <th>{uiText("Correct")}</th>
                 <th>{uiText("Mistakes / skips")}</th>
                 <th>{uiText("Accuracy")}</th>
-                <th>{uiText("Details")}</th>
               </tr>
             </thead>
             <tbody id="learnedRows"></tbody>
