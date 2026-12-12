@@ -1,3 +1,4 @@
+import { sampleAnswerTiles } from './fixtures/answer-tiles.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LIBRARY_KEY, validLibrary, newLibraryTest, migrateLibrary, summarizeTest, updateLibrary, mutateLibrary, questionRequest, regenerationPrompt, replaceQuestion, editQuestion, goldRequest, goldPrompt, goldQueue, goldSnapshot, latestReviewableAttempt, remainingAttemptMistakes } from '../src/services/aiTestLibrary.js';
@@ -75,7 +76,7 @@ test('Gold requests preserve all targets, use the other question type and valida
   assert.deepEqual(request.words.map(w=>w.id),queue.map(w=>w.id));
   assert.equal(request.answerMode,'typed');assert.ok(request.words.every(w=>w.questionType==='gap'));
   assert.match(goldPrompt(unlocked,request),/GOLD CHALLENGE/);
-  const response={format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map(w=>({wordId:w.id,mechanic:w.mechanic,prompt:`A new ___ in context.`,expectedAnswer:w.term,acceptedAlternatives:[],distractors:[],explanation:'New context.'}))};
+  const response={format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map(w=>({wordId:w.id,mechanic:w.mechanic,prompt:`A new ___ in context.`,expectedAnswer:w.term,...(w.mechanic==='tiles'?{tiles:sampleAnswerTiles(w.term)}:{}),acceptedAlternatives:[],distractors:[],explanation:'New context.'}))};
   const generated=goldQueue(unlocked,request,JSON.stringify(response));
   const [ready]=updateLibrary([unlocked],unlocked.id,unlocked.change,{kind:'gold-queue',queue:generated},null,time);
   assert.equal(ready.id,initial.id);assert.equal(ready.revision,initial.revision);assert.equal(goldSnapshot(ready).stage,'gold');
@@ -154,9 +155,9 @@ test('Standard Gold keeps all targets, uses four options and no written answers;
   const request=goldRequest(unlocked,'standard-gold-request');
   assert.equal(request.answerMode,'mixed');assert.deepEqual(request.words.map(w=>w.term),standardQueue.map(w=>w.term));
   assert.ok(request.words.every(w=>['standard','tiles'].includes(w.mechanic) && w.choiceCount===(w.mechanic==='standard'?4:0)));
-  assert.ok(request.words.every(w=>w.questions.length===0));
+  assert.ok(request.words.every(w=>!Object.hasOwn(w,'questions')));
   assert.deepEqual(migrateLibrary([unlocked],[],'en'),[unlocked]);
-  const response={format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map(w=>({wordId:w.id,mechanic:w.mechanic,prompt:`A new ___ in context.`,expectedAnswer:w.term,acceptedAlternatives:[],distractors:w.mechanic==='standard'?['one','two','three']:[],explanation:'New context.'}))};
+  const response={format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map(w=>({wordId:w.id,mechanic:w.mechanic,prompt:`A new ___ in context.`,expectedAnswer:w.term,...(w.mechanic==='tiles'?{tiles:sampleAnswerTiles(w.term)}:{}),acceptedAlternatives:[],distractors:w.mechanic==='standard'?['one','two','three']:[],explanation:'New context.'}))};
   const generated=goldQueue(unlocked,request,JSON.stringify(response));
   const [ready]=updateLibrary([unlocked],unlocked.id,unlocked.change,{kind:'gold-queue',queue:generated},null,time);
   const record=attempt('2',goldSnapshot(ready),'exact',{testStage:'gold'});
@@ -168,4 +169,21 @@ test('Standard Gold keeps all targets, uses four options and no written answers;
   const [retired]=migrateLibrary([oldAward],[record],'en');
   assert.equal(retired.deleted,true);assert.equal(retired.queue,undefined);assert.equal(retired.gold.queue,undefined);assert.equal(retired.gold.awardedAt,record.finishedAt);
   assert.deepEqual(migrateLibrary([retired],[record],'en'),[retired]);
+});
+
+test('AI tile pieces survive saved-test backups and edits without leaving a stale solution', () => {
+  const pieces = {parts:['fl','ood'],extras:['re','ly','ed']};
+  const word = {...queue[0],q:{...queue[0].q,autoMechanic:'tiles',tiles:pieces}};
+  const libraryTest = newLibraryTest({version:1,id:'tile-library',language:'en',queue:[word]},time);
+  const backup={format:'language-trainer-data',version:1,exportedAt:time,languages:{en:{words:[],testHistory:[],testLibrary:[libraryTest]},de:{words:[],testHistory:[]}}};
+  assert.deepEqual(validateBackup(backup).languages.en.testLibrary[0].queue[0].q.tiles,pieces);
+  const bad=structuredClone(backup);bad.languages.en.testLibrary[0].queue[0].q.tiles.parts.reverse();
+  assert.throws(()=>validateBackup(bad),/Invalid saved test library/);
+  const fields={prompt:'Water covering land.',expectedAnswer:'flood',alternatives:[],distractors:[],note:'A natural hazard.'};
+  assert.deepEqual(editQuestion(libraryTest,0,fields)[0].q.tiles,pieces);
+  assert.equal(editQuestion(libraryTest,0,{...fields,expectedAnswer:'floods'})[0].q.tiles,undefined);
+  const checkpoint={version:1,language:'en',id:'tile-attempt',startedAt:time,durationMs:0,originalQueue:[word],queue:[word],answers:[],delaySeconds:0};
+  assert.equal(validCheckpoint(checkpoint,'en'),true);
+  const invalid=structuredClone(checkpoint);invalid.queue[0].q.tiles.extras=['fl','ly','ed'];
+  assert.equal(validCheckpoint(invalid,'en'),false);
 });

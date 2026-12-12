@@ -1,5 +1,6 @@
 import { uiText } from "../i18n/index.js";
-// Read-only vocabulary context and versioned, request-bound AI exercise exchange.
+import { validAnswerTiles } from "./answerTiles.js";
+// Vocabulary selection and versioned, request-bound AI exercise exchange.
 // Preserve the existing public import path; prompt templates live separately.
 export { buildAIPrompt } from './aiPrompts.js';
 export const AI_MAX_WORDS = 100;
@@ -23,23 +24,15 @@ const text = value => typeof value === 'string'
 const strings = value => Array.isArray(value) ? value.filter(v => typeof v === 'string').map(text).filter(Boolean) : [];
 export const normalizeAIAnswer = value => value.normalize('NFC').trim().replace(/\s+/gu, ' ');
 
-export function textualWord(word, language) {
-  const term = text(word.term);
+// Keep metadata needed by the local queue, not the retired dictionary editor.
+// aiPrompts.js separately allowlists what can be sent to AI.
+export function textualWord(word) {
   return {
-    id: word.id, term, partOfSpeech: text(word.partOfSpeech), createdAt: text(word.createdAt) || null,
-    tags: strings(word.tags), extraInfo: text(word.extraInfo),
-    ...(text(word.meaning) ? { meaning: text(word.meaning) } : {}),
-    questions: (Array.isArray(word.questions) ? word.questions : []).filter(object).map(q => ({
-      type: text(q.type), prompt: text(q.prompt), answers: strings(q.answers),
-      // An empty saved answers array means the dictionary term is expected.
-      effectiveAnswers: strings(q.answers).length ? strings(q.answers) : [term],
-      correctAlternatives: strings(q.correctAlternatives), distractors: strings(q.distractors),
-      note: text(q.note), extraInfo: text(q.extraInfo), answerFormPreset: text(q.answerFormPreset),
-      answerHint: text(q.answerHint), enabled: q.enabled !== false, createdAt: text(q.createdAt) || null,
-      ...(Array.isArray(q.components) ? { components: q.components.filter(object).map(c => ({ type: text(c.type), prompt: text(c.prompt) })) }
-        : q.secondaryType ? { components: [{ type: text(q.secondaryType), prompt: text(q.secondaryPrompt) }] } : {})
-    })),
-    definitionAnswer: language === 'en' && word.partOfSpeech === 'noun' ? term.replace(/^(?:a|an|the)\s+/i, '') : term
+    id: word.id,
+    term: text(word.term),
+    partOfSpeech: text(word.partOfSpeech),
+    tags: strings(word.tags),
+    extraInfo: text(word.extraInfo)
   };
 }
 
@@ -77,22 +70,17 @@ export function makeAIRequest(words, { language, type, parts, period, count, req
   if (!Object.hasOwn(AI_MODES, answerMode) || !Number.isInteger(choiceMin) || !Number.isInteger(choiceMax) || choiceMin < 4 || choiceMax > 10 || choiceMin > choiceMax) throw new Error(uiText("Invalid answer mode parameters."));
   const selected = randomAIWords(eligibleAIWords(words, { parts, period }, now), count, random);
   if (!selected.length) throw new Error(uiText("No words match the selected filters."));
-  // Assign question types and mechanics before prompting. When both are
-  // mixed, cycle through all four combinations, with complementary pairs
-  // first so even a two-word test includes both types and mechanics.
+  // The program assigns answer mechanics, not the linguistic question type.
+  // In mixed tests AI chooses between definitions and missing-word exercises.
   const first = random() < 0.5 ? 'standard' : 'tiles';
   const other = first === 'standard' ? 'tiles' : 'standard';
-  const firstType = type === 'mixed' && random() < 0.5 ? 'definition' : 'gap';
-  const otherType = firstType === 'gap' ? 'definition' : 'gap';
-  const typePlan = type === 'mixed' ? [firstType, otherType] : [type];
-  const mechanicPlan = answerMode !== 'mixed' ? [answerMode]
-    : type === 'mixed' ? [first, other, other, first] : [first, other];
-  const wordsWithModes = selected.map((w, i) => {
-    const questionType = typePlan[i % typePlan.length];
+  const mechanicPlan = answerMode !== 'mixed' ? [answerMode] : [first, other];
+  const wordsWithModes = selected.map((word, i) => {
     const mechanic = mechanicPlan[i % mechanicPlan.length];
-    return { ...textualWord(w, language), ...(type === 'mixed' ? { questionType } : {}), mechanic, choiceCount: mechanic === 'standard' ? choiceMin + Math.floor(random() * (choiceMax - choiceMin + 1)) : 0 };
+    const choiceCount = mechanic === 'standard' ? choiceMin + Math.floor(random() * (choiceMax - choiceMin + 1)) : 0;
+    return { ...textualWord(word), mechanic, choiceCount };
   });
-  return { format: 'language-trainer-ai-request', version: 2, requestId, language, type, answerMode, words: wordsWithModes };
+  return { format: 'language-trainer-ai-request', version: 2, requestId, language, type, answerMode, tileSource: 'ai', words: wordsWithModes };
 }
 function invalid(message) { throw new Error(message); }
 function keys(value, allowed) { return object(value) && Object.keys(value).every(k => allowed.includes(k)); }
@@ -112,11 +100,12 @@ export function parseAIExercises(raw, request) {
   const imported = new Map();
   for (const [i, q] of parsed.questions.entries()) {
     const prefix = uiText("Exercise {0}:", i + 1) + " ";
-    if (!keys(q, ['wordId', 'mechanic', 'prompt', 'expectedAnswer', 'acceptedAlternatives', 'distractors', 'explanation']) || !source.has(q.wordId) || imported.has(q.wordId)) invalid(prefix + uiText("unknown or duplicate word ID, or extra fields."));
+    if (!keys(q, ['wordId', 'mechanic', 'prompt', 'expectedAnswer', 'acceptedAlternatives', 'distractors', 'explanation', 'questionType', 'tiles']) || !source.has(q.wordId) || imported.has(q.wordId)) invalid(prefix + uiText("unknown or duplicate word ID, or extra fields."));
     if (!validText(q.prompt, 4000) || !validText(q.expectedAnswer, 300) || !validText(q.explanation, 4000)) invalid(prefix + uiText("invalid text, answer or explanation."));
     if (!Array.isArray(q.acceptedAlternatives) || q.acceptedAlternatives.length > 10 || !q.acceptedAlternatives.every(a => validText(a, 300))) invalid(prefix + uiText("invalid alternatives."));
-    const questionType = request.type === 'mixed' ? source.get(q.wordId).questionType : request.type;
-    if (!['gap', 'definition'].includes(questionType)) invalid(prefix + uiText("Invalid generation parameters."));
+    const assignedType = request.type === 'mixed' ? source.get(q.wordId).questionType : request.type;
+    const questionType = q.questionType === undefined ? assignedType : q.questionType;
+    if (!['gap', 'definition'].includes(questionType) || (assignedType && questionType !== assignedType)) invalid(prefix + uiText("Invalid generation parameters."));
     const runs = q.prompt.match(/_+/g) || [];
     if (questionType === 'gap' && (runs.length !== 1 || runs[0] !== '___')) invalid(prefix + uiText("exactly one blank ___ is required."));
     if (questionType === 'definition' && runs.some(run => run.length >= 3)) invalid(prefix + uiText("the definition must not contain a blank."));
@@ -136,7 +125,15 @@ export function parseAIExercises(raw, request) {
       if (excluded.has(key)) invalid(prefix + uiText("an option is duplicated or matches a correct answer."));
       excluded.add(key);
     }
-    imported.set(q.wordId, { wordId: q.wordId, mechanic: q.mechanic, prompt: q.prompt.trim(), expectedAnswer, acceptedAlternatives, distractors, explanation: q.explanation.trim() });
+    const needsTiles = word.mechanic === 'tiles' && request.tileSource === 'ai';
+    if ((needsTiles || q.tiles !== undefined) && (word.mechanic !== 'tiles' || !validAnswerTiles(q.tiles, expectedAnswer))) {
+      invalid(prefix + uiText("Invalid answer tiles. They must assemble the expected answer and include three distinct extra tiles."));
+    }
+    const tiles = q.tiles === undefined ? undefined : {
+      parts: q.tiles.parts.map(part => part.normalize('NFC')),
+      extras: q.tiles.extras.map(part => part.normalize('NFC'))
+    };
+    imported.set(q.wordId, { wordId: q.wordId, mechanic: q.mechanic, questionType, prompt: q.prompt.trim(), expectedAnswer, acceptedAlternatives, distractors, explanation: q.explanation.trim(), ...(tiles ? { tiles } : {}) });
   }
   return request.words.map(w => imported.get(w.id));
 }
@@ -149,12 +146,13 @@ export function makeAIQueue(request, raw) {
   const exercises = parseAIExercises(raw, request);
   return exercises.map((exercise, i) => {
     const word = request.words[i];
-    const questionType = request.type === 'mixed' ? word.questionType : request.type;
+    const questionType = exercise.questionType;
     return { id: word.id, term: word.term, tags: [...word.tags], partOfSpeech: word.partOfSpeech, extraInfo: word.extraInfo,
       q: { type: questionType, prompt: exercise.prompt, answers: [exercise.expectedAnswer, ...exercise.acceptedAlternatives],
         // Unmarked alternatives use the shared yellow, valid-but-not-target verdict.
         distractors: [...exercise.distractors], note: exercise.explanation,
         autoMechanic: exercise.mechanic, aiQuestion: true,
+        ...(exercise.tiles ? { tiles: exercise.tiles } : {}),
         ...(request.language === 'en' && questionType === 'definition' && word.partOfSpeech === 'noun' ? { answerFormPreset: 'bare-noun' } : {}) }
     };
   });

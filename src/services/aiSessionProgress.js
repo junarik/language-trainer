@@ -1,3 +1,4 @@
+import { validStoredAnswerTiles } from './answerTiles.js';
 import { validSavedTest, sameTestQueue, MISTAKE_PRACTICE_MODE } from './savedAITests.js';
 import { studyStorageKey } from './studyLanguage.js';
 
@@ -9,7 +10,7 @@ const strings = value => Array.isArray(value) && value.every(text);
 const validWord = word => word && text(word.term) && word.term.trim() && word.q &&
   ['gap', 'definition'].includes(word.q.type) && text(word.q.prompt) &&
   strings(word.q.answers) && word.q.answers.length > 0 && strings(word.q.distractors) &&
-  ['standard', 'tiles', 'typed'].includes(word.q.autoMechanic);
+  ['standard', 'tiles', 'typed'].includes(word.q.autoMechanic) && validStoredAnswerTiles(word.q);
 const validAnswer = (answer, word) => answer && answer.term === word.term &&
   text(answer.answer) && text(answer.type) && text(answer.prompt) && strings(answer.accepted) &&
   typeof answer.ok === 'boolean' && ['exact', 'alternative', 'wrong'].includes(answer.verdict) &&

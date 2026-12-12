@@ -1331,6 +1331,9 @@ function buildAIWordTiles (w) {
   return shuffled([...correct, ...extras]).map((text, id) => ({ id, text }))
 }
 function buildTiles (w) {
+  // New tests contain AI-generated solution pieces and decoys.
+  if (w.q.tiles) return shuffled([...w.q.tiles.parts, ...w.q.tiles.extras]).map((text, id) => ({ id, text }))
+  // Compatibility for older saved tests and manually changed answers.
   if (usesAIWordTiles(w)) return buildAIWordTiles(w)
   const correct = splitParts(answersFor(w, w.q)[0]),
     extras = [],

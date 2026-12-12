@@ -61,7 +61,8 @@ test('both presets use the shared AI request and nine-block prompt for both stud
     if(p.id==='new') {
       assert.ok(request.words.every(w=>w.choiceCount === (w.mechanic==='standard'?4:0)));
       assert.deepEqual(new Set(request.words.map(w=>w.mechanic)),new Set(['standard','tiles']));
-      assert.deepEqual(new Set(request.words.map(w=>w.questionType)),new Set(['gap','definition']));
+      assert.ok(request.words.every(w=>!Object.hasOwn(w,'questionType')));
+      assert.match(buildAIPrompt(request), /Choose the most suitable question type/);
     }
     if(p.id==='written') assert.ok(request.words.every(w=>w.mechanic==='typed'));
   }

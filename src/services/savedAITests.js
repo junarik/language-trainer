@@ -1,3 +1,4 @@
+import { validStoredAnswerTiles } from './answerTiles.js';
 import { LIBRARY_KEY, stageOf, freshGoldQueue, awardWordMedals, medalKind, medalLabel, retireGoldTest } from './goldMastery.js';
 
 // A test is identified independently of its attempts. Keep a complete snapshot
@@ -12,7 +13,7 @@ export function validTestQueue(queue) {
     ['gap','definition'].includes(w.q.type) && text(w.q.prompt) && strings(w.q.answers) && w.q.answers.length > 0 && w.q.answers.every(text) &&
     strings(w.q.distractors) && string(w.q.note) && ['standard','tiles','typed'].includes(w.q.autoMechanic) &&
     (w.q.correctAlternatives === undefined || strings(w.q.correctAlternatives)) &&
-    !w.q.photo && !w.q.components && !w.q.secondaryType);
+    validStoredAnswerTiles(w.q) && !w.q.photo && !w.q.components && !w.q.secondaryType);
 }
 export function validSavedTest(test, language) {
   return ['de','en'].includes(language) && test?.version === 1 && test.language === language && (test.stage === undefined || test.stage === 'gold') && text(test.id) && (test.revision === undefined || (Number.isSafeInteger(test.revision) && test.revision > 0)) && validTestQueue(test.queue);

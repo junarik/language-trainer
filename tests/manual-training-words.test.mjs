@@ -1,3 +1,4 @@
+import { sampleAnswerTiles } from './fixtures/answer-tiles.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseManualTrainingWords, makeManualTrainingRequest } from '../src/services/manualTrainingWords.js';
@@ -33,13 +34,13 @@ test('all available presets use every explicit word, independently of dictionary
     assert.equal(request.language,language);
     assert.ok(request.words.every(w=>w.mechanic==='standard'?w.choiceCount===4:w.choiceCount===0));
     assert.match(buildAIPrompt(request),/infer its part of speech/);
-    assert.ok(request.words.every(w=>w.questions.length===0));
+    assert.ok(request.words.every(w=>!Object.hasOwn(w,'questions')));
   }
 });
 test('manual requests can use the existing response validator and session queue without dictionary entries',()=>{
   const words=parseManualTrainingWords('in Betracht ziehen\nberücksichtigen');
   const request=makeManualTrainingRequest(words,{language:'de',type:'gap',answerMode:'mixed',choiceMin:4,choiceMax:4,requestId:'new-list'},now,()=>0);
-  const raw=JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map(w=>({wordId:w.id,mechanic:w.mechanic,prompt:'Wir müssen das ___.',expectedAnswer:w.term,acceptedAlternatives:[],distractors:w.mechanic==='standard'?['verwerfen','ignorieren','vergessen']:[],explanation:'A sample response for structural validation.'}))});
+  const raw=JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map(w=>({wordId:w.id,mechanic:w.mechanic,prompt:'Wir müssen das ___.',expectedAnswer:w.term,...(w.mechanic==='tiles'?{tiles:sampleAnswerTiles(w.term)}:{}),acceptedAlternatives:[],distractors:w.mechanic==='standard'?['verwerfen','ignorieren','vergessen']:[],explanation:'A sample response for structural validation.'}))});
   assert.equal(parseAIExercises(raw,request).length,2);
   assert.deepEqual(makeAIQueue(request,raw).map(w=>w.term),words.map(w=>w.term));
   assert.ok(makeAIQueue(request,raw).every(w=>w.q.aiQuestion));

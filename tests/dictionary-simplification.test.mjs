@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { makeAIRequest, makeAIQueue } from '../src/services/aiTraining.js';
+import { makeAIRequest, makeAIQueue, buildAIPrompt } from '../src/services/aiTraining.js';
 import { validateBackup } from '../src/services/backup.js';
 import * as types from '../src/services/questionTypes.js';
 import { MEDAL_TYPES } from '../src/services/goldMastery.js';
@@ -27,13 +27,12 @@ const section = (start, end) => {
 };
 const newWord = () => ({ id: 'new-word', term: 'Haus', tags: [], partOfSpeech: 'noun', createdAt: date, questions: [] });
 
-test('new questionless words and old context can be used together in AI generation and import', () => {
+test('new and legacy vocabulary can be used together without sending old exercise context', () => {
   const words = [newWord(), legacyWord];
   const request = makeAIRequest(words, { language: 'de', type: 'definition', parts: [], period: 'all', count: 2, requestId: 'r', answerMode: 'typed' }, new Date(date), () => 0.99);
-  assert.deepEqual(request.words.find(w => w.id === 'new-word').questions, []);
+  assert.ok(request.words.every(w => !Object.hasOwn(w, 'questions')));
   const context = request.words.find(w => w.id === 'legacy');
-  assert.equal(context.questions[0].note, 'Hinweis');
-  assert.deepEqual(context.questions[0].correctAlternatives, ['reduzieren']);
+  assert.doesNotMatch(buildAIPrompt(request), /Hinweis|reduzieren|Legacy clue|aufbauen/);
   assert.equal(context.extraInfo, legacyWord.extraInfo);
   const response = { format: 'language-trainer-ai-exercises', version: 2, requestId: 'r', language: 'de', type: 'definition', answerMode: 'typed', questions: request.words.map(w => ({ wordId: w.id, mechanic: 'typed', prompt: 'Eine Erklärung.', expectedAnswer: w.term, acceptedAlternatives: [], distractors: [], explanation: 'Ein Hinweis.' })) };
   const queue = makeAIQueue(request, JSON.stringify(response));

@@ -1,3 +1,4 @@
+import { sampleAnswerTiles } from './fixtures/answer-tiles.mjs';
 import { summarizeStreak } from '../src/services/learningStreak.js';
 import * as mistakeReview from '../src/services/mistakeReview.js';
 import { navigationPageIds } from '../src/services/navigationPages.js';
@@ -89,7 +90,7 @@ function fixture(language, mode = 'standard') {
   const words = [{ id: 'a', term: 'alpha', tags: [], questions: [] }, { id: 'b', term: 'two words', tags: [], questions: [] }];
   const request = makeAIRequest(words, { language, type: 'definition', period: 'all', count: 2, answerMode: mode, choiceMin: 4, choiceMax: 4, requestId: 'session' }, new Date(), () => 0.99);
   const raw = JSON.stringify({ format: 'language-trainer-ai-exercises', version: 2, requestId: request.requestId, language, type: request.type, answerMode: mode,
-    questions: request.words.map(w => ({ wordId: w.id, mechanic: w.mechanic, prompt: 'A definition.', expectedAnswer: w.term, acceptedAlternatives: ['alternative'], distractors: Array.from({length: Math.max(0, (w.choiceCount || 0)-1)}, (_, i) => `wrong ${i}`), explanation: 'An explanation.' })) });
+    questions: request.words.map(w => ({ wordId: w.id, mechanic: w.mechanic, prompt: 'A definition.', expectedAnswer: w.term, ...(w.mechanic === 'tiles' ? {tiles: sampleAnswerTiles(w.term)} : {}), acceptedAlternatives: ['alternative'], distractors: Array.from({length: Math.max(0, (w.choiceCount || 0)-1)}, (_, i) => `wrong ${i}`), explanation: 'An explanation.' })) });
   return { request, raw };
 }
 for (const language of ['de', 'en']) {

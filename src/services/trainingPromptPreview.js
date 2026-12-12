@@ -34,6 +34,7 @@ export function createTrainingPromptPreview(kind, mode, language, config) {
   if (!TRAINING_PROMPT_KINDS.some(item => item.id === kind)) throw new RangeError('Unknown prompt kind');
   if (kind === 'image') return { prompt: buildWordImagePrompt(language), request: null };
   const sample = examples[language];
+  const sampleTypes = ['gap', 'definition', 'definition', 'gap'];
   const words = sample.map(([term, partOfSpeech], index) => ({ id: `example-${index + 1}`, term, partOfSpeech, tags: [], questions: [] }));
   const request = makeManualTrainingRequest(words, {
     ...presetRequestOptions(mode, config), language, requestId: 'example-training'
@@ -47,8 +48,9 @@ export function createTrainingPromptPreview(kind, mode, language, config) {
     language, type: request.type, answerMode: request.answerMode,
     questions: request.words.map((word, i) => {
       const [term, , gap, definition, incorrect] = sample[i];
-      const type = word.questionType || request.type;
-      return { wordId: word.id, mechanic: word.mechanic, prompt: type === 'gap' ? gap : definition,
+      const type = request.type === 'mixed' ? sampleTypes[i] : request.type;
+      return { wordId: word.id, mechanic: word.mechanic, ...(request.type === 'mixed' ? { questionType: type } : {}),
+        ...(word.mechanic === 'tiles' ? { tiles: { parts: term.match(/.{1,3}/gu), extras: ['xy', 'zz', 'qq'] } } : {}), prompt: type === 'gap' ? gap : definition,
         expectedAnswer: term, acceptedAlternatives: [], distractors: word.mechanic === 'standard' ? incorrect : [],
         explanation: language === 'en' ? 'Illustrative previous answer.' : 'Beispiel für eine frühere Antwort.' };
     })
