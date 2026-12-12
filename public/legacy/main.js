@@ -1,7 +1,7 @@
 'use strict';
 // Bridge for the React navigation. The old engine still owns the page contents.
 // Expose the library-aware entry point and the controller methods used by My Tests.
-window.languageTrainer = Object.freeze({ showTab, startAI: startLibraryAI, readTestLibrary, changeLibraryTest, practiceLibraryTest, reviewLibraryMistakes, readMistakeReview, startMistakeReview, aiRunActive: () => !!aiSession, hasPausedAI: () => !!pausedAI, prepareAIForReload: () => startedAt === null || pauseAIRound(), resumeAI: resumeAIRound, discardPausedAI, async aiTrainingSource() {
+window.languageTrainer = Object.freeze({ showTab, refreshDictionaryWords, startAI: startLibraryAI, readTestLibrary, changeLibraryTest, practiceLibraryTest, reviewLibraryMistakes, readMistakeReview, startMistakeReview, aiRunActive: () => !!aiSession, hasPausedAI: () => !!pausedAI, prepareAIForReload: () => startedAt === null || pauseAIRound(), resumeAI: resumeAIRound, discardPausedAI, async aiTrainingSource() {
   if (!db) throw new Error(uiText("Dictionary is not loaded yet."));
   const state = await dbOperation('dictionary', 'readonly', store => store.get('current'));
   if (!Array.isArray(state?.words)) throw new Error(uiText("Could not read the dictionary."));

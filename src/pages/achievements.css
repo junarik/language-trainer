@@ -15,3 +15,5 @@
 @keyframes achievement-enter {from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:translateY(0);}}
 @media(max-width:720px){.achievement-grid{grid-template-columns:1fr;}.achievement-card{padding:18px;}.achievements-art{width:80px;}}
 @media(prefers-reduced-motion:reduce){.achievement-card,.achievement-info{animation:none;transition:none;}.achievement-card:hover{transform:none;}}
+.achievement-card.achievement-platinum {background:linear-gradient(145deg,#fff,#eaf0f3);border-color:#d6e0e6;}
+.achievement-card.achievement-diamond {background:linear-gradient(145deg,#f3fbff,#e9eaff);border-color:#c9d6f1;}

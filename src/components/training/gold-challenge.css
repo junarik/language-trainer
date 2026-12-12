@@ -50,3 +50,7 @@
 @keyframes gold-load {0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
 @media (max-width:560px) {.library-gold-header{flex-wrap:wrap}.gold-challenge-panel{padding:14px}.gold-challenge-hero>.gold-medal-art{width:63px;height:72px}.gold-challenge-stats>div{padding:8px}.gold-switch strong{font-size:11px}}
 @media (prefers-reduced-motion:reduce) {.library-card.gold-unlocked,.library-detail-header.gold-unlocked,.gold-switch,.gold-switch.unlocked .gold-medal-art,.gold-reward,.reward-medal,.gold-loading span{animation:none;transition:none}.gold-loading span{width:100%}.gold-switch.unlocked:hover:not(:disabled){transform:none}}
+.word-medal-platinum::before { background:#758998; }
+.word-medal-platinum .word-medal-face { background:radial-gradient(circle,#fff 0 53%,#a7b9c6 56%,#e0e9ef 74%,#8c9fad 100%); border-color:#98abb9;color:#506778; }
+.word-medal-diamond::before { background:#6b73b9; }
+.word-medal-diamond .word-medal-face { background:radial-gradient(circle,#f1fbff 0 53%,#87b6d8 56%,#d1efff 74%,#789ccf 100%); border-color:#88acd0;color:#3d6baf; }

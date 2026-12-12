@@ -50,3 +50,31 @@
 @media(max-width:620px) { .assessment-grid,.assessment-bank-answer { grid-template-columns:1fr; } .assessment-art { width:90px; } .assessment-form,.assessment-section { padding:.9rem; } }
 @media(prefers-reduced-motion:reduce) { #aiAssessments *,#aiAssessments *::before,#aiAssessments *::after { animation:none!important; transition:none!important; } }
 .assessment-steps button[data-completed=true]:not([aria-current=step]) { border-color:#a8cec4; color:var(--assessment-accent); background:#f0faf6; }
+
+/* The app-wide nav icon rule is for the sidebar, not numbered exercise steps. */
+#aiAssessments .assessment-steps { border:0; margin:.4rem 0 0; gap:.4rem; flex-basis:100%; }
+#aiAssessments .assessment-steps button::before { content:none; display:none; }
+#aiAssessments .assessment-steps button { display:grid; place-items:center; min-height:36px; width:36px; height:36px; padding:0; gap:0; border-radius:10px; font-variant-numeric:tabular-nums; }
+#aiAssessments .assessment-steps button[aria-current=step] { background:#127e75; color:white; border-color:#127e75; }
+.assessment-test-toolbar { position:sticky; top:0; z-index:4; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.55rem; background:#fff; border:1px solid #dde7e6; border-radius:12px; padding:.75rem; margin-bottom:1rem; box-shadow:0 4px 14px #25494a09; }
+.assessment-test-meta { display:flex; align-items:center; flex-wrap:wrap; gap:.85rem; font-size:.9rem; font-weight:650; }
+.assessment-clock { color:#127e75; background:#e5f4ef; border-radius:8px; padding:.35rem .7rem; font-size:1.15rem; font-variant-numeric:tabular-nums; }
+.assessment-clock.urgent { color:#a22d36; background:#ffe9e8; }
+.assessment-option-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.55rem; }
+.assessment-duration-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.assessment-option-grid button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.25rem; padding:.8rem .35rem; min-height:64px; text-align:center; border-radius:12px; transition:background .18s,border-color .18s,transform .18s; }
+.assessment-option-grid button[aria-pressed=true] { border-color:#72b6a9; background:#e5f4ef; color:#127e75; }
+.assessment-option-grid button strong { font-size:1.2rem; }
+.assessment-option-grid button small { font-size:.78rem; font-weight:500; }
+.assessment-topic-grid button strong { font-size:.86rem; }
+.assessment-topic-grid button>span { font-size:1.25rem; }
+.assessment-reward-preview { display:flex; align-items:center; gap:.75rem; border:1px solid #dbe5e9; background:#f5f8fa; border-radius:12px; padding:.85rem; color:#394f62; }
+.assessment-reward-preview.diamond { background:linear-gradient(125deg,#f3fbff,#e9eaff); border-color:#b9c9ed; color:#365a91; }
+.assessment-reward-preview.platinum { background:linear-gradient(125deg,#f9fafb,#eaf0f3); border-color:#cddbe0; }
+.assessment-reward-preview p { margin:.25rem 0; font-size:.87rem; }
+.assessment-reward-preview small { font-size:.78rem; }
+.assessment-score .assessment-reward-preview strong { font-size:1rem; }
+.assessment-order>button { justify-self:start; }
+.assessment-order .assessment-built button,.assessment-order .assessment-chips button { min-height:38px; }
+@media(max-width:620px){.assessment-option-grid{gap:.35rem}.assessment-topic-grid{grid-template-columns:1fr}.assessment-test-toolbar{position:static}.assessment-steps{max-height:160px;overflow:auto}}
+.assessment-time-note { margin:0; color:#806127; font-size:.85rem; }

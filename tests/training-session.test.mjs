@@ -79,6 +79,7 @@ function runtime(language = 'de', settings = {}) {
     section('function snapshotAIRound (', 'let delayTimer'),
     section('async function finish (', '// Analytics are derived'),
     section('const WORKSPACE_KEY', 'let switchingLanguage = false'),
+    section('async function refreshDictionaryWords ()', 'function durationText ('),
     section('// Library persistence is separate from attempts;', '// Full backup import bridge:'),
   ].join('\n'));
   run('restoreDifficultySettings()');

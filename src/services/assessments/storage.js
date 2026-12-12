@@ -1,3 +1,4 @@
+import { awardAssessmentMedals } from './rewards.js';
 import { ASSESSMENT_KEY, validAssessment, validAssessmentLibrary } from './model.js';
 import { STUDY_DATABASES } from '../studyLanguage.js';
 const empty = () => ({ version: 1, assessments: [] });
@@ -16,7 +17,7 @@ async function access(language, mode, action) {
                 const library = saved.result ?? empty();
                 if (!validAssessmentLibrary(library, language))
                     throw new Error('Invalid saved assessments.');
-                result = action(library, dictionary.result?.words || [], store);
+                result = action(library, dictionary.result?.words || [], store, dictionary.result);
             }
             catch (e) {
                 failure = e;
@@ -34,6 +35,18 @@ export function mergeAssessment(library, a, expected) {
         throw new Error('Assessment changed in another tab. Reopen it and try again.');
     return { version: 1, assessments: [a, ...library.assessments.filter(x => x.id !== a.id)] };
 }
-export const saveAssessment = (a, expected) => access(a.language, 'readwrite', (library, words, store) => { const next = mergeAssessment(library, a, expected); store.put(next, ASSESSMENT_KEY); return next.assessments; });
+export function planAssessmentSave(library,words,a,expected,earnedAt=new Date().toISOString()) {
+    const next = mergeAssessment(library,a,expected);
+    const previous = library.assessments.find(x=>x.id===a.id);
+    const reward = a.timing && a.status==='graded' && previous?.status==='submitted'
+        ? awardAssessmentMedals(words,a,earnedAt) : {words,awarded:0};
+    return {library:next,...reward};
+}
+export const saveAssessment = (a, expected) => access(a.language, 'readwrite', (library, words, store, state) => {
+    const next = planAssessmentSave(library,words,a,expected);
+    if (next.awarded) store.put({...state,words:next.words},'current');
+    store.put(next.library,ASSESSMENT_KEY);
+    return next.library.assessments;
+});
 export const removeAssessment = (a) => access(a.language, 'readwrite', (library, words, store) => { if (library.assessments.find(x => x.id === a.id)?.revision !== a.revision)
     throw new Error('Assessment changed in another tab. Reopen it and try again.'); const next = { version: 1, assessments: library.assessments.filter(x => x.id !== a.id) }; store.put(next, ASSESSMENT_KEY); return next.assessments; });

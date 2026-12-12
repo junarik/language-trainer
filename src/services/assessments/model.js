@@ -1,3 +1,4 @@
+import { WORD_COUNTS, DURATIONS, TOPICS, deadline, validTiming, timedSections } from './policy.js';
 // Assessment material, progress and grading are independent of AI Training.
 export const ASSESSMENT_KEY = 'ai-assessments-v1';
 export const TYPES = Object.freeze({ matching: 'Word-to-Context Matching', ordering: 'Sentence Ordering', correction: 'Error Correction', gaps: 'Contextual Gap Filling', collocations: 'Collocations', transformation: 'Sentence Transformation', sentence: 'Sentence Writing', discrimination: 'Semantic Discrimination', situation: 'Situational Response', reading: 'Reading Comprehension', writing: 'Guided Writing' });
@@ -29,11 +30,17 @@ export function shuffled(values, random = Math.random) {
     }
     return out;
 }
-export function createAssessment({ id, language, topic, level, words, random = Math.random, now = new Date().toISOString() }) {
-    if (!Array.isArray(words) || words.length < 6 || words.length > 30 || typeof topic !== 'string')
+export function createAssessment({ id, language, topic, level, words, minutes, topicCategory, random = Math.random, now = new Date().toISOString() }) {
+    const timed = minutes !== undefined || topicCategory !== undefined;
+    if (!Array.isArray(words) || (timed ? !WORD_COUNTS.includes(words.length) || !DURATIONS.includes(minutes) || !Object.hasOwn(TOPICS, topicCategory) : words.length < 6 || words.length > 30) || typeof topic !== 'string')
         throw new Error('Invalid assessment settings.');
     const selected = words.map(w => ({ id: w.id, term: w.term }));
     const kinds = [EARLY[Math.floor(random() * EARLY.length)], 'gaps', 'collocations', 'transformation', 'sentence', 'discrimination', 'situation', FINAL[Math.floor(random() * FINAL.length)]];
+    if (timed) {
+        const assessment = {id, revision:1, language, topic:topic.trim(), topicCategory, level, createdAt:now, words:selected, sections:timedSections(selected,kinds,random), status:'preparing', timing:{minutes,startedAt:null,submittedAt:null,reason:null}};
+        if (!validAssessment(assessment,language)) throw new Error('Invalid assessment settings.');
+        return assessment;
+    }
     // Every selected word is assigned to a scored task, not just mentioned in a passage.
     const buckets = kinds.map(() => []), order = shuffled(selected, random);
     const priority = [1, 1, 0, 0, 2, 3, 4, 5, 6, 7, 7, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3];
@@ -109,25 +116,46 @@ function sameTokenOrder(answer, tokens) {
     const parts = normalized(answer).split(' '), flat = tokens.map(normalized);
     return parts.slice().sort().join('\u0000') === flat.slice().sort().join('\u0000');
 }
-export function validGrades(grades, section) {
-    return array(grades, section.material.items.length, section.material.items.length, g => keys(g, ['points', 'feedback']) && Number.isInteger(g.points) && g.points >= 0 && g.points <= 2 && text(g.feedback, 2000));
+export function validGrades(grades, section, timed = false) {
+    const perWord = timed && OPEN.includes(section.kind);
+    return array(grades, section.material.items.length, section.material.items.length, g => keys(g, perWord ? ['points','feedback','passedWordIds'] : ['points','feedback']) && Number.isInteger(g.points) && g.points >= 0 && g.points <= 2 && text(g.feedback,2000)) && (!perWord || grades.every((g,i) => {
+        const ids = section.material.items[i].wordIds;
+        return array(g.passedWordIds,0,ids.length,id=>ids.includes(id)) && unique(g.passedWordIds) && (g.points === 2 ? g.passedWordIds.length === ids.length : g.points === 0 ? !g.passedWordIds.length : g.passedWordIds.length < ids.length);
+    }));
 }
+export function missedGrade(section, timed) {
+    return {points:0,feedback:'Answer incomplete or missing.',...(timed && OPEN.includes(section.kind) ? {passedWordIds:[]} : {})};
+}
+export function gradeTimedSection(a,index,grades) {
+    const s = a.sections[index];
+    if (!validGrades(grades,s,!!a.timing)) throw new Error('Invalid assessment AI response.');
+    if (a.timing && !OPEN.includes(s.kind)) return closedGrades(s).map((g,i)=>answerReady(s,i,a.level)?g:missedGrade(s,true));
+    return a.timing ? grades.map((g,i)=>answerReady(s,i,a.level)?g:missedGrade(s,true)) : grades;
+}
+
 export function validAssessment(a, language) {
-    if (!keys(a, ['id', 'revision', 'language', 'topic', 'level', 'createdAt', 'words', 'sections', 'status']) || !text(a.id, 200) || !Number.isSafeInteger(a.revision) || a.revision < 1 || a.language !== language || !['de', 'en'].includes(language) || !text(a.topic, 600) || !LEVELS.includes(a.level) || !date(a.createdAt) || !array(a.words, 6, 30, w => keys(w, ['id', 'term']) && text(w.id, 200) && text(w.term, 300)) || !unique(a.words.map(w => w.id)) || !unique(a.words.map(w => termKey(w.term))) || !['preparing', 'ready', 'submitted', 'graded'].includes(a.status))
+    const timed = Object.hasOwn(a || {}, 'timing');
+    const fields = ['id','revision','language','topic','level','createdAt','words','sections','status'];
+    if (timed) fields.push('timing','topicCategory');
+    if (!keys(a, fields) || (timed && (!validTiming(a.timing,a.status) || !Object.hasOwn(TOPICS,a.topicCategory))) || !text(a.id, 200) || !Number.isSafeInteger(a.revision) || a.revision < 1 || a.language !== language || !['de', 'en'].includes(language) || !text(a.topic, 600) || !LEVELS.includes(a.level) || !date(a.createdAt) || !array(a.words, timed ? 60 : 6, timed ? 180 : 30, w => keys(w, ['id', 'term']) && text(w.id, 200) && text(w.term, 300)) || !unique(a.words.map(w => w.id)) || !unique(a.words.map(w => termKey(w.term))) || !['preparing', 'ready', 'submitted', 'graded'].includes(a.status))
         return false;
+    if (timed && !WORD_COUNTS.includes(a.words.length)) return false;
     const ids = a.words.map(w => w.id);
-    if (!array(a.sections, 8, 8, (s) => keys(s, ['kind', 'wordIds', 'material', 'answers', 'grades']) && Object.hasOwn(TYPES, s.kind) && validWordIds(s.wordIds, ids) && object(s.answers) && (s.material === null ? Object.keys(s.answers).length === 0 && s.grades === null : validMaterial(s.material, s) && Object.entries(s.answers).every(([i, v]) => /^(0|[1-9]\d*)$/.test(i) && Number(i) < s.material.items.length && typeof v === 'string' && v.length <= 12000) && (s.grades === null || validGrades(s.grades, s)))))
+    if (!array(a.sections, 8, timed ? 40 : 8, (s) => keys(s, ['kind', 'wordIds', 'material', 'answers', 'grades']) && Object.hasOwn(TYPES, s.kind) && validWordIds(s.wordIds, ids) && object(s.answers) && (s.material === null ? Object.keys(s.answers).length === 0 && s.grades === null : validMaterial(s.material, s) && Object.entries(s.answers).every(([i, v]) => /^(0|[1-9]\d*)$/.test(i) && Number(i) < s.material.items.length && typeof v === 'string' && v.length <= 12000) && (s.grades === null || validGrades(s.grades, s, timed)))))
         return false;
     const kinds = a.sections.map(s => s.kind);
-    if (!EARLY.includes(kinds[0]) || kinds.slice(1, 7).join() !== 'gaps,collocations,transformation,sentence,discrimination,situation' || !FINAL.includes(kinds[7]) || !ids.every(id => a.sections.some(s => s.wordIds.includes(id))))
-        return false;
+    const groups = kinds.filter((k,i)=>i===0||k!==kinds[i-1]);
+    if (!EARLY.includes(groups[0]) || groups.slice(1,7).join() !== 'gaps,collocations,transformation,sentence,discrimination,situation' || !FINAL.includes(groups[7]) || groups.length !== 8 || !ids.every(id=>a.sections.some(s=>s.wordIds.includes(id)))) return false;
+    if (timed && (!unique(a.sections.flatMap(s=>s.wordIds)) || a.sections.some(s=>s.wordIds.length > (['situation','reading','writing'].includes(s.kind) ? 3 : OPEN.includes(s.kind) ? 6 : 10)) || kinds.filter(k=>FINAL.includes(k)).length!==1)) return false;
+    if (timed && a.sections.some(s=>s.grades?.some((g,i)=>!answerReady(s,i,a.level) ? g.points!==0 : !OPEN.includes(s.kind) && g.points!==closedGrades(s)[i].points))) return false;
     if (a.status === 'preparing')
         return a.sections.some(s => !s.material) && a.sections.every((s, i) => s.grades === null && !Object.keys(s.answers).length && (!s.material || a.sections.slice(0, i).every(p => p.material)));
     if (a.sections.some(s => !s.material))
         return false;
     if (a.status === 'ready')
-        return a.sections.every(s => s.grades === null);
-    if (!a.sections.every(s => s.material.items.every((_, i) => answerReady(s, i, a.level))))
+        return a.sections.every(s => s.grades === null && (!timed || a.timing.startedAt !== null || !Object.keys(s.answers).length));
+    const allAnswered = a.sections.every(s => s.material.items.every((_, i) => answerReady(s, i, a.level)));
+    if ((!timed && !allAnswered) || (timed && (a.timing.reason === 'complete' && !allAnswered || a.timing.reason === 'early' && allAnswered)))
         return false;
     return a.status === 'graded' ? a.sections.every(s => s.grades !== null) : a.sections.some(s => s.grades === null);
 }
@@ -166,12 +194,24 @@ export function updateAssessment(a, action) {
         if (nextMaterial(next) < 0)
             next.status = 'ready';
     }
-    else if (action.kind === 'answers' && a.status === 'ready' && object(action.answers) && next.sections[index])
+    else if (action.kind === 'start' && a.timing && a.status === 'ready' && !a.timing.startedAt)
+        next.timing.startedAt = new Date(action.now ?? Date.now()).toISOString();
+    else if (action.kind === 'answers' && a.status === 'ready' && (!a.timing || a.timing.startedAt) && object(action.answers) && next.sections[index])
         next.sections[index].answers = action.answers;
-    else if (action.kind === 'submit' && a.status === 'ready' && a.sections.every(s => s.material.items.every((_, i) => answerReady(s, i, a.level))))
+    else if (action.kind === 'draft' && a.status === 'ready' && (!a.timing || a.timing.startedAt) && object(action.answers)) {
+        if (Object.keys(action.answers).some(i=>!/^(0|[1-9]\d*)$/.test(i)||!next.sections[i])) throw new Error('Invalid assessment progress.');
+        for (const [i,answers] of Object.entries(action.answers)) next.sections[i].answers = answers;
+    }
+    else if (action.kind === 'submit' && a.status === 'ready' && (a.timing?.startedAt || !a.timing && a.sections.every(s=>s.material.items.every((_,i)=>answerReady(s,i,a.level))))) {
+        if (a.timing) {
+            const now = action.now ?? Date.now();
+            next.timing.submittedAt = new Date(now).toISOString();
+            next.timing.reason = now >= deadline(a) ? 'timeout' : a.sections.every(s=>s.material.items.every((_,i)=>answerReady(s,i,a.level))) ? 'complete' : 'early';
+        }
         next.status = 'submitted';
-    else if (action.kind === 'grade' && a.status === 'submitted' && index === nextGrade(a) && validGrades(action.data, a.sections[index])) {
-        next.sections[index].grades = action.data;
+    }
+    else if (action.kind === 'grade' && a.status === 'submitted' && index === nextGrade(a) && validGrades(action.data, a.sections[index], !!a.timing)) {
+        next.sections[index].grades = gradeTimedSection(a,index,action.data);
         if (nextGrade(next) < 0)
             next.status = 'graded';
     }

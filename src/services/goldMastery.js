@@ -2,9 +2,13 @@
 export const LIBRARY_KEY = 'ai-test-library-v1';
 export const stageOf = snapshot => snapshot?.stage === 'gold' ? 'gold' : 'standard';
 export const medalKind = queue => queue.every(w => w.q.autoMechanic === 'typed') ? 'written' : 'standard';
-export const MEDAL_TYPES = Object.freeze([
+export const GOLD_MEDAL_TYPES = Object.freeze([
   Object.freeze({kind:'standard', label:'Standard Gold', symbol:'★', mode:'Standard Practice', description:'Complete Standard Practice with 100% exact answers, then complete its Gold Challenge with 100% on new questions.'}),
   Object.freeze({kind:'written', label:'Written Gold', symbol:'✎', mode:'Written Recall', description:'Complete Written Recall with 100% exact answers, then complete its Gold Challenge with 100% typed answers on new questions.'}),
+]);
+export const MEDAL_TYPES = Object.freeze([...GOLD_MEDAL_TYPES,
+  Object.freeze({kind:'platinum',label:'Platinum',symbol:'✧',mode:'AI Assessments',description:'Earn Platinum for vocabulary you pass in a timed assessment when Diamond requirements are not met.'}),
+  Object.freeze({kind:'diamond',label:'Diamond',symbol:'◆',mode:'AI Assessments',description:'Choose at least 120 words and 45 minutes, submit all required answers before time runs out, and pass the individual word.'}),
 ]);
 export const medalLabel = kind => MEDAL_TYPES.find(m => m.kind === kind)?.label;
 // Keep only a non-playable identity for history and backup recovery. The

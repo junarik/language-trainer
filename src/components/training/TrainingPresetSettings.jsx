@@ -3,15 +3,16 @@ import { uiText } from '../../i18n/index.js';
 import { AI_TYPES, AI_MODES, AI_PERIODS, AI_MAX_WORDS, DEFAULT_AI_CHOICE_COUNT } from '../../services/aiTraining.js';
 import { TRAINING_PRESETS, readPresets, savePreset, normalizePreset } from '../../services/trainingPresets.js';
 import TrainingArtwork from './TrainingArtwork.jsx';
+import TrainingPromptExplorer from './TrainingPromptExplorer.jsx';
 
-function PresetForm({ preset, initial }) {
+function PresetForm({ preset, initial, onSave }) {
   const [draft, setDraft] = useState(initial);
   const [status, setStatus] = useState('');
   const [error, setError] = useState(false);
   const update = (key, value) => { setDraft(old => ({ ...old, [key]: value })); setStatus(''); setError(false); };
   const valid = Number.isInteger(draft.count) && draft.count >= 1 && draft.count <= AI_MAX_WORDS;
   function persist(value) {
-    try { setDraft(savePreset(preset.id, value)); setStatus(uiText('Saved.')); setError(false); }
+    try { const saved = savePreset(preset.id, value); setDraft(saved); onSave(preset.id, saved); setStatus(uiText('Saved.')); setError(false); }
     catch { setStatus(uiText('Could not save settings in this browser.')); setError(true); }
   }
   const select = (key, label, options) => <label>{label}<select value={draft[key]} onChange={e => update(key, e.target.value)}>{Object.entries(options).map(([v, text]) => <option key={v} value={v}>{text}</option>)}</select></label>;
@@ -28,8 +29,10 @@ function PresetForm({ preset, initial }) {
   </form>;
 }
 export default function TrainingPresetSettings() {
-  const [initial] = useState(readPresets);
+  const [initial, setInitial] = useState(readPresets);
   const [selected, setSelected] = useState('new');
+  const selectedPreset = TRAINING_PRESETS.find(p => p.id === selected);
+  const onSave = (id, value) => setInitial(old => ({ ...old, [id]: value }));
   return <div className="training-preferences" id="trainingPreferences">
     <div className="settings-mode-grid" role="group" aria-label={uiText('Training mode')}>
       {TRAINING_PRESETS.map(p => <button key={p.id} type="button"
@@ -47,7 +50,8 @@ export default function TrainingPresetSettings() {
     {TRAINING_PRESETS.map(p => <div key={p.id} id={`settings-mode-${p.id}`} hidden={selected !== p.id} className="card settings-mode-panel">
       <h3>{uiText(p.name)}</h3>
       <p className="muted">{uiText('Customize each mode once. Preferences apply to both study languages.')}</p>
-      <PresetForm preset={p} initial={initial[p.id]} />
+      <PresetForm preset={p} initial={initial[p.id]} onSave={onSave} />
     </div>)}
+    <TrainingPromptExplorer mode={selected} modeName={selectedPreset.name} config={initial[selected]} />
   </div>;
 }

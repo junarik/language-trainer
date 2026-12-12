@@ -537,19 +537,33 @@ function setWriteBusy (value) {
   for (const node of document.querySelectorAll('main,dialog'))
     node.inert = value
 }
-async function save (next = words) {
+// Delete against the latest dictionary, not a cached array that may predate new medals.
+async function deleteDictionaryWord (id) {
   if (writeBusy) return false
   setWriteBusy(true)
   try {
-    await writeDictionary(next)
+    words = await new Promise((resolve, reject) => {
+      const tx = db.transaction('dictionary', 'readwrite'), store = tx.objectStore('dictionary')
+      const request = store.get('current')
+      let next
+      request.onsuccess = () => {
+        const state = request.result
+        if (!Array.isArray(state?.words)) { tx.abort(); return }
+        next = state.words.filter(word => word.id !== id)
+        store.put({...state, words: next}, 'current')
+      }
+      tx.oncomplete = () => resolve(next)
+      tx.onabort = () => reject(tx.error || new Error('Could not delete word.'))
+    })
     $('storageWarning').hidden = true
     return true
-  } catch (err) {
-    storageFailure(err)
-    return false
-  } finally {
-    setWriteBusy(false)
-  }
+  } catch (err) { storageFailure(err); return false }
+  finally { setWriteBusy(false) }
+}
+async function refreshDictionaryWords () {
+  if (!db) return
+  const state = await dbOperation('dictionary', 'readonly', store => store.get('current'))
+  if (Array.isArray(state?.words)) { words = state.words; render() }
 }
 function durationText (ms) {
   const secs = Math.floor(Math.max(0, ms) / 1000),
@@ -942,9 +956,7 @@ function render () {
         async () => {
           const warning = w.questions.length ? " " + uiText("The saved context ({0} questions) will be deleted with the word. Learning history will remain.", w.questions.length) : ''
           if (!confirm(uiText("Delete “{0}”?{1}", w.term, warning))) return
-          const next = words.filter(x => x.id !== w.id)
-          if (!(await save(next))) return
-          words = next
+          if (!(await deleteDictionaryWord(w.id))) return
           render()
         },
         'danger'

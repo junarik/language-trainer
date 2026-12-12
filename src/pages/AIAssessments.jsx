@@ -1,51 +1,209 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {uiLocale,uiText} from '../i18n/index.js';
 import {readStudyLanguage} from '../services/studyLanguage.js';
-import {MEDAL_TYPES} from '../services/goldMastery.js';
 import {chatgptStatus,generateWithChatGPT} from '../services/chatgptConnection.js';
-import {TYPES,LEVELS,OPEN,eligibleWords,dateKey,shuffled,createAssessment,nextMaterial,nextGrade,validMaterial,validGrades,parseResponse,updateAssessment,closedGrades,answerReady,assessmentScore} from '../services/assessments/model.js';
+import {TYPES,OPEN,eligibleWords,shuffled,createAssessment,nextMaterial,nextGrade,validMaterial,validGrades,parseResponse,updateAssessment,closedGrades,answerReady,assessmentScore,missedGrade} from '../services/assessments/model.js';
+import {WORD_COUNTS,DURATIONS,TOPICS,medalCeiling,medalForSubmission,deadline,secondsLeft} from '../services/assessments/policy.js';
+import {passedAssessmentWords} from '../services/assessments/rewards.js';
 import {materialPrompt,gradePrompt} from '../services/assessments/prompts.js';
 import {readAssessments,saveAssessment,removeAssessment} from '../services/assessments/storage.js';
 import AssessmentSection from '../components/assessments/AssessmentSection.jsx';
+import AssessmentSetup,{defaultSetup,rewardName} from '../components/assessments/AssessmentSetup.jsx';
 import './ai-assessments.css';
 
 const statusLabels={preparing:'Preparing assessment',ready:'Ready / in progress',submitted:'Awaiting grading',graded:'Assessment complete'};
+const checkpointKey=a=>`assessment-draft:${a.language}:${a.id}`;
+const answersFrom=a=>Object.fromEntries(a.sections.map((s,i)=>[i,{...s.answers}]));
+function isDirty(a,draft){return a?.status==='ready'&&a.sections.some((s,i)=>JSON.stringify(s.answers)!==JSON.stringify(draft[i]||{}));}
+function readDraft(a){
+  const saved=answersFrom(a);
+  if(a.status!=='ready'||!a.timing?.startedAt)return saved;
+  try{
+    const cached=JSON.parse(localStorage.getItem(checkpointKey(a))||'null');
+    if(cached?.revision===a.revision&&cached.startedAt===a.timing.startedAt){
+      // Validate recovered input using the same schema as durable progress.
+      updateAssessment(a,{kind:'draft',answers:cached.answers});
+      return cached.answers;
+    }
+  }catch{}
+  return saved;
+}
+function clearCheckpoint(a){try{localStorage.removeItem(checkpointKey(a));}catch{}}
+function clockText(seconds){return `${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;}
 function Artwork(){return <svg className="assessment-art" viewBox="0 0 160 110" aria-hidden="true"><ellipse cx="82" cy="99" rx="54" ry="6" fill="#d5e5e5"/><rect x="39" y="12" width="84" height="84" rx="15" fill="#d9eee9" transform="rotate(7 81 54)"/><rect x="29" y="11" width="86" height="84" rx="13" fill="#fff" stroke="#80c0b4" strokeWidth="2"/><rect x="48" y="5" width="48" height="15" rx="7" fill="#197f78"/><g fill="none" stroke="#168b80" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><path d="m42 36 5 5 9-11m-14 28 5 5 9-11m-14 28 5 5 9-11"/><path d="M66 36h34M66 58h25M66 80h34" stroke="#bddbd5"/></g><path d="m111 78 21-45 10 5-21 45-10 7z" fill="#e6b44d"/><path d="m111 78 10 5-10 7z" fill="#7d6843"/><path d="M135 12v16m-8-8h16M15 68v12m-6-6h12" stroke="#d5a540" strokeWidth="2.5" strokeLinecap="round"/></svg>;}
 export default function AIAssessments(){
   const language=readStudyLanguage();
-  const [data,setData]=useState(null),[selected,setSelected]=useState(null),[topic,setTopic]=useState(''),[level,setLevel]=useState('B1'),[from,setFrom]=useState(''),[to,setTo]=useState(''),[medals,setMedals]=useState(MEDAL_TYPES.map(m=>m.kind)),[count,setCount]=useState(12),[index,setIndex]=useState(0),[draft,setDraft]=useState({}),[busy,setBusy]=useState(''),[error,setError]=useState('');
-  const operation=useRef(null),readToken=useRef(0),draftRef=useRef({}),currentRef=useRef(null);
-  const current=data?.assessments.find(a=>a.id===selected);currentRef.current=current;
-  const eligible=eligibleWords(data?.words||[],{from,to,medals});
-  useEffect(()=>{if(eligible.length>=6&&Number(count)>eligible.length)setCount(eligible.length);},[eligible.length]);
+  const [data,setData]=useState(null),[selected,setSelected]=useState(null),[settings,setSettings]=useState(defaultSetup);
+  const [index,setIndex]=useState(0),[draft,setDraft]=useState({}),[busy,setBusy]=useState(''),[error,setError]=useState(''),[now,setNow]=useState(Date.now);
+  const operation=useRef(null),readToken=useRef(0),draftRef=useRef({}),currentRef=useRef(null),expiryAttempt=useRef(null);
+  const current=data?.assessments.find(a=>a.id===selected);
+  currentRef.current=current;
+  const eligible=eligibleWords(data?.words||[],settings);
+  const dirty=isDirty(current,draft);
+  const waitingToStart=current?.status==='ready'&&current.timing&&!current.timing.startedAt;
+  const timeLeft=current?.status==='ready'?secondsLeft(current,now):null;
+  const timedOut=timeLeft===0;
+  const total=current?.sections.length||0;
   function setAnswers(value){draftRef.current=value;setDraft(value);}
-  async function refresh(){const token=++readToken.current;try{const next=await readAssessments(language);if(token===readToken.current&&!operation.current){const old=currentRef.current, updated=next.assessments.find(a=>a.id===old?.id);
-      if(old&&updated?.revision!==old.revision){const dirty=old.status==='ready'&&old.sections.some((s,i)=>JSON.stringify(s.answers)!==JSON.stringify(draftRef.current[i]||{}));if(dirty){setError('Assessment changed in another tab. Save a copy of your answers before reopening.');return;}select(updated);}
-      setData(next);setError('');}}catch(e){if(token===readToken.current)setError(e.message);}}
-  useEffect(()=>{const onTab=e=>{if(e.detail==='aiAssessments')refresh();else{readToken.current++;operation.current?.abort();const a=currentRef.current;if(a?.status==='ready'&&!operation.current&&a.sections.some((s,i)=>JSON.stringify(s.answers)!==JSON.stringify(draftRef.current[i]||{})))run(uiText('Saving progress…'),()=>saveDraft(a));}};window.addEventListener('trainer:tab',onTab);if(!document.getElementById('aiAssessments')?.hidden)refresh();return()=>{readToken.current++;operation.current?.abort();window.removeEventListener('trainer:tab',onTab);};},[language]);
-  function select(a){setSelected(a?.id??null);setIndex(0);setAnswers(a?Object.fromEntries(a.sections.map((s,i)=>[i,{...s.answers}])):{});setError('');}
-  async function persist(a,expected){const list=await saveAssessment(a,expected);setData(d=>({...d,assessments:list}));return a;}
-  async function run(label,fn){if(operation.current)return;const ctrl=new AbortController();operation.current=ctrl;setBusy(label);setError('');try{await fn(ctrl.signal);}catch(e){if(!ctrl.signal.aborted)setError(e.message);}finally{if(operation.current===ctrl){operation.current=null;setBusy('');}}}
-  async function prepare(a,signal){const status=await chatgptStatus(signal);signal.throwIfAborted();if(!status.connected)throw new Error('Connect ChatGPT in Settings first.');let n;while((n=nextMaterial(a))!==-1){signal.throwIfAborted();setBusy(uiText('Preparing section {0} of {1}',n+1,8));const requestId=crypto.randomUUID();const raw=await generateWithChatGPT(materialPrompt(a,n,requestId),status.activeId,signal);signal.throwIfAborted();const material=parseResponse(raw,requestId,n,v=>validMaterial(v,a.sections[n]));material.bank=shuffled(material.bank);if(a.sections[n].kind==='ordering')material.items.forEach(item=>{item.tokens=shuffled(item.tokens);});a=await persist(updateAssessment(a,{kind:'material',index:n,data:material}),a.revision);}}
-  function create(e){e.preventDefault();run(uiText('Preparing assessment'),async signal=>{if(!topic.trim()||eligible.length<6||!Number.isInteger(Number(count))||Number(count)<6||Number(count)>30||Number(count)>eligible.length||(from&&to&&from>to))throw new Error('Choose 6–30 eligible words and a valid date range.');const a=createAssessment({id:crypto.randomUUID(),language,topic,level,words:shuffled(eligible).slice(0,Number(count))});await persist(a,0);select(a);await prepare(a,signal);});}
-  async function saveDraft(a){for(let i=0;i<a.sections.length;i++){const answers=draftRef.current[i]||{};if(JSON.stringify(answers)!==JSON.stringify(a.sections[i].answers))a=await persist(updateAssessment(a,{kind:'answers',index:i,answers:{...answers}}),a.revision);}return a;}
+  function select(a){setSelected(a?.id??null);currentRef.current=a;setIndex(0);setAnswers(a?readDraft(a):{});setError('');setNow(Date.now());}
+  async function refresh(){
+    const token=++readToken.current;
+    try{
+      const next=await readAssessments(language);
+      if(token!==readToken.current||operation.current)return;
+      const old=currentRef.current,updated=next.assessments.find(a=>a.id===old?.id);
+      if(old&&updated?.revision!==old.revision){
+        if(isDirty(old,draftRef.current)){setError('Assessment changed in another tab. Save a copy of your answers before reopening.');return;}
+        select(updated);
+      }
+      setData(next);setError('');
+    }catch(e){if(token===readToken.current)setError(e.message);}
+  }
+  async function persist(a,expected){
+    const list=await saveAssessment(a,expected);
+    currentRef.current=a;
+    setData(d=>({...d,assessments:list}));
+    return a;
+  }
+  async function run(label,fn){
+    if(operation.current)return;
+    const ctrl=new AbortController();operation.current=ctrl;setBusy(label);setError('');
+    try{await fn(ctrl.signal);}catch(e){if(!ctrl.signal.aborted)setError(e.message);}
+    finally{if(operation.current===ctrl){operation.current=null;setBusy('');}}
+  }
+  async function prepare(a,signal){
+    const status=await chatgptStatus(signal);signal.throwIfAborted();
+    if(!status.connected)throw new Error('Connect ChatGPT in Settings first.');
+    let n;
+    while((n=nextMaterial(a))!==-1){
+      signal.throwIfAborted();setBusy(uiText('Preparing section {0} of {1}',n+1,a.sections.length));
+      const requestId=crypto.randomUUID();
+      const raw=await generateWithChatGPT(materialPrompt(a,n,requestId),status.activeId,signal);
+      signal.throwIfAborted();
+      const material=parseResponse(raw,requestId,n,v=>validMaterial(v,a.sections[n]));
+      material.bank=shuffled(material.bank);
+      if(a.sections[n].kind==='ordering')material.items.forEach(item=>{item.tokens=shuffled(item.tokens);});
+      a=await persist(updateAssessment(a,{kind:'material',index:n,data:material}),a.revision);
+    }
+  }
+  function create(e){
+    e.preventDefault();run(uiText('Preparing assessment'),async signal=>{
+      const {count,minutes,category,topic,detail,level,from,to}=settings;
+      if(!WORD_COUNTS.includes(count)||count>eligible.length||!DURATIONS.includes(minutes)||!TOPICS[category]?.includes(topic)||(from&&to&&from>to))throw new Error('Choose an available word count and a valid date range.');
+      const a=createAssessment({id:crypto.randomUUID(),language,topic:[topic,detail.trim()].filter(Boolean).join(' — '),topicCategory:category,level,minutes,words:shuffled(eligible).slice(0,count)});
+      await persist(a,0);select(a);await prepare(a,signal);
+    });
+  }
+  async function saveDraft(a){
+    if(!isDirty(a,draftRef.current))return a;
+    const answers=structuredClone(draftRef.current);
+    const next=await persist(updateAssessment(a,{kind:'draft',answers}),a.revision);
+    clearCheckpoint(a);return next;
+  }
+  function changeAnswer(i,value){
+    const a=currentRef.current;
+    if(operation.current||a?.status!=='ready'||a.timing&&(!a.timing.startedAt||Date.now()>=deadline(a)))return;
+    const next={...draftRef.current,[index]:{...draftRef.current[index],[i]:value}};
+    setAnswers(next);
+    if(a.timing)try{localStorage.setItem(checkpointKey(a),JSON.stringify({revision:a.revision,startedAt:a.timing.startedAt,answers:next}));}catch{setError('Could not save the local draft. Use Save progress before leaving.');}
+  }
   function jump(n){run(uiText('Saving progress…'),async()=>{if(current.status==='ready')await saveDraft(current);setIndex(n);});}
-  async function grade(a,signal){let status;let n;while((n=nextGrade(a))!==-1){signal.throwIfAborted();setBusy(uiText('Grading section {0} of {1}',n+1,8));const s=a.sections[n];let grades;if(OPEN.includes(s.kind)){if(!status){status=await chatgptStatus(signal);if(!status.connected)throw new Error('Connect ChatGPT in Settings first.');}const id=crypto.randomUUID();const raw=await generateWithChatGPT(gradePrompt(a,n,id,uiLocale),status.activeId,signal);signal.throwIfAborted();grades=parseResponse(raw,id,n,v=>validGrades(v,s));}else grades=closedGrades(s);a=await persist(updateAssessment(a,{kind:'grade',index:n,data:grades}),a.revision);}}
-  function submit(){run(uiText('Submitting assessment…'),async signal=>{let a=await saveDraft(current);const incomplete=a.sections.findIndex(s=>s.material.items.some((_,i)=>!answerReady(s,i,a.level)));if(incomplete>=0){setIndex(incomplete);throw new Error('Complete every answer and meet the minimum word counts before submitting.');}if(!window.confirm(uiText('Submit for grading? Answers can no longer be changed.')))return;a=await persist(updateAssessment(a,{kind:'submit'}),a.revision);await grade(a,signal);});}
+  async function grade(a,signal){
+    let status,n;
+    while((n=nextGrade(a))!==-1){
+      signal.throwIfAborted();setBusy(uiText('Grading section {0} of {1}',n+1,a.sections.length));
+      const s=a.sections[n];let grades;
+      if(OPEN.includes(s.kind)){
+        if(a.timing&&s.material.items.every((_,i)=>!answerReady(s,i,a.level)))grades=s.material.items.map(()=>missedGrade(s,true));
+        else{
+          if(!status){status=await chatgptStatus(signal);signal.throwIfAborted();if(!status.connected)throw new Error('Connect ChatGPT in Settings first.');}
+          const id=crypto.randomUUID();
+          const raw=await generateWithChatGPT(gradePrompt(a,n,id,uiLocale),status.activeId,signal);
+          signal.throwIfAborted();grades=parseResponse(raw,id,n,v=>validGrades(v,s,!!a.timing));
+        }
+      }else grades=closedGrades(s);
+      a=await persist(updateAssessment(a,{kind:'grade',index:n,data:grades}),a.revision);
+    }
+    if(a.timing){
+      // The durable award and final grade have already committed atomically.
+      try{await window.languageTrainer?.refreshDictionaryWords();const latest=await readAssessments(language);setData(latest);}catch(e){setError(e.message);}
+    }
+  }
+  function submit(automatic=false){
+    const original=currentRef.current;
+    if(operation.current||original?.status!=='ready'||original.timing&&!original.timing.startedAt)return;
+    const incomplete=original.sections.findIndex((s,i)=>s.material.items.some((_,j)=>!answerReady({...s,answers:draftRef.current[i]||{}},j,original.level)));
+    if(!original.timing&&incomplete>=0){setIndex(incomplete);setError('Complete every answer and meet the minimum word counts before submitting.');return;}
+    if(!automatic&&!(original.timing&&Date.now()>=deadline(original))&&!window.confirm(uiText(incomplete>=0?'Submit unfinished work? Only Platinum is available for passed words.':'Submit for grading? Answers can no longer be changed.')))return;
+    const submittedAt=Date.now();
+    run(uiText('Submitting assessment…'),async signal=>{
+      let a=await saveDraft(original);
+      a=await persist(updateAssessment(a,{kind:'submit',now:submittedAt}),a.revision);
+      clearCheckpoint(a);
+      if(!signal.aborted&&!document.getElementById('aiAssessments')?.hidden)await grade(a,signal);
+    });
+  }
+  // The clock is wall time, not component lifetime. Closing a tab does not reset it.
+  useEffect(()=>{
+    if(current?.status!=='ready'||!current.timing?.startedAt)return;
+    const tick=()=>setNow(Date.now());tick();
+    const timer=setInterval(tick,1000);window.addEventListener('focus',tick);
+    return()=>{clearInterval(timer);window.removeEventListener('focus',tick);};
+  },[current?.id,current?.status,current?.timing?.startedAt]);
+  useEffect(()=>{if(timedOut&&!busy&&current?.status==='ready'&&expiryAttempt.current!==current.id){expiryAttempt.current=current.id;submit(true);}},[timedOut,busy,current?.id,current?.status]);
+  useEffect(()=>{
+    const onTab=e=>{
+      if(e.detail==='aiAssessments')refresh();
+      else{
+        readToken.current++;operation.current?.abort();
+        const a=currentRef.current;
+        if(isDirty(a,draftRef.current)&&!operation.current)run(uiText('Saving progress…'),()=>saveDraft(a));
+      }
+    };
+    window.addEventListener('trainer:tab',onTab);
+    if(!document.getElementById('aiAssessments')?.hidden)refresh();
+    return()=>{readToken.current++;operation.current?.abort();window.removeEventListener('trainer:tab',onTab);};
+  },[language]);
+  useEffect(()=>{
+    if(!dirty)return;
+    const warn=e=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);
+    return()=>window.removeEventListener('beforeunload',warn);
+  },[dirty]);
+  function back(){if(dirty)run(uiText('Saving progress…'),async()=>{await saveDraft(current);select(null);});else select(null);}
+  function start(){run(uiText('Saving progress…'),async()=>{await persist(updateAssessment(current,{kind:'start'}),current.revision);setNow(Date.now());});}
   const readyCount=current?.sections.filter(s=>s.material).length||0,gradedCount=current?.sections.filter(s=>s.grades).length||0;
   const answeredCount=current?.status==='ready'?current.sections.filter((s,i)=>s.material.items.every((_,j)=>answerReady({...s,answers:draft[i]||{}},j,current.level))).length:0;
-  const dirty=current?.status==='ready'&&current.sections.some((s,i)=>JSON.stringify(s.answers)!==JSON.stringify(draft[i]||{}));
-  function back(){if(dirty){run(uiText('Saving progress…'),async()=>{await saveDraft(current);select(null);});}else select(null);}
-  useEffect(()=>{if(!dirty)return;const warn=e=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[dirty]);
+  const reward=current?.status==='graded'&&current.timing?medalForSubmission(current):null;
+  const progress=current?.status==='submitted'||current?.status==='graded'?gradedCount:current?.status==='ready'?answeredCount:readyCount;
   return <section id="aiAssessments" role="tabpanel" aria-labelledby="aiAssessmentsTab" hidden>
     <header className="assessment-hero"><div><span className="assessment-kicker">{language.toUpperCase()} · {uiText('Apply your knowledge')}</span><h2 className="workspace-page-title">{uiText('AI Assessments')}</h2><p>{uiText('Put your earned vocabulary to work in real contexts.')}</p></div><Artwork/></header>
     {error&&<div className="library-error" role="alert">{uiText(error)} <button type="button" disabled={!!busy} onClick={refresh}>{uiText('Refresh')}</button></div>}
     {busy&&<div className="card assessment-busy" role="status"><span className="assessment-spinner" aria-hidden="true"/>{busy}<button type="button" disabled={busy===uiText('Saving progress…')||busy===uiText('Submitting assessment…')} onClick={()=>operation.current?.abort()}>{uiText('Cancel')}</button></div>}
     {!data?(!error&&<p role="status">{uiText('Loading assessments…')}</p>):!current?<>
-      <form className="card assessment-form" onSubmit={create}><h3>{uiText('Create an assessment')}</h3><p className="muted">{uiText('Choose vocabulary by the date its medal was earned.')}</p><fieldset><legend>{uiText('Achievements')}</legend><div className="assessment-chips">{MEDAL_TYPES.map(m=><button type="button" key={m.kind} aria-pressed={medals.includes(m.kind)} disabled={!!busy} onClick={()=>setMedals(v=>v.includes(m.kind)?v.filter(x=>x!==m.kind):[...v,m.kind])}>{m.symbol} {uiText(m.label)}</button>)}</div></fieldset><div className="assessment-grid"><label>{uiText('From date')}<input type="date" value={from} max={to||dateKey(Date.now())} disabled={!!busy} onChange={e=>setFrom(e.target.value)}/></label><label>{uiText('To date')}<input type="date" value={to} min={from||undefined} max={dateKey(Date.now())} disabled={!!busy} onChange={e=>setTo(e.target.value)}/></label><label>{uiText('Number of words')}<input type="number" min="6" max={Math.max(6,Math.min(30,eligible.length))} value={count} disabled={!!busy} onChange={e=>setCount(e.target.value)} required/></label><label>{uiText('Language level')}<select value={level} disabled={!!busy} onChange={e=>setLevel(e.target.value)}>{LEVELS.map(l=><option key={l}>{l}</option>)}</select></label></div><div className="assessment-available">{uiText('{0} eligible words',eligible.length)} · {uiText('At least 6 words are required.')}</div><label>{uiText('Assessment topic')}<textarea value={topic} maxLength={600} rows={2} required disabled={!!busy} placeholder={uiText('Science, a video game, a restaurant or your own topic')} onChange={e=>setTopic(e.target.value)}/></label><button className="primary" disabled={!!busy||eligible.length<6||Number(count)>eligible.length||!topic.trim()||!medals.length}>{uiText('Generate assessment')} →</button></form>
-      <h3 className="assessment-library-title">{uiText('Saved assessments')}</h3><div className="assessment-grid">{data.assessments.map(a=><button type="button" disabled={!!busy} className="card assessment-library-card" key={a.id} onClick={()=>select(a)}><span className="assessment-kicker">{uiText(statusLabels[a.status])}</span><strong>{a.topic}</strong><span>{a.words.length} · {a.level} · {a.status==='graded'?`${assessmentScore(a).points}/${assessmentScore(a).max}`:`${a.sections.filter(s=>s.material).length}/8`}</span><span>{uiText('Open assessment')} →</span></button>)}</div>
-    </>:<><div className="assessment-controls"><button type="button" disabled={!!busy} onClick={back}>← {uiText('Saved assessments')}</button><button type="button" disabled={!!busy} onClick={()=>{if(window.confirm(uiText('Delete this assessment and its progress?')))run(uiText('Saving progress…'),async()=>{const list=await removeAssessment(current);setData(d=>({...d,assessments:list}));select(null);});}}>{uiText('Delete assessment')}</button></div><div className="card assessment-summary"><span className="assessment-kicker">{uiText(statusLabels[current.status])} · {current.level}</span><h3>{current.topic}</h3><p>{uiText('{0} selected words',current.words.length)}</p><progress max="8" value={current.status==='submitted'||current.status==='graded'?gradedCount:current.status==='ready'?answeredCount:readyCount}/>{current.status==='preparing'&&<><p>{uiText('{0} of 8 sections prepared',readyCount)}</p><button className="primary" disabled={!!busy} onClick={()=>run(uiText('Preparing assessment'),signal=>prepare(current,signal))}>{uiText('Continue preparation')} →</button></>}{current.status==='submitted'&&<><p>{uiText('{0} of 8 sections graded',gradedCount)}</p><button className="primary" disabled={!!busy} onClick={()=>run(uiText('Awaiting grading'),signal=>grade(current,signal))}>{uiText('Continue grading')} →</button></>}{current.status==='graded'&&<div className="assessment-score"><strong>{assessmentScore(current).points}/{assessmentScore(current).max}</strong><span>{uiText('Total points')}</span></div>}</div>
-      {current.status==='preparing'||current.status==='submitted'?<div className="card assessment-roadmap">{current.sections.map((s,i)=><div key={i}><span className={((current.status==='preparing'?s.material:s.grades)?'done':'')}>{(current.status==='preparing'?s.material:s.grades)?'✓':i+1}</span>{uiText(TYPES[s.kind])}</div>)}</div>:<><nav className="assessment-steps" aria-label={uiText('Assessment sections')}>{current.sections.map((s,i)=><button key={i} type="button" disabled={!!busy} aria-current={index===i?'step':undefined} data-completed={current.status==='graded'||s.material.items.every((_,j)=>answerReady({...s,answers:draft[i]||{}},j,current.level))} title={uiText(TYPES[s.kind])} onClick={()=>jump(i)}>{i+1}</button>)}</nav><AssessmentSection key={`${current.id}:${index}:${current.status}`} assessment={current} index={index} answers={current.status==='graded'?current.sections[index].answers:draft[index]||{}} disabled={!!busy} result={current.status==='graded'} onChange={(i,v)=>setAnswers({...draftRef.current,[index]:{...draftRef.current[index],[i]:v}})}/><div className="assessment-controls"><button type="button" disabled={!!busy||index===0} onClick={()=>jump(index-1)}>← {uiText('Previous')}</button>{current.status==='ready'&&<button type="button" disabled={!!busy||!dirty} onClick={()=>run(uiText('Saving progress…'),()=>saveDraft(current))}>{uiText('Save progress')}</button>}{index<7?<button type="button" className="primary" disabled={!!busy} onClick={()=>jump(index+1)}>{uiText('Next')} →</button>:current.status==='ready'&&<button type="button" className="primary" disabled={!!busy} onClick={submit}>{uiText('Submit assessment')} →</button>}</div>{current.status==='ready'&&<p className="muted">{uiText('Answers are saved when you change sections or save progress. Feedback is available after submission.')}</p>}</>}
+      <AssessmentSetup settings={settings} onChange={setSettings} eligible={eligible} busy={!!busy} onSubmit={create}/>
+      <h3 className="assessment-library-title">{uiText('Saved assessments')}</h3>
+      <div className="assessment-grid">{data.assessments.map(a=><button type="button" disabled={!!busy} className="card assessment-library-card" key={a.id} onClick={()=>select(a)}>
+        <span className="assessment-kicker">{uiText(a.status==='ready'&&a.timing&&!a.timing.startedAt?'Ready to start':statusLabels[a.status])}</span><strong>{a.topic}</strong>
+        <span>{uiText('{0} selected words',a.words.length)} · {a.level}{a.timing?` · ${uiText('{0} minutes',a.timing.minutes)}`:''} · {a.status==='graded'?`${assessmentScore(a).points}/${assessmentScore(a).max}`:`${a.sections.filter(s=>s.material).length}/${a.sections.length}`}</span><span>{uiText('Open assessment')} →</span>
+      </button>)}</div>
+    </>:<>
+      <div className="assessment-controls"><button type="button" disabled={!!busy} onClick={back}>← {uiText('Saved assessments')}</button><button type="button" disabled={!!busy} onClick={()=>{if(window.confirm(uiText('Delete this assessment and its progress?')))run(uiText('Saving progress…'),async()=>{const list=await removeAssessment(current);clearCheckpoint(current);setData(d=>({...d,assessments:list}));select(null);});}}>{uiText('Delete assessment')}</button></div>
+      <div className="card assessment-summary"><span className="assessment-kicker">{uiText(waitingToStart?'Ready to start':statusLabels[current.status])} · {current.level}</span><h3>{current.topic}</h3><p>{uiText('{0} selected words',current.words.length)}{current.timing?` · ${uiText('{0} minutes',current.timing.minutes)}`:''}</p>
+        <progress max={total} value={progress}/>
+        {current.status==='preparing'&&<><p>{uiText('{0} of {1} sections prepared',readyCount,total)}</p><button className="primary" disabled={!!busy} onClick={()=>run(uiText('Preparing assessment'),signal=>prepare(current,signal))}>{uiText('Continue preparation')} →</button></>}
+        {waitingToStart&&<><p>{uiText('The timer starts when you begin. It continues when you leave or close the page.')}</p><div className="assessment-reward-preview"><strong>{uiText('Available reward: {0}',uiText(rewardName(medalCeiling(current.words.length,current.timing.minutes))))}</strong></div><button className="primary" disabled={!!busy} onClick={start}>{uiText('Start assessment')} →</button></>}
+        {current.status==='submitted'&&<><p>{uiText('{0} of {1} sections graded',gradedCount,total)}</p><button className="primary" disabled={!!busy} onClick={()=>run(uiText('Awaiting grading'),signal=>grade(current,signal))}>{uiText('Continue grading')} →</button></>}
+        {current.status==='graded'&&<div className="assessment-score"><strong>{assessmentScore(current).points}/{assessmentScore(current).max}</strong><span>{uiText('Total points')}</span>{reward&&<div className={`assessment-reward-preview ${reward}`}><span className={`word-medal word-medal-${reward}`} aria-hidden="true"><span className="word-medal-face">{reward==='diamond'?'◆':'✧'}</span></span><div><strong>{uiText(rewardName(reward))}</strong><p>{uiText('{0} words qualified for this medal',passedAssessmentWords(current).length)}</p>{current.timing.reason!=='complete'&&<small>{uiText(current.timing.reason==='timeout'?'Time expired. Diamond was not awarded.':'Submitted unfinished. Diamond was not awarded.')}</small>}</div></div>}</div>}
+      </div>
+      {current.status==='preparing'||current.status==='submitted'?<div className="card assessment-roadmap">{current.sections.map((s,i)=><div key={i}><span className={((current.status==='preparing'?s.material:s.grades)?'done':'')}>{(current.status==='preparing'?s.material:s.grades)?'✓':i+1}</span>{uiText(TYPES[s.kind])}</div>)}</div>:!waitingToStart&&<>
+        <div className="assessment-test-toolbar"><div className="assessment-test-meta"><span>{uiText('Section {0} of {1}',index+1,total)}</span>{timeLeft!==null&&<span className={`assessment-clock ${timeLeft<=60?'urgent':''}`} role="timer" aria-label={uiText('Time remaining')}>{clockText(timeLeft)}</span>}</div>
+          {current.status==='ready'&&<button type="button" className="primary" disabled={!!busy} onClick={()=>submit()}>{uiText(timedOut?'Submit expired assessment':'Submit assessment')} →</button>}
+          <nav className="assessment-steps" aria-label={uiText('Assessment sections')}>{current.sections.map((s,i)=><button key={i} type="button" disabled={!!busy||timedOut} aria-current={index===i?'step':undefined} data-completed={current.status==='graded'||s.material.items.every((_,j)=>answerReady({...s,answers:draft[i]||{}},j,current.level))} title={`${i+1}. ${uiText(TYPES[s.kind])}`} aria-label={`${i+1}. ${uiText(TYPES[s.kind])}`} onClick={()=>jump(i)}>{i+1}</button>)}</nav>
+        </div>
+        <AssessmentSection key={`${current.id}:${index}:${current.status}`} assessment={current} index={index} answers={current.status==='graded'?current.sections[index].answers:draft[index]||{}} disabled={!!busy||timedOut} result={current.status==='graded'} onChange={changeAnswer}/>
+        <div className="assessment-controls"><button type="button" disabled={!!busy||index===0||timedOut} onClick={()=>jump(index-1)}>← {uiText('Previous')}</button>{current.status==='ready'&&<button type="button" disabled={!!busy||!dirty||timedOut} onClick={()=>run(uiText('Saving progress…'),()=>saveDraft(current))}>{uiText('Save progress')}</button>}{index<total-1?<button type="button" className="primary" disabled={!!busy||timedOut} onClick={()=>jump(index+1)}>{uiText('Next')} →</button>:current.status==='ready'&&<button type="button" className="primary" disabled={!!busy} onClick={()=>submit()}>{uiText(timedOut?'Submit expired assessment':'Submit assessment')} →</button>}</div>
+        {current.status==='ready'&&<p className="muted">{uiText('Answers are saved when you change sections or save progress. Feedback is available after submission.')}</p>}
+      </>}
     </>}
   </section>;
 }

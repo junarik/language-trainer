@@ -147,7 +147,7 @@ test('already-owned medals still retire a perfect Gold test; history and backup 
   assert.equal(validLibrary(playable,'de'),false);
 });
 test('the achievements catalog explains every supported medal in all three locales',()=>{
-  assert.deepEqual(MEDAL_TYPES.map(m=>m.kind),['standard','written']);
+  assert.deepEqual(MEDAL_TYPES.map(m=>m.kind),['standard','written','platinum','diamond']);
   for(const medal of MEDAL_TYPES)for(const locale of ['de','uk']) {
     assert.notEqual(translate(locale,medal.label),medal.label);
     assert.notEqual(translate(locale,medal.description),medal.description);
