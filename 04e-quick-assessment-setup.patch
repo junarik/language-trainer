@@ -1,0 +1,615 @@
+diff --git a/docs/ai-assessments.md b/docs/ai-assessments.md
+index d244918..d144a1b 100644
+--- a/docs/ai-assessments.md
++++ b/docs/ai-assessments.md
+@@ -30,3 +30,23 @@ Diamond requires both at least 120 selected words and at least 45 selected minut
+ ## Medal-first setup (04D)
+ 
+ New timed assessments start with an explicit target medal, followed by language level. Platinum permits A1–C2, 60/120/180 words and 20/30/45/60 minutes. Diamond permits B2–C2, 120/180 words and 45/60 minutes. Switching the target keeps compatible values and replaces incompatible ones with the first permitted option. Dictionary medal/date filters are independent of the target medal. The target is persisted as `targetMedal` on the assessment and validated with its level, word count and duration. An explicit Platinum assessment never upgrades automatically to Diamond. A completed Diamond assessment may award Diamond; unfinished or timed-out work may award Platinum instead, only for individually passed words. Existing records without `targetMedal` retain their previous reward contract, including in-progress assessments and their backups. No existing medals are revoked. The policy is centralized in `services/assessments/policy.js`; both the setup and the model use it. Prompts continue to receive the selected language level through the existing builders.
++
++## Quick setup (04E)
++
++The main form now asks only for the target medal, vocabulary period and topic.
++Periods are rolling 7, 30 and 90 local calendar days (including today). A word
++qualifies if either Gold medal was earned in that period, irrespective of its
++creation date. Each dictionary entry is considered once. The setup selects the
++largest supported count available for the chosen medal (60/120/180, with a
++minimum of 120 for Diamond), then samples that many eligible words without
++replacement. The default time is 45 minutes for 60 words and 60 minutes for
++120 or 180 words. B1 is the automatic Platinum level and B2 the automatic
++Diamond level. Optional level and topic details stay collapsed by default.
++The summary shows the derived count, time and level before generation; when
++there is insufficient vocabulary it shows how many additional words are needed.
++
++`services/assessments/setup.js` owns this selection policy; both preview and
++creation derive their plan from the same function. The existing reward policy,
++timer, saved assessment format, grading and previously created assessments
++are unchanged. To tune the default timings or levels, edit that service rather
++than duplicating the rules in JSX.
+diff --git a/src/components/assessments/AssessmentSetup.jsx b/src/components/assessments/AssessmentSetup.jsx
+index f89c6ab..aaf06cf 100644
+--- a/src/components/assessments/AssessmentSetup.jsx
++++ b/src/components/assessments/AssessmentSetup.jsx
+@@ -1,140 +1,121 @@
+ import React from 'react';
+ import {uiText} from '../../i18n/index.js';
+ import {Button, SelectField} from '../ui/index.js';
+-import {GOLD_MEDAL_TYPES, MEDAL_TYPES, medalLabel} from '../../services/goldMastery.js';
+-import {dateKey} from '../../services/assessments/model.js';
+-import {
+-  TARGET_MEDALS, TOPICS, TOPIC_LABELS,
+-  rewardOptions, selectTargetMedal, validRewardSelection,
+-} from '../../services/assessments/policy.js';
+-
+-export const defaultSetup = {
+-  targetMedal: 'platinum',
+-  medals: GOLD_MEDAL_TYPES.map(m => m.kind),
+-  from: '', to: '', count: 60, minutes: 45, level: 'B1',
+-  category: 'ielts', topic: TOPICS.ielts[0], detail: '',
+-};
++import {MEDAL_TYPES, medalLabel} from '../../services/goldMastery.js';
++import {TARGET_MEDALS, TOPICS, TOPIC_LABELS, rewardOptions} from '../../services/assessments/policy.js';
++import {STUDY_PERIODS, selectSetupMedal} from '../../services/assessments/setup.js';
+ 
+ export const rewardName = kind => medalLabel(kind) || '';
+ 
+ function RewardSelection({settings, onChange, busy}) {
+-  const {targetMedal, level} = settings;
+   return (
+-    <div className="assessment-target-settings lt-core-ui">
+-      <fieldset>
+-        <legend>{uiText('Choose your medal')}</legend>
+-        <div className="assessment-grid assessment-reward-options">
+-          {TARGET_MEDALS.map(kind => {
+-            const medal = MEDAL_TYPES.find(m => m.kind === kind);
+-            const levels = rewardOptions(kind).levels;
+-            return (
+-              <Button key={kind} variant="selection"
+-                className={`assessment-target-option ${kind}`}
+-                aria-pressed={targetMedal === kind} disabled={busy}
+-                onClick={() => onChange(selectTargetMedal(settings, kind))}>
+-                <span className={`word-medal word-medal-${kind}`} aria-hidden="true">
+-                  <span className="word-medal-face">{medal.symbol}</span>
+-                </span>
+-                <span className="assessment-target-text">
+-                  <strong>{uiText(medal.label)}</strong>
+-                  <small>{levels[0]}–{levels.at(-1)}</small>
+-                </span>
+-                {targetMedal === kind && <span className="assessment-target-check" aria-hidden="true">✓</span>}
+-              </Button>
+-            );
+-          })}
+-        </div>
+-      </fieldset>
+-      <SelectField label={uiText('Language level')} value={level} disabled={busy}
+-        onChange={e => onChange({...settings, level: e.target.value})}>
+-        {rewardOptions(targetMedal).levels.map(l => <option key={l}>{l}</option>)}
++    <fieldset>
++      <legend>{uiText('Choose your medal')}</legend>
++      <div className="assessment-grid assessment-reward-options">
++        {TARGET_MEDALS.map(kind => {
++          const medal = MEDAL_TYPES.find(m => m.kind === kind);
++          const {levels, counts} = rewardOptions(kind);
++          const selected = settings.targetMedal === kind;
++          return (
++            <Button key={kind} variant="selection"
++              className={`assessment-target-option ${kind}`}
++              aria-pressed={selected} disabled={busy}
++              onClick={() => onChange(selectSetupMedal(settings, kind))}>
++              <span className={`word-medal word-medal-${kind}`} aria-hidden="true">
++                <span className="word-medal-face">{medal.symbol}</span>
++              </span>
++              <span className="assessment-target-text">
++                <strong>{uiText(medal.label)}</strong>
++                <small>{levels[0]}–{levels.at(-1)} · {uiText('At least {0} words', counts[0])}</small>
++              </span>
++              {selected && <span className="assessment-target-check" aria-hidden="true">✓</span>}
++            </Button>
++          );
++        })}
++      </div>
++    </fieldset>
++  );
++}
++
++function PeriodSelection({period, onSelect, busy}) {
++  return (
++    <fieldset>
++      <legend>{uiText('When did you learn the words?')}</legend>
++      <div className="assessment-option-grid assessment-period-grid">
++        {STUDY_PERIODS.map(option => (
++          <Button key={option.days} variant="selection" aria-pressed={period === option.days}
++            disabled={busy} onClick={() => onSelect(option.days)}>
++            <strong>{uiText(option.label)}</strong>
++          </Button>
++        ))}
++      </div>
++    </fieldset>
++  );
++}
++
++function TopicSelection({settings, onChange, busy}) {
++  return (
++    <fieldset className="assessment-topic-selection">
++      <legend>{uiText('Assessment topic')}</legend>
++      <div className="assessment-option-grid assessment-topic-grid">
++        {Object.entries(TOPIC_LABELS).map(([category, label]) => (
++          <Button key={category} variant="selection" aria-pressed={settings.category === category}
++            disabled={busy} onClick={() => onChange({...settings, category, topic: TOPICS[category][0]})}>
++            <span aria-hidden="true">{({ielts: '▤', gaming: '◇', casual: '☕'})[category]}</span>
++            <strong>{uiText(label)}</strong>
++          </Button>
++        ))}
++      </div>
++      <SelectField label={uiText('Topic')} value={settings.topic} disabled={busy}
++        onChange={event => onChange({...settings, topic: event.target.value})}>
++        {TOPICS[settings.category].map(topic => <option key={topic} value={topic}>{uiText(topic)}</option>)}
+       </SelectField>
+-      <p className="assessment-target-note" role="status">
+-        {uiText(targetMedal === 'diamond'
+-          ? 'Diamond requires B2 or higher, at least 120 words and 45 minutes. Submit all required answers before the deadline. Unfinished or timed-out work can earn Platinum instead.'
+-          : 'Platinum is available at every language level. Earn the medal for each word you use correctly in the assessment.')}
+-      </p>
++    </fieldset>
++  );
++}
++
++function PlanSummary({plan, targetMedal}) {
++  return (
++    <div className="assessment-plan-summary" role="status">
++      <strong>{plan.canGenerate
++        ? uiText('{0} words · {1} minutes · {2}', plan.count, plan.minutes, plan.level)
++        : uiText('{0} more words needed', Math.max(0, plan.minimumCount - plan.eligible.length))}</strong>
++      <span>{uiText('{0} eligible words', plan.eligible.length)} · {uiText('Standard Gold or Written Gold')}</span>
++      {!plan.canGenerate && <span>{uiText('Choose a longer period or earn more Gold medals.')}</span>}
++      {plan.canGenerate && targetMedal === 'diamond' && (
++        <span>{uiText('Complete all answers before the deadline to qualify for Diamond. Unfinished work can earn Platinum instead.')}</span>
++      )}
+     </div>
+   );
+ }
+ 
+-export default function AssessmentSetup({settings, onChange, eligible, busy, onSubmit}) {
+-  const {targetMedal, medals, from, to, count, minutes, category, topic, detail} = settings;
++export default function AssessmentSetup({settings, onChange, plan, busy, onSubmit}) {
+   const change = (key, value) => onChange({...settings, [key]: value});
+-  const options = rewardOptions(targetMedal);
+-  const minimumCount = options.counts[0];
+-  const canGenerate = validRewardSelection(settings) && count <= eligible.length && medals.length > 0 && !(from && to && from > to);
+ 
+   return (
+-    <form className="card assessment-form" onSubmit={onSubmit}>
++    <form className="card assessment-form assessment-quick-setup lt-core-ui" onSubmit={onSubmit}>
+       <h3>{uiText('Create an assessment')}</h3>
+       <RewardSelection settings={settings} onChange={onChange} busy={busy} />
+-
+-      <p className="muted">{uiText('Choose vocabulary by the date its medal was earned.')}</p>
+-      <fieldset>
+-        <legend>{uiText('Vocabulary medals')}</legend>
+-        <div className="assessment-chips">
+-          {GOLD_MEDAL_TYPES.map(m => (
+-            <button type="button" key={m.kind} aria-pressed={medals.includes(m.kind)} disabled={busy}
+-              onClick={() => change('medals', medals.includes(m.kind) ? medals.filter(x => x !== m.kind) : [...medals, m.kind])}>
+-              {m.symbol} {uiText(m.label)}
+-            </button>
+-          ))}
+-        </div>
+-      </fieldset>
+-      <div className="assessment-grid">
+-        <label>{uiText('From date')}
+-          <input type="date" value={from} max={to || dateKey(Date.now())} disabled={busy} onChange={e => change('from', e.target.value)} />
+-        </label>
+-        <label>{uiText('To date')}
+-          <input type="date" value={to} min={from || undefined} max={dateKey(Date.now())} disabled={busy} onChange={e => change('to', e.target.value)} />
+-        </label>
+-      </div>
+-      <div className="assessment-available" role="status">
+-        {uiText('{0} eligible words', eligible.length)} · {uiText('At least {0} words are required for this medal.', minimumCount)}
+-      </div>
+-      <fieldset>
+-        <legend>{uiText('Number of words')}</legend>
+-        <div className="assessment-option-grid" style={{gridTemplateColumns: `repeat(${options.counts.length}, minmax(0, 1fr))`}}>
+-          {options.counts.map(n => (
+-            <button key={n} type="button" aria-pressed={count === n} disabled={busy || eligible.length < n} onClick={() => change('count', n)}>
+-              <strong>{n}</strong><small>{uiText('words')}</small>
+-            </button>
+-          ))}
+-        </div>
+-      </fieldset>
+-      <fieldset>
+-        <legend>{uiText('Time limit')}</legend>
+-        <div className="assessment-option-grid" style={{gridTemplateColumns: `repeat(${options.durations.length}, minmax(0, 1fr))`}}>
+-          {options.durations.map(n => (
+-            <button key={n} type="button" aria-pressed={minutes === n} disabled={busy} onClick={() => change('minutes', n)}>
+-              <strong>{n}</strong><small>{uiText('minutes')}</small>
+-            </button>
+-          ))}
+-        </div>
+-      </fieldset>
+-      <fieldset>
+-        <legend>{uiText('Assessment topic')}</legend>
+-        <div className="assessment-option-grid assessment-topic-grid">
+-          {Object.entries(TOPIC_LABELS).map(([k, label]) => (
+-            <button key={k} type="button" aria-pressed={category === k} disabled={busy}
+-              onClick={() => onChange({...settings, category: k, topic: TOPICS[k][0]})}>
+-              <span aria-hidden="true">{({ielts: '▤', gaming: '◇', casual: '☕'})[k]}</span>
+-              <strong>{uiText(label)}</strong>
+-            </button>
+-          ))}
++      <PeriodSelection period={settings.period} busy={busy} onSelect={period => change('period', period)} />
++      <TopicSelection settings={settings} onChange={onChange} busy={busy} />
++      <details className="assessment-optional-setup">
++        <summary>{uiText('Customize level and topic (optional)')}</summary>
++        <div className="assessment-optional-fields">
++          <SelectField label={uiText('Language level')} value={settings.level} disabled={busy}
++            onChange={event => change('level', event.target.value)}>
++            <option value="">{uiText('Automatic')}</option>
++            {rewardOptions(settings.targetMedal).levels.map(level => <option key={level}>{level}</option>)}
++          </SelectField>
++          <label>{uiText('Additional topic details (optional)')}
++            <input value={settings.detail} maxLength={500} disabled={busy}
++              placeholder={uiText('For example: The Witcher 3')} onChange={event => change('detail', event.target.value)} />
++          </label>
+         </div>
+-      </fieldset>
+-      <label>{uiText('Topic')}
+-        <select value={topic} disabled={busy} onChange={e => change('topic', e.target.value)}>
+-          {TOPICS[category].map(t => <option key={t} value={t}>{uiText(t)}</option>)}
+-        </select>
+-      </label>
+-      <label>{uiText('Additional topic details (optional)')}
+-        <textarea value={detail} maxLength={500} rows={2} disabled={busy}
+-          placeholder={uiText('For example: The Witcher 3')} onChange={e => change('detail', e.target.value)} />
+-      </label>
+-      <button className="primary" disabled={busy || !canGenerate}>{uiText('Generate assessment')} →</button>
++      </details>
++      <PlanSummary plan={plan} targetMedal={settings.targetMedal} />
++      <Button type="submit" variant="primary" disabled={busy || !plan.canGenerate}>
++        {uiText('Generate assessment')} →
++      </Button>
+     </form>
+   );
+ }
+diff --git a/src/pages/AIAssessments.jsx b/src/pages/AIAssessments.jsx
+index 4a1ced1..a567f2a 100644
+--- a/src/pages/AIAssessments.jsx
++++ b/src/pages/AIAssessments.jsx
+@@ -2,13 +2,14 @@ import React,{useEffect,useRef,useState} from 'react';
+ import {uiLocale,uiText} from '../i18n/index.js';
+ import {readStudyLanguage} from '../services/studyLanguage.js';
+ import {chatgptStatus,generateWithChatGPT} from '../services/chatgptConnection.js';
+-import {TYPES,OPEN,eligibleWords,shuffled,createAssessment,nextMaterial,nextGrade,validMaterial,validGrades,parseResponse,updateAssessment,closedGrades,answerReady,assessmentScore,missedGrade} from '../services/assessments/model.js';
+-import {TOPICS,validRewardSelection,assessmentTarget,medalForSubmission,deadline,secondsLeft} from '../services/assessments/policy.js';
++import {TYPES,OPEN,shuffled,createAssessment,nextMaterial,nextGrade,validMaterial,validGrades,parseResponse,updateAssessment,closedGrades,answerReady,assessmentScore,missedGrade} from '../services/assessments/model.js';
++import {assessmentTarget,medalForSubmission,deadline,secondsLeft} from '../services/assessments/policy.js';
+ import {passedAssessmentWords} from '../services/assessments/rewards.js';
+ import {materialPrompt,gradePrompt} from '../services/assessments/prompts.js';
+ import {readAssessments,saveAssessment,removeAssessment} from '../services/assessments/storage.js';
+ import AssessmentSection from '../components/assessments/AssessmentSection.jsx';
+-import AssessmentSetup,{defaultSetup,rewardName} from '../components/assessments/AssessmentSetup.jsx';
++import AssessmentSetup,{rewardName} from '../components/assessments/AssessmentSetup.jsx';
++import {defaultSetup,assessmentSetupPlan} from '../services/assessments/setup.js';
+ import './ai-assessments.css';
+ 
+ const statusLabels={preparing:'Preparing assessment',ready:'Ready / in progress',submitted:'Awaiting grading',graded:'Assessment complete'};
+@@ -38,7 +39,7 @@ export default function AIAssessments(){
+   const operation=useRef(null),readToken=useRef(0),draftRef=useRef({}),currentRef=useRef(null),expiryAttempt=useRef(null);
+   const current=data?.assessments.find(a=>a.id===selected);
+   currentRef.current=current;
+-  const eligible=eligibleWords(data?.words||[],settings);
++  const setupPlan=assessmentSetupPlan(data?.words||[],settings);
+   const dirty=isDirty(current,draft);
+   const waitingToStart=current?.status==='ready'&&current.timing&&!current.timing.startedAt;
+   const timeLeft=current?.status==='ready'?secondsLeft(current,now):null;
+@@ -88,8 +89,9 @@ export default function AIAssessments(){
+   }
+   function create(e){
+     e.preventDefault();run(uiText('Preparing assessment'),async signal=>{
+-      const {count,minutes,category,topic,detail,level,from,to,targetMedal}=settings;
+-      if(!validRewardSelection(settings)||count>eligible.length||!TOPICS[category]?.includes(topic)||(from&&to&&from>to))throw new Error('Choose an available word count and a valid date range.');
++      const {category,topic,detail,targetMedal}=settings;
++      const {eligible,count,minutes,level,canGenerate}=assessmentSetupPlan(data?.words||[],settings);
++      if(!canGenerate)throw new Error('Choose a longer period or earn more Gold medals.');
+       const a=createAssessment({id:crypto.randomUUID(),language,topic:[topic,detail.trim()].filter(Boolean).join(' — '),topicCategory:category,targetMedal,level,minutes,words:shuffled(eligible).slice(0,count)});
+       await persist(a,0);select(a);await prepare(a,signal);
+     });
+@@ -180,7 +182,7 @@ export default function AIAssessments(){
+     {error&&<div className="library-error" role="alert">{uiText(error)} <button type="button" disabled={!!busy} onClick={refresh}>{uiText('Refresh')}</button></div>}
+     {busy&&<div className="card assessment-busy" role="status"><span className="assessment-spinner" aria-hidden="true"/>{busy}<button type="button" disabled={busy===uiText('Saving progress…')||busy===uiText('Submitting assessment…')} onClick={()=>operation.current?.abort()}>{uiText('Cancel')}</button></div>}
+     {!data?(!error&&<p role="status">{uiText('Loading assessments…')}</p>):!current?<>
+-      <AssessmentSetup settings={settings} onChange={setSettings} eligible={eligible} busy={!!busy} onSubmit={create}/>
++      <AssessmentSetup settings={settings} onChange={setSettings} plan={setupPlan} busy={!!busy} onSubmit={create}/>
+       <h3 className="assessment-library-title">{uiText('Saved assessments')}</h3>
+       <div className="assessment-grid">{data.assessments.map(a=><button type="button" disabled={!!busy} className="card assessment-library-card" key={a.id} onClick={()=>select(a)}>
+         <span className="assessment-kicker">{uiText(a.status==='ready'&&a.timing&&!a.timing.startedAt?'Ready to start':statusLabels[a.status])}</span><strong>{a.topic}</strong>
+diff --git a/src/pages/ai-assessments.css b/src/pages/ai-assessments.css
+index cf7b199..b8e4470 100644
+--- a/src/pages/ai-assessments.css
++++ b/src/pages/ai-assessments.css
+@@ -13,7 +13,6 @@
+ .assessment-form legend { font-weight:650; margin-bottom:.4rem; }
+ .assessment-chips { display:flex; flex-wrap:wrap; gap:.4rem; }
+ .assessment-chips button[aria-pressed=true],.assessment-steps button[aria-current=step] { background:var(--assessment-soft); color:var(--assessment-accent); border-color:var(--lt-accent-border); }
+-.assessment-available { color:var(--assessment-accent); background:var(--assessment-soft); padding:.75rem; border-radius:10px; font-size:.9rem; font-weight:650; }
+ .assessment-library-title { margin:1.2rem 0 .6rem; }
+ .assessment-library-card { display:grid; gap:.6rem; text-align:left; padding:1.1rem; transition:transform .18s ease, box-shadow .18s ease; }
+ .assessment-library-card strong { font-size:1.12rem; overflow-wrap:anywhere; }
+@@ -77,11 +76,7 @@
+ .assessment-order .assessment-built button,.assessment-order .assessment-chips button { min-height:38px; }
+ @media(max-width:620px){.assessment-option-grid{gap:.35rem}.assessment-topic-grid{grid-template-columns:1fr}.assessment-test-toolbar{position:static}.assessment-steps{max-height:160px;overflow:auto}}
+ 
+-/* Medal-first setup uses the reference palette until optional adaptations. */
+-#aiAssessments .assessment-target-settings {
+-  display: grid;
+-  gap: .85rem;
+-}
++/* Quick setup uses the reference palette until optional adaptations. */
+ #aiAssessments .assessment-target-option {
+   justify-content: flex-start;
+   gap: .85rem;
+@@ -115,12 +110,52 @@
+   margin-left: auto;
+   flex: none;
+ }
+-#aiAssessments .assessment-target-note {
+-  margin: 0;
+-  padding: .65rem .8rem;
+-  border-radius: 8px;
+-  background: #f5f7f9;
+-  color: #52646a;
++#aiAssessments .assessment-quick-setup {
++  gap: 1.15rem;
++}
++#aiAssessments .assessment-period-grid button {
++  min-height: 48px;
++}
++#aiAssessments .assessment-period-grid strong {
++  font-size: .9rem;
++}
++#aiAssessments .assessment-topic-selection {
++  display: grid;
++  gap: .65rem;
++}
++#aiAssessments .assessment-optional-setup {
++  color: var(--green);
+   font-size: .85rem;
+-  line-height: 1.5;
++}
++#aiAssessments .assessment-optional-setup summary {
++  cursor: pointer;
++  width: fit-content;
++  padding: .3rem 0;
++}
++#aiAssessments .assessment-optional-fields {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
++  gap: .75rem;
++  margin-top: .6rem;
++  color: var(--ink);
++  animation: assessment-enter .2s ease-out both;
++}
++#aiAssessments .assessment-plan-summary {
++  display: grid;
++  gap: .3rem;
++  padding: .85rem 1rem;
++  border: 1px solid var(--lt-accent-border);
++  border-radius: 12px;
++  background: var(--green-soft);
++  color: var(--green-dark);
++  font-size: .85rem;
++}
++#aiAssessments .assessment-plan-summary strong {
++  font-size: 1rem;
++  font-variant-numeric: tabular-nums;
++}
++@media (max-width: 620px) {
++  #aiAssessments .assessment-optional-fields {
++    grid-template-columns: 1fr;
++  }
+ }
+diff --git a/src/services/assessments/policy.js b/src/services/assessments/policy.js
+index 2e28715..feaeb79 100644
+--- a/src/services/assessments/policy.js
++++ b/src/services/assessments/policy.js
+@@ -22,16 +22,6 @@ export function validRewardSelection({ targetMedal, level, count, minutes }) {
+     const options = rewardOptions(targetMedal);
+     return options.levels.includes(level) && options.counts.includes(count) && options.durations.includes(minutes);
+ }
+-export function selectTargetMedal(settings, targetMedal) {
+-    const { levels, counts, durations } = rewardOptions(targetMedal);
+-    return {
+-        ...settings,
+-        targetMedal,
+-        level: levels.includes(settings.level) ? settings.level : levels[0],
+-        count: counts.includes(settings.count) ? settings.count : counts[0],
+-        minutes: durations.includes(settings.minutes) ? settings.minutes : durations[0],
+-    };
+-}
+ export const TOPICS = Object.freeze({
+     ielts: ['Education', 'Technology', 'Environment', 'Health and society', 'Work and economy', 'Culture and media'],
+     gaming: ['Fantasy and RPGs', 'Strategy and survival', 'Game design', 'Quests and exploration', 'Multiplayer and teamwork'],
+diff --git a/src/services/assessments/setup.js b/src/services/assessments/setup.js
+new file mode 100644
+index 0000000..40fa1e3
+--- /dev/null
++++ b/src/services/assessments/setup.js
+@@ -0,0 +1,62 @@
++import {GOLD_MEDAL_TYPES} from '../goldMastery.js';
++import {dateKey, eligibleWords} from './model.js';
++import {rewardOptions, TOPICS} from './policy.js';
++
++export const STUDY_PERIODS = Object.freeze([
++  {days: 7, label: 'Last 7 days'},
++  {days: 30, label: 'Last 30 days'},
++  {days: 90, label: 'Last 90 days'},
++]);
++
++const sourceMedals = GOLD_MEDAL_TYPES.map(medal => medal.kind);
++const defaultLevels = {platinum: 'B1', diamond: 'B2'};
++const durationByCount = {60: 45, 120: 60, 180: 60};
++
++export const defaultSetup = {
++  targetMedal: 'platinum',
++  period: 30,
++  level: '', // Empty means use the target medal's default level.
++  category: 'ielts',
++  topic: TOPICS.ielts[0],
++  detail: '',
++};
++
++export function selectSetupMedal(settings, targetMedal) {
++  const {levels} = rewardOptions(targetMedal);
++  return {
++    ...settings,
++    targetMedal,
++    level: levels.includes(settings.level) ? settings.level : '',
++  };
++}
++
++// Inclusive local calendar dates, rather than elapsed 24-hour intervals.
++// This also works across daylight-saving changes and month boundaries.
++export function studyPeriodRange(days, now = Date.now()) {
++  if (!STUDY_PERIODS.some(period => period.days === days)) {
++    throw new Error('Invalid vocabulary period.');
++  }
++  const end = new Date(now);
++  const start = new Date(end);
++  start.setDate(start.getDate() - (days - 1));
++  return {from: dateKey(start), to: dateKey(end)};
++}
++
++// Both the form and creation handler use the same derived plan. No manual
++// count, duration or source-medal selection is stored in the form state.
++export function assessmentSetupPlan(words, settings, now = Date.now()) {
++  const options = rewardOptions(settings.targetMedal);
++  const range = studyPeriodRange(settings.period, now);
++  const eligible = eligibleWords(words, {...range, medals: sourceMedals});
++  const count = options.counts.filter(n => n <= eligible.length).at(-1) ?? 0;
++  const level = options.levels.includes(settings.level)
++    ? settings.level : defaultLevels[settings.targetMedal];
++  return {
++    eligible,
++    count,
++    minutes: durationByCount[count] ?? null,
++    level,
++    minimumCount: options.counts[0],
++    canGenerate: count > 0 && !!TOPICS[settings.category]?.includes(settings.topic),
++  };
++}
+diff --git a/tests/assessment-setup.test.mjs b/tests/assessment-setup.test.mjs
+new file mode 100644
+index 0000000..54036d1
+--- /dev/null
++++ b/tests/assessment-setup.test.mjs
+@@ -0,0 +1,82 @@
++import {test} from 'node:test';
++import assert from 'node:assert/strict';
++import {assessmentSetupPlan, defaultSetup, selectSetupMedal, studyPeriodRange} from '../src/services/assessments/setup.js';
++import {validRewardSelection} from '../src/services/assessments/policy.js';
++import {createAssessment, validAssessment} from '../src/services/assessments/model.js';
++
++// Local dates make these checks deterministic regardless of the test machine's timezone.
++const today = new Date(2026, 11, 12, 12);
++function stamp(daysAgo) {
++  const day = new Date(today);
++  day.setDate(day.getDate() - daysAgo);
++  return day.toISOString();
++}
++function word(id, medals = [{kind: 'standard', earnedAt: stamp(0)}]) {
++  return {id: `w${id}`, term: `term ${id}`, medals};
++}
++const vocabulary = Array.from({length: 190}, (_, index) => word(index));
++const plan = (size, targetMedal, settings = {}) => assessmentSetupPlan(
++  vocabulary.slice(0, size), {...defaultSetup, targetMedal, ...settings}, today,
++);
++
++test('period presets use inclusive calendar days across month and year boundaries', () => {
++  assert.deepEqual(studyPeriodRange(7, today), {from: '2026-12-06', to: '2026-12-12'});
++  assert.deepEqual(studyPeriodRange(30, today), {from: '2026-11-13', to: '2026-12-12'});
++  assert.deepEqual(studyPeriodRange(90, today), {from: '2026-09-14', to: '2026-12-12'});
++  assert.deepEqual(studyPeriodRange(7, new Date(2027, 0, 3, 12)), {from: '2026-12-28', to: '2027-01-03'});
++  assert.throws(() => studyPeriodRange(0, today));
++});
++
++test('both Gold medal types qualify by award date, not word creation date; each word appears once', () => {
++  const candidates = [
++    {...word(1, [{kind: 'standard', earnedAt: stamp(6)}, {kind: 'written', earnedAt: stamp(0)}]), createdAt: stamp(100)},
++    word(2, [{kind: 'written', earnedAt: stamp(6)}]),
++    word(3, [{kind: 'standard', earnedAt: stamp(7)}]),
++    word(4, [{kind: 'platinum', earnedAt: stamp(0)}]),
++    word(5, [{kind: 'standard', earnedAt: stamp(-1)}]),
++    word(6, []),
++    word(7, [{kind: 'standard', earnedAt: stamp(89)}]),
++    word(8, [{kind: 'written', earnedAt: stamp(90)}]),
++  ];
++  const eligible = period => assessmentSetupPlan(candidates, {...defaultSetup, period}, today).eligible.map(w => w.id);
++  assert.deepEqual(eligible(7), ['w1', 'w2']);
++  assert.deepEqual(eligible(30), ['w1', 'w2', 'w3']);
++  assert.deepEqual(eligible(90), ['w1', 'w2', 'w3', 'w7']);
++});
++
++test('automatic count selects the largest permitted size and never exceeds available vocabulary', () => {
++  for (const [available, platinum, diamond] of [
++    [0, 0, 0], [59, 0, 0], [60, 60, 0], [119, 60, 0],
++    [120, 120, 120], [179, 120, 120], [180, 180, 180], [190, 180, 180],
++  ]) {
++    for (const [targetMedal, count] of [['platinum', platinum], ['diamond', diamond]]) {
++      const setup = plan(available, targetMedal);
++      assert.equal(setup.count, count);
++      assert.equal(setup.canGenerate, count > 0);
++      assert.equal(setup.minutes, count === 0 ? null : count === 60 ? 45 : 60);
++      assert.equal(setup.minimumCount, targetMedal === 'diamond' ? 120 : 60);
++      if (count) {
++        assert.ok(validRewardSelection({...setup, targetMedal}));
++        const assessment = createAssessment({id: 'quick', language: 'en', topic: defaultSetup.topic,
++          topicCategory: defaultSetup.category, targetMedal, level: setup.level,
++          minutes: setup.minutes, words: setup.eligible.slice(0, count)});
++        assert.ok(validAssessment(assessment, 'en'));
++        assert.equal(assessment.targetMedal, targetMedal);
++      }
++    }
++  }
++});
++
++test('level defaults follow the medal; optional compatible levels and the period/topic survive a switch', () => {
++  assert.equal(plan(180, 'platinum').level, 'B1');
++  assert.equal(plan(180, 'diamond').level, 'B2');
++  assert.equal(plan(180, 'platinum', {level: 'A1'}).level, 'A1');
++  assert.equal(plan(180, 'diamond', {level: 'A2'}).level, 'B2');
++  const original = {...defaultSetup, period: 7, level: 'A2', category: 'gaming', topic: 'Game design', detail: 'RPGs'};
++  const diamond = selectSetupMedal(original, 'diamond');
++  assert.deepEqual(diamond, {...original, targetMedal: 'diamond', level: ''});
++  assert.equal(original.level, 'A2');
++  assert.deepEqual(selectSetupMedal({...diamond, level: 'C2'}, 'platinum'), {...diamond, targetMedal: 'platinum', level: 'C2'});
++  assert.throws(() => selectSetupMedal(original, 'gold'));
++  assert.equal(plan(180, 'diamond', {category: 'gaming', topic: 'Education'}).canGenerate, false);
++});
+diff --git a/tests/timed-assessments.test.mjs b/tests/timed-assessments.test.mjs
+index 130dbe0..3fb68cc 100644
+--- a/tests/timed-assessments.test.mjs
++++ b/tests/timed-assessments.test.mjs
+@@ -2,7 +2,7 @@ import {test} from 'node:test';
+ import assert from 'node:assert/strict';
+ import {readFileSync} from 'node:fs';
+ import {createAssessment,validAssessment,validAssessmentLibrary,updateAssessment,nextMaterial,nextGrade,minimumWords,OPEN,closedGrades,validGrades} from '../src/services/assessments/model.js';
+-import {WORD_COUNTS,DURATIONS,LEVELS,TOPICS,rewardOptions,validRewardSelection,selectTargetMedal,assessmentTarget,deadline,secondsLeft,medalForSubmission} from '../src/services/assessments/policy.js';
++import {WORD_COUNTS,DURATIONS,LEVELS,TOPICS,rewardOptions,validRewardSelection,assessmentTarget,deadline,secondsLeft,medalForSubmission} from '../src/services/assessments/policy.js';
+ import {passedAssessmentWords,awardAssessmentMedals} from '../src/services/assessments/rewards.js';
+ import {mergeAssessment,planAssessmentSave} from '../src/services/assessments/storage.js';
+ import {gradePrompt,materialPrompt} from '../src/services/assessments/prompts.js';
+@@ -48,15 +48,6 @@ test('Platinum permits all levels and settings; Diamond requires B2, 120 words a
+   assert.deepEqual(rewardOptions('platinum'),{levels:LEVELS,counts:WORD_COUNTS,durations:DURATIONS});
+   assert.deepEqual(rewardOptions('diamond'),{levels:['B2','C1','C2'],counts:[120,180],durations:[45,60]});
+ });
+-test('changing the target updates only incompatible settings and retains vocabulary filters',()=>{
+-  const original={targetMedal:'platinum',level:'A2',count:60,minutes:20,medals:['standard'],topic:'Education',from:'2026-12-01'};
+-  const diamond=selectTargetMedal(original,'diamond');
+-  assert.deepEqual(diamond,{...original,targetMedal:'diamond',level:'B2',count:120,minutes:45});
+-  assert.equal(original.level,'A2');
+-  const advanced={...diamond,level:'C2',count:180,minutes:60};
+-  assert.deepEqual(selectTargetMedal(advanced,'platinum'),{...advanced,targetMedal:'platinum'});
+-  assert.throws(()=>selectTargetMedal(original,'gold'));
+-});
+ test('new timed assessments reject missing or malformed reward targets and invalid saved combinations',()=>{
+   const base=make();
+   assert.throws(()=>createAssessment({id:'missing',language:'en',topic:'Education',topicCategory:'ielts',level:'B2',words:words.slice(0,120),minutes:45}));

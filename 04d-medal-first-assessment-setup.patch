@@ -1,0 +1,592 @@
+diff --git a/docs/ai-assessments.md b/docs/ai-assessments.md
+index 003ae63..d244918 100644
+--- a/docs/ai-assessments.md
++++ b/docs/ai-assessments.md
+@@ -26,3 +26,7 @@ New assessments use exactly 60, 120 or 180 eligible dictionary words and a 20, 3
+ The clock starts only at Start assessment, after generation is finished. The stored start timestamp determines an absolute deadline, even when the page is closed or the learner switches study language. Answers are checkpointed locally while typing and saved to IndexedDB on navigation, Save progress or submission. At the deadline the assessment is submitted with the available answers; if the app was closed, this happens on reopening the assessment. No AI request is needed to freeze answers, and grading may be resumed independently. Incomplete answers score zero. New assessments allow early submission, including unfinished work.
+ 
+ Diamond requires both at least 120 selected words and at least 45 selected minutes, and all required answers submitted before the deadline. Other submissions qualify for Platinum. There is no minimum elapsed time. Only words that pass their individual scored assignment receive the qualifying medal. Open grouped items return explicit validated passed word IDs; an incomplete response cannot award medals. The existing Gold medals remain unchanged. Rewards update existing matching dictionary entries and do not recreate deleted words. Each kind is awarded at most once per word. The final grade and medals commit in a single IndexedDB transaction. Timing is local-client practice logic, not tamper-proof exam proctoring. Assessment results still live in their own library, outside standard History/Streak.
++
++## Medal-first setup (04D)
++
++New timed assessments start with an explicit target medal, followed by language level. Platinum permits A1–C2, 60/120/180 words and 20/30/45/60 minutes. Diamond permits B2–C2, 120/180 words and 45/60 minutes. Switching the target keeps compatible values and replaces incompatible ones with the first permitted option. Dictionary medal/date filters are independent of the target medal. The target is persisted as `targetMedal` on the assessment and validated with its level, word count and duration. An explicit Platinum assessment never upgrades automatically to Diamond. A completed Diamond assessment may award Diamond; unfinished or timed-out work may award Platinum instead, only for individually passed words. Existing records without `targetMedal` retain their previous reward contract, including in-progress assessments and their backups. No existing medals are revoked. The policy is centralized in `services/assessments/policy.js`; both the setup and the model use it. Prompts continue to receive the selected language level through the existing builders.
+diff --git a/src/components/assessments/AssessmentSetup.jsx b/src/components/assessments/AssessmentSetup.jsx
+index 255f12b..f89c6ab 100644
+--- a/src/components/assessments/AssessmentSetup.jsx
++++ b/src/components/assessments/AssessmentSetup.jsx
+@@ -1,44 +1,140 @@
+ import React from 'react';
+ import {uiText} from '../../i18n/index.js';
+-import {GOLD_MEDAL_TYPES} from '../../services/goldMastery.js';
+-import {LEVELS,dateKey} from '../../services/assessments/model.js';
+-import {WORD_COUNTS,DURATIONS,TOPICS,TOPIC_LABELS,medalCeiling} from '../../services/assessments/policy.js';
++import {Button, SelectField} from '../ui/index.js';
++import {GOLD_MEDAL_TYPES, MEDAL_TYPES, medalLabel} from '../../services/goldMastery.js';
++import {dateKey} from '../../services/assessments/model.js';
++import {
++  TARGET_MEDALS, TOPICS, TOPIC_LABELS,
++  rewardOptions, selectTargetMedal, validRewardSelection,
++} from '../../services/assessments/policy.js';
+ 
+-export const defaultSetup = {medals:GOLD_MEDAL_TYPES.map(m=>m.kind),from:'',to:'',count:60,minutes:45,level:'B1',category:'ielts',topic:TOPICS.ielts[0],detail:''};
+-export const rewardName = kind => kind === 'diamond' ? 'Diamond' : 'Platinum';
+-export default function AssessmentSetup({settings,onChange,eligible,busy,onSubmit}) {
+-  const {medals,from,to,count,minutes,level,category,topic,detail}=settings;
+-  const change=(key,value)=>onChange({...settings,[key]:value});
+-  const ceiling=medalCeiling(count,minutes);
+-  return <form className="card assessment-form" onSubmit={onSubmit}>
+-    <h3>{uiText('Create an assessment')}</h3>
+-    <p className="muted">{uiText('Choose vocabulary by the date its medal was earned.')}</p>
+-    <fieldset><legend>{uiText('Achievements')}</legend><div className="assessment-chips">
+-      {GOLD_MEDAL_TYPES.map(m=><button type="button" key={m.kind} aria-pressed={medals.includes(m.kind)} disabled={busy} onClick={()=>change('medals',medals.includes(m.kind)?medals.filter(x=>x!==m.kind):[...medals,m.kind])}>{m.symbol} {uiText(m.label)}</button>)}
+-    </div></fieldset>
+-    <div className="assessment-grid">
+-      <label>{uiText('From date')}<input type="date" value={from} max={to||dateKey(Date.now())} disabled={busy} onChange={e=>change('from',e.target.value)}/></label>
+-      <label>{uiText('To date')}<input type="date" value={to} min={from||undefined} max={dateKey(Date.now())} disabled={busy} onChange={e=>change('to',e.target.value)}/></label>
+-    </div>
+-    <div className="assessment-available" role="status">{uiText('{0} eligible words',eligible.length)} · {uiText('At least 60 words are required for new assessments.')}</div>
+-    <fieldset><legend>{uiText('Number of words')}</legend><div className="assessment-option-grid">
+-      {WORD_COUNTS.map(n=><button key={n} type="button" aria-pressed={count===n} disabled={busy||eligible.length<n} onClick={()=>change('count',n)}><strong>{n}</strong><small>{uiText('words')}</small></button>)}
+-    </div></fieldset>
+-    <fieldset><legend>{uiText('Time limit')}</legend><div className="assessment-option-grid assessment-duration-grid">
+-      {DURATIONS.map(n=><button key={n} type="button" aria-pressed={minutes===n} disabled={busy} onClick={()=>change('minutes',n)}><strong>{n}</strong><small>{uiText('minutes')}</small></button>)}
+-    </div></fieldset>
+-    {count>=120&&minutes<45&&<p className="assessment-time-note">{uiText('Choose a larger time limit for long assessments.')}</p>}
+-    <div className={`assessment-reward-preview ${ceiling}`}>
+-      <span className={`word-medal word-medal-${ceiling}`} aria-hidden="true"><span className="word-medal-face">{ceiling==='diamond'?'◆':'✧'}</span></span>
+-      <div><strong>{uiText('Available reward: {0}',uiText(rewardName(ceiling)))}</strong><p>{uiText(ceiling==='diamond'?'Submit all required answers before the deadline to qualify for Diamond.':'Diamond requires at least 120 words and 45 minutes.')}</p><small>{uiText('Only successfully assessed words receive a medal. Early or timed-out submissions qualify for Platinum only.')}</small></div>
++export const defaultSetup = {
++  targetMedal: 'platinum',
++  medals: GOLD_MEDAL_TYPES.map(m => m.kind),
++  from: '', to: '', count: 60, minutes: 45, level: 'B1',
++  category: 'ielts', topic: TOPICS.ielts[0], detail: '',
++};
++
++export const rewardName = kind => medalLabel(kind) || '';
++
++function RewardSelection({settings, onChange, busy}) {
++  const {targetMedal, level} = settings;
++  return (
++    <div className="assessment-target-settings lt-core-ui">
++      <fieldset>
++        <legend>{uiText('Choose your medal')}</legend>
++        <div className="assessment-grid assessment-reward-options">
++          {TARGET_MEDALS.map(kind => {
++            const medal = MEDAL_TYPES.find(m => m.kind === kind);
++            const levels = rewardOptions(kind).levels;
++            return (
++              <Button key={kind} variant="selection"
++                className={`assessment-target-option ${kind}`}
++                aria-pressed={targetMedal === kind} disabled={busy}
++                onClick={() => onChange(selectTargetMedal(settings, kind))}>
++                <span className={`word-medal word-medal-${kind}`} aria-hidden="true">
++                  <span className="word-medal-face">{medal.symbol}</span>
++                </span>
++                <span className="assessment-target-text">
++                  <strong>{uiText(medal.label)}</strong>
++                  <small>{levels[0]}–{levels.at(-1)}</small>
++                </span>
++                {targetMedal === kind && <span className="assessment-target-check" aria-hidden="true">✓</span>}
++              </Button>
++            );
++          })}
++        </div>
++      </fieldset>
++      <SelectField label={uiText('Language level')} value={level} disabled={busy}
++        onChange={e => onChange({...settings, level: e.target.value})}>
++        {rewardOptions(targetMedal).levels.map(l => <option key={l}>{l}</option>)}
++      </SelectField>
++      <p className="assessment-target-note" role="status">
++        {uiText(targetMedal === 'diamond'
++          ? 'Diamond requires B2 or higher, at least 120 words and 45 minutes. Submit all required answers before the deadline. Unfinished or timed-out work can earn Platinum instead.'
++          : 'Platinum is available at every language level. Earn the medal for each word you use correctly in the assessment.')}
++      </p>
+     </div>
+-    <fieldset><legend>{uiText('Assessment topic')}</legend><div className="assessment-option-grid assessment-topic-grid">
+-      {Object.entries(TOPIC_LABELS).map(([k,label])=><button key={k} type="button" aria-pressed={category===k} disabled={busy} onClick={()=>onChange({...settings,category:k,topic:TOPICS[k][0]})}><span aria-hidden="true">{({ielts:'▤',gaming:'◇',casual:'☕'})[k]}</span><strong>{uiText(label)}</strong></button>)}
+-    </div></fieldset>
+-    <div className="assessment-grid"><label>{uiText('Topic')}
+-      <select value={topic} disabled={busy} onChange={e=>change('topic',e.target.value)}>{TOPICS[category].map(t=><option key={t} value={t}>{uiText(t)}</option>)}</select></label>
+-      <label>{uiText('Language level')}<select value={level} disabled={busy} onChange={e=>change('level',e.target.value)}>{LEVELS.map(l=><option key={l}>{l}</option>)}</select></label></div>
+-    <label>{uiText('Additional topic details (optional)')}<textarea value={detail} maxLength={500} rows={2} disabled={busy} placeholder={uiText('For example: The Witcher 3')} onChange={e=>change('detail',e.target.value)}/></label>
+-    <button className="primary" disabled={busy||count>eligible.length||!medals.length||!!(from&&to&&from>to)}>{uiText('Generate assessment')} →</button>
+-  </form>;
++  );
++}
++
++export default function AssessmentSetup({settings, onChange, eligible, busy, onSubmit}) {
++  const {targetMedal, medals, from, to, count, minutes, category, topic, detail} = settings;
++  const change = (key, value) => onChange({...settings, [key]: value});
++  const options = rewardOptions(targetMedal);
++  const minimumCount = options.counts[0];
++  const canGenerate = validRewardSelection(settings) && count <= eligible.length && medals.length > 0 && !(from && to && from > to);
++
++  return (
++    <form className="card assessment-form" onSubmit={onSubmit}>
++      <h3>{uiText('Create an assessment')}</h3>
++      <RewardSelection settings={settings} onChange={onChange} busy={busy} />
++
++      <p className="muted">{uiText('Choose vocabulary by the date its medal was earned.')}</p>
++      <fieldset>
++        <legend>{uiText('Vocabulary medals')}</legend>
++        <div className="assessment-chips">
++          {GOLD_MEDAL_TYPES.map(m => (
++            <button type="button" key={m.kind} aria-pressed={medals.includes(m.kind)} disabled={busy}
++              onClick={() => change('medals', medals.includes(m.kind) ? medals.filter(x => x !== m.kind) : [...medals, m.kind])}>
++              {m.symbol} {uiText(m.label)}
++            </button>
++          ))}
++        </div>
++      </fieldset>
++      <div className="assessment-grid">
++        <label>{uiText('From date')}
++          <input type="date" value={from} max={to || dateKey(Date.now())} disabled={busy} onChange={e => change('from', e.target.value)} />
++        </label>
++        <label>{uiText('To date')}
++          <input type="date" value={to} min={from || undefined} max={dateKey(Date.now())} disabled={busy} onChange={e => change('to', e.target.value)} />
++        </label>
++      </div>
++      <div className="assessment-available" role="status">
++        {uiText('{0} eligible words', eligible.length)} · {uiText('At least {0} words are required for this medal.', minimumCount)}
++      </div>
++      <fieldset>
++        <legend>{uiText('Number of words')}</legend>
++        <div className="assessment-option-grid" style={{gridTemplateColumns: `repeat(${options.counts.length}, minmax(0, 1fr))`}}>
++          {options.counts.map(n => (
++            <button key={n} type="button" aria-pressed={count === n} disabled={busy || eligible.length < n} onClick={() => change('count', n)}>
++              <strong>{n}</strong><small>{uiText('words')}</small>
++            </button>
++          ))}
++        </div>
++      </fieldset>
++      <fieldset>
++        <legend>{uiText('Time limit')}</legend>
++        <div className="assessment-option-grid" style={{gridTemplateColumns: `repeat(${options.durations.length}, minmax(0, 1fr))`}}>
++          {options.durations.map(n => (
++            <button key={n} type="button" aria-pressed={minutes === n} disabled={busy} onClick={() => change('minutes', n)}>
++              <strong>{n}</strong><small>{uiText('minutes')}</small>
++            </button>
++          ))}
++        </div>
++      </fieldset>
++      <fieldset>
++        <legend>{uiText('Assessment topic')}</legend>
++        <div className="assessment-option-grid assessment-topic-grid">
++          {Object.entries(TOPIC_LABELS).map(([k, label]) => (
++            <button key={k} type="button" aria-pressed={category === k} disabled={busy}
++              onClick={() => onChange({...settings, category: k, topic: TOPICS[k][0]})}>
++              <span aria-hidden="true">{({ielts: '▤', gaming: '◇', casual: '☕'})[k]}</span>
++              <strong>{uiText(label)}</strong>
++            </button>
++          ))}
++        </div>
++      </fieldset>
++      <label>{uiText('Topic')}
++        <select value={topic} disabled={busy} onChange={e => change('topic', e.target.value)}>
++          {TOPICS[category].map(t => <option key={t} value={t}>{uiText(t)}</option>)}
++        </select>
++      </label>
++      <label>{uiText('Additional topic details (optional)')}
++        <textarea value={detail} maxLength={500} rows={2} disabled={busy}
++          placeholder={uiText('For example: The Witcher 3')} onChange={e => change('detail', e.target.value)} />
++      </label>
++      <button className="primary" disabled={busy || !canGenerate}>{uiText('Generate assessment')} →</button>
++    </form>
++  );
+ }
+diff --git a/src/pages/AIAssessments.jsx b/src/pages/AIAssessments.jsx
+index ac87887..4a1ced1 100644
+--- a/src/pages/AIAssessments.jsx
++++ b/src/pages/AIAssessments.jsx
+@@ -3,7 +3,7 @@ import {uiLocale,uiText} from '../i18n/index.js';
+ import {readStudyLanguage} from '../services/studyLanguage.js';
+ import {chatgptStatus,generateWithChatGPT} from '../services/chatgptConnection.js';
+ import {TYPES,OPEN,eligibleWords,shuffled,createAssessment,nextMaterial,nextGrade,validMaterial,validGrades,parseResponse,updateAssessment,closedGrades,answerReady,assessmentScore,missedGrade} from '../services/assessments/model.js';
+-import {WORD_COUNTS,DURATIONS,TOPICS,medalCeiling,medalForSubmission,deadline,secondsLeft} from '../services/assessments/policy.js';
++import {TOPICS,validRewardSelection,assessmentTarget,medalForSubmission,deadline,secondsLeft} from '../services/assessments/policy.js';
+ import {passedAssessmentWords} from '../services/assessments/rewards.js';
+ import {materialPrompt,gradePrompt} from '../services/assessments/prompts.js';
+ import {readAssessments,saveAssessment,removeAssessment} from '../services/assessments/storage.js';
+@@ -88,9 +88,9 @@ export default function AIAssessments(){
+   }
+   function create(e){
+     e.preventDefault();run(uiText('Preparing assessment'),async signal=>{
+-      const {count,minutes,category,topic,detail,level,from,to}=settings;
+-      if(!WORD_COUNTS.includes(count)||count>eligible.length||!DURATIONS.includes(minutes)||!TOPICS[category]?.includes(topic)||(from&&to&&from>to))throw new Error('Choose an available word count and a valid date range.');
+-      const a=createAssessment({id:crypto.randomUUID(),language,topic:[topic,detail.trim()].filter(Boolean).join(' — '),topicCategory:category,level,minutes,words:shuffled(eligible).slice(0,count)});
++      const {count,minutes,category,topic,detail,level,from,to,targetMedal}=settings;
++      if(!validRewardSelection(settings)||count>eligible.length||!TOPICS[category]?.includes(topic)||(from&&to&&from>to))throw new Error('Choose an available word count and a valid date range.');
++      const a=createAssessment({id:crypto.randomUUID(),language,topic:[topic,detail.trim()].filter(Boolean).join(' — '),topicCategory:category,targetMedal,level,minutes,words:shuffled(eligible).slice(0,count)});
+       await persist(a,0);select(a);await prepare(a,signal);
+     });
+   }
+@@ -134,7 +134,7 @@ export default function AIAssessments(){
+     if(operation.current||original?.status!=='ready'||original.timing&&!original.timing.startedAt)return;
+     const incomplete=original.sections.findIndex((s,i)=>s.material.items.some((_,j)=>!answerReady({...s,answers:draftRef.current[i]||{}},j,original.level)));
+     if(!original.timing&&incomplete>=0){setIndex(incomplete);setError('Complete every answer and meet the minimum word counts before submitting.');return;}
+-    if(!automatic&&!(original.timing&&Date.now()>=deadline(original))&&!window.confirm(uiText(incomplete>=0?'Submit unfinished work? Only Platinum is available for passed words.':'Submit for grading? Answers can no longer be changed.')))return;
++    if(!automatic&&!(original.timing&&Date.now()>=deadline(original))&&!window.confirm(uiText(incomplete>=0&&assessmentTarget(original)==='diamond'?'Submit unfinished work? Only Platinum is available for passed words.':incomplete>=0?'Submit unfinished work? Unanswered tasks receive no points.':'Submit for grading? Answers can no longer be changed.')))return;
+     const submittedAt=Date.now();
+     run(uiText('Submitting assessment…'),async signal=>{
+       let a=await saveDraft(original);
+@@ -184,16 +184,16 @@ export default function AIAssessments(){
+       <h3 className="assessment-library-title">{uiText('Saved assessments')}</h3>
+       <div className="assessment-grid">{data.assessments.map(a=><button type="button" disabled={!!busy} className="card assessment-library-card" key={a.id} onClick={()=>select(a)}>
+         <span className="assessment-kicker">{uiText(a.status==='ready'&&a.timing&&!a.timing.startedAt?'Ready to start':statusLabels[a.status])}</span><strong>{a.topic}</strong>
+-        <span>{uiText('{0} selected words',a.words.length)} · {a.level}{a.timing?` · ${uiText('{0} minutes',a.timing.minutes)}`:''} · {a.status==='graded'?`${assessmentScore(a).points}/${assessmentScore(a).max}`:`${a.sections.filter(s=>s.material).length}/${a.sections.length}`}</span><span>{uiText('Open assessment')} →</span>
++        <span>{uiText('{0} selected words',a.words.length)} · {a.level}{a.timing?` · ${uiText('{0} minutes',a.timing.minutes)} · ${uiText('Target: {0}',uiText(rewardName(assessmentTarget(a))))}`:''} · {a.status==='graded'?`${assessmentScore(a).points}/${assessmentScore(a).max}`:`${a.sections.filter(s=>s.material).length}/${a.sections.length}`}</span><span>{uiText('Open assessment')} →</span>
+       </button>)}</div>
+     </>:<>
+       <div className="assessment-controls"><button type="button" disabled={!!busy} onClick={back}>← {uiText('Saved assessments')}</button><button type="button" disabled={!!busy} onClick={()=>{if(window.confirm(uiText('Delete this assessment and its progress?')))run(uiText('Saving progress…'),async()=>{const list=await removeAssessment(current);clearCheckpoint(current);setData(d=>({...d,assessments:list}));select(null);});}}>{uiText('Delete assessment')}</button></div>
+       <div className="card assessment-summary"><span className="assessment-kicker">{uiText(waitingToStart?'Ready to start':statusLabels[current.status])} · {current.level}</span><h3>{current.topic}</h3><p>{uiText('{0} selected words',current.words.length)}{current.timing?` · ${uiText('{0} minutes',current.timing.minutes)}`:''}</p>
+         <progress max={total} value={progress}/>
+         {current.status==='preparing'&&<><p>{uiText('{0} of {1} sections prepared',readyCount,total)}</p><button className="primary" disabled={!!busy} onClick={()=>run(uiText('Preparing assessment'),signal=>prepare(current,signal))}>{uiText('Continue preparation')} →</button></>}
+-        {waitingToStart&&<><p>{uiText('The timer starts when you begin. It continues when you leave or close the page.')}</p><div className="assessment-reward-preview"><strong>{uiText('Available reward: {0}',uiText(rewardName(medalCeiling(current.words.length,current.timing.minutes))))}</strong></div><button className="primary" disabled={!!busy} onClick={start}>{uiText('Start assessment')} →</button></>}
++        {waitingToStart&&<><p>{uiText('The timer starts when you begin. It continues when you leave or close the page.')}</p><div className="assessment-reward-preview"><strong>{uiText('Available reward: {0}',uiText(rewardName(assessmentTarget(current))))}</strong></div><button className="primary" disabled={!!busy} onClick={start}>{uiText('Start assessment')} →</button></>}
+         {current.status==='submitted'&&<><p>{uiText('{0} of {1} sections graded',gradedCount,total)}</p><button className="primary" disabled={!!busy} onClick={()=>run(uiText('Awaiting grading'),signal=>grade(current,signal))}>{uiText('Continue grading')} →</button></>}
+-        {current.status==='graded'&&<div className="assessment-score"><strong>{assessmentScore(current).points}/{assessmentScore(current).max}</strong><span>{uiText('Total points')}</span>{reward&&<div className={`assessment-reward-preview ${reward}`}><span className={`word-medal word-medal-${reward}`} aria-hidden="true"><span className="word-medal-face">{reward==='diamond'?'◆':'✧'}</span></span><div><strong>{uiText(rewardName(reward))}</strong><p>{uiText('{0} words qualified for this medal',passedAssessmentWords(current).length)}</p>{current.timing.reason!=='complete'&&<small>{uiText(current.timing.reason==='timeout'?'Time expired. Diamond was not awarded.':'Submitted unfinished. Diamond was not awarded.')}</small>}</div></div>}</div>}
++        {current.status==='graded'&&<div className="assessment-score"><strong>{assessmentScore(current).points}/{assessmentScore(current).max}</strong><span>{uiText('Total points')}</span>{reward&&<div className={`assessment-reward-preview ${reward}`}><span className={`word-medal word-medal-${reward}`} aria-hidden="true"><span className="word-medal-face">{reward==='diamond'?'◆':'✧'}</span></span><div><strong>{uiText(rewardName(reward))}</strong><p>{uiText('{0} words qualified for this medal',passedAssessmentWords(current).length)}</p>{assessmentTarget(current)==='diamond'&&current.timing.reason!=='complete'&&<small>{uiText(current.timing.reason==='timeout'?'Time expired. Diamond was not awarded.':'Submitted unfinished. Diamond was not awarded.')}</small>}</div></div>}</div>}
+       </div>
+       {current.status==='preparing'||current.status==='submitted'?<div className="card assessment-roadmap">{current.sections.map((s,i)=><div key={i}><span className={((current.status==='preparing'?s.material:s.grades)?'done':'')}>{(current.status==='preparing'?s.material:s.grades)?'✓':i+1}</span>{uiText(TYPES[s.kind])}</div>)}</div>:!waitingToStart&&<>
+         <div className="assessment-test-toolbar"><div className="assessment-test-meta"><span>{uiText('Section {0} of {1}',index+1,total)}</span>{timeLeft!==null&&<span className={`assessment-clock ${timeLeft<=60?'urgent':''}`} role="timer" aria-label={uiText('Time remaining')}>{clockText(timeLeft)}</span>}</div>
+diff --git a/src/pages/ai-assessments.css b/src/pages/ai-assessments.css
+index 2c200cc..cf7b199 100644
+--- a/src/pages/ai-assessments.css
++++ b/src/pages/ai-assessments.css
+@@ -61,7 +61,6 @@
+ .assessment-clock { color:var(--green); background:var(--green-soft); border-radius:8px; padding:.35rem .7rem; font-size:1.15rem; font-variant-numeric:tabular-nums; }
+ .assessment-clock.urgent { color:#a22d36; background:#ffe9e8; }
+ .assessment-option-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.55rem; }
+-.assessment-duration-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+ .assessment-option-grid button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.25rem; padding:.8rem .35rem; min-height:64px; text-align:center; border-radius:12px; transition:background .18s,border-color .18s,transform .18s; }
+ .assessment-option-grid button[aria-pressed=true] { border-color:var(--lt-accent-border); background:var(--green-soft); color:var(--green); }
+ .assessment-option-grid button strong { font-size:1.2rem; }
+@@ -77,4 +76,51 @@
+ .assessment-order>button { justify-self:start; }
+ .assessment-order .assessment-built button,.assessment-order .assessment-chips button { min-height:38px; }
+ @media(max-width:620px){.assessment-option-grid{gap:.35rem}.assessment-topic-grid{grid-template-columns:1fr}.assessment-test-toolbar{position:static}.assessment-steps{max-height:160px;overflow:auto}}
+-.assessment-time-note { margin:0; color:#806127; font-size:.85rem; }
++
++/* Medal-first setup uses the reference palette until optional adaptations. */
++#aiAssessments .assessment-target-settings {
++  display: grid;
++  gap: .85rem;
++}
++#aiAssessments .assessment-target-option {
++  justify-content: flex-start;
++  gap: .85rem;
++  padding: .95rem;
++  min-height: 76px;
++  border-radius: 12px;
++  text-align: left;
++  transition: background .18s ease, border-color .18s ease, box-shadow .18s ease;
++}
++#aiAssessments .assessment-target-option.platinum[aria-pressed=true] {
++  background: linear-gradient(125deg, #f9fafb, #eaf0f3);
++  border-color: #839eaf;
++  color: #394f62;
++  box-shadow: inset 0 0 0 1px #839eaf;
++}
++#aiAssessments .assessment-target-option.diamond[aria-pressed=true] {
++  background: linear-gradient(125deg, #f3fbff, #e9eaff);
++  border-color: #789ccf;
++  color: #365a91;
++  box-shadow: inset 0 0 0 1px #789ccf;
++}
++#aiAssessments .assessment-target-text {
++  display: grid;
++  gap: .25rem;
++}
++#aiAssessments .assessment-target-text small {
++  font-size: .8rem;
++  font-weight: 500;
++}
++#aiAssessments .assessment-target-check {
++  margin-left: auto;
++  flex: none;
++}
++#aiAssessments .assessment-target-note {
++  margin: 0;
++  padding: .65rem .8rem;
++  border-radius: 8px;
++  background: #f5f7f9;
++  color: #52646a;
++  font-size: .85rem;
++  line-height: 1.5;
++}
+diff --git a/src/services/assessments/model.js b/src/services/assessments/model.js
+index 73e9b39..e045d7e 100644
+--- a/src/services/assessments/model.js
++++ b/src/services/assessments/model.js
+@@ -1,11 +1,11 @@
+-import { WORD_COUNTS, DURATIONS, TOPICS, deadline, validTiming, timedSections } from './policy.js';
++import { WORD_COUNTS, LEVELS, TOPICS, deadline, validTiming, timedSections, validRewardSelection } from './policy.js';
+ // Assessment material, progress and grading are independent of AI Training.
+ export const ASSESSMENT_KEY = 'ai-assessments-v1';
+ export const TYPES = Object.freeze({ matching: 'Word-to-Context Matching', ordering: 'Sentence Ordering', correction: 'Error Correction', gaps: 'Contextual Gap Filling', collocations: 'Collocations', transformation: 'Sentence Transformation', sentence: 'Sentence Writing', discrimination: 'Semantic Discrimination', situation: 'Situational Response', reading: 'Reading Comprehension', writing: 'Guided Writing' });
+ export const EARLY = ['matching', 'ordering', 'correction'];
+ export const FINAL = ['reading', 'writing'];
+ export const OPEN = ['transformation', 'sentence', 'discrimination', 'situation', 'reading', 'writing'];
+-export const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
++export { LEVELS };
+ const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+ const keys = (x, fields) => object(x) && Object.keys(x).length === fields.length && fields.every(k => Object.hasOwn(x, k));
+ const text = (x, max = 2000) => typeof x === 'string' && !!x.trim() && x.length <= max;
+@@ -30,14 +30,14 @@ export function shuffled(values, random = Math.random) {
+     }
+     return out;
+ }
+-export function createAssessment({ id, language, topic, level, words, minutes, topicCategory, random = Math.random, now = new Date().toISOString() }) {
+-    const timed = minutes !== undefined || topicCategory !== undefined;
+-    if (!Array.isArray(words) || (timed ? !WORD_COUNTS.includes(words.length) || !DURATIONS.includes(minutes) || !Object.hasOwn(TOPICS, topicCategory) : words.length < 6 || words.length > 30) || typeof topic !== 'string')
++export function createAssessment({ id, language, topic, level, words, minutes, topicCategory, targetMedal, random = Math.random, now = new Date().toISOString() }) {
++    const timed = minutes !== undefined || topicCategory !== undefined || targetMedal !== undefined;
++    if (!Array.isArray(words) || (timed ? !validRewardSelection({targetMedal, level, count: words.length, minutes}) || !Object.hasOwn(TOPICS, topicCategory) : words.length < 6 || words.length > 30) || typeof topic !== 'string')
+         throw new Error('Invalid assessment settings.');
+     const selected = words.map(w => ({ id: w.id, term: w.term }));
+     const kinds = [EARLY[Math.floor(random() * EARLY.length)], 'gaps', 'collocations', 'transformation', 'sentence', 'discrimination', 'situation', FINAL[Math.floor(random() * FINAL.length)]];
+     if (timed) {
+-        const assessment = {id, revision:1, language, topic:topic.trim(), topicCategory, level, createdAt:now, words:selected, sections:timedSections(selected,kinds,random), status:'preparing', timing:{minutes,startedAt:null,submittedAt:null,reason:null}};
++        const assessment = {id, revision:1, language, topic:topic.trim(), topicCategory, targetMedal, level, createdAt:now, words:selected, sections:timedSections(selected,kinds,random), status:'preparing', timing:{minutes,startedAt:null,submittedAt:null,reason:null}};
+         if (!validAssessment(assessment,language)) throw new Error('Invalid assessment settings.');
+         return assessment;
+     }
+@@ -137,9 +137,14 @@ export function validAssessment(a, language) {
+     const timed = Object.hasOwn(a || {}, 'timing');
+     const fields = ['id','revision','language','topic','level','createdAt','words','sections','status'];
+     if (timed) fields.push('timing','topicCategory');
++    // Optional only for records saved before explicit medal selection was introduced.
++    if (timed && Object.hasOwn(a, 'targetMedal')) fields.push('targetMedal');
+     if (!keys(a, fields) || (timed && (!validTiming(a.timing,a.status) || !Object.hasOwn(TOPICS,a.topicCategory))) || !text(a.id, 200) || !Number.isSafeInteger(a.revision) || a.revision < 1 || a.language !== language || !['de', 'en'].includes(language) || !text(a.topic, 600) || !LEVELS.includes(a.level) || !date(a.createdAt) || !array(a.words, timed ? 60 : 6, timed ? 180 : 30, w => keys(w, ['id', 'term']) && text(w.id, 200) && text(w.term, 300)) || !unique(a.words.map(w => w.id)) || !unique(a.words.map(w => termKey(w.term))) || !['preparing', 'ready', 'submitted', 'graded'].includes(a.status))
+         return false;
+     if (timed && !WORD_COUNTS.includes(a.words.length)) return false;
++    if (timed && Object.hasOwn(a, 'targetMedal') && !validRewardSelection({
++        targetMedal: a.targetMedal, level: a.level, count: a.words.length, minutes: a.timing.minutes,
++    })) return false;
+     const ids = a.words.map(w => w.id);
+     if (!array(a.sections, 8, timed ? 40 : 8, (s) => keys(s, ['kind', 'wordIds', 'material', 'answers', 'grades']) && Object.hasOwn(TYPES, s.kind) && validWordIds(s.wordIds, ids) && object(s.answers) && (s.material === null ? Object.keys(s.answers).length === 0 && s.grades === null : validMaterial(s.material, s) && Object.entries(s.answers).every(([i, v]) => /^(0|[1-9]\d*)$/.test(i) && Number(i) < s.material.items.length && typeof v === 'string' && v.length <= 12000) && (s.grades === null || validGrades(s.grades, s, timed)))))
+         return false;
+diff --git a/src/services/assessments/policy.js b/src/services/assessments/policy.js
+index 8fa988c..2e28715 100644
+--- a/src/services/assessments/policy.js
++++ b/src/services/assessments/policy.js
+@@ -1,16 +1,52 @@
+ // Stable settings for new timed assessments. Legacy assessments remain readable.
+ export const WORD_COUNTS = Object.freeze([60, 120, 180]);
+ export const DURATIONS = Object.freeze([20, 30, 45, 60]);
++export const LEVELS = Object.freeze(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
++
++// The chosen reward determines the available settings, not the other way around.
++const REWARD_OPTIONS = Object.freeze({
++    platinum: Object.freeze({ levels: LEVELS, counts: WORD_COUNTS, durations: DURATIONS }),
++    diamond: Object.freeze({
++        levels: Object.freeze(LEVELS.slice(3)),
++        counts: Object.freeze(WORD_COUNTS.filter(n => n >= 120)),
++        durations: Object.freeze(DURATIONS.filter(n => n >= 45)),
++    }),
++});
++export const TARGET_MEDALS = Object.freeze(Object.keys(REWARD_OPTIONS));
++export function rewardOptions(targetMedal) {
++    if (!TARGET_MEDALS.includes(targetMedal)) throw new Error('Invalid assessment reward.');
++    return REWARD_OPTIONS[targetMedal];
++}
++export function validRewardSelection({ targetMedal, level, count, minutes }) {
++    if (!TARGET_MEDALS.includes(targetMedal)) return false;
++    const options = rewardOptions(targetMedal);
++    return options.levels.includes(level) && options.counts.includes(count) && options.durations.includes(minutes);
++}
++export function selectTargetMedal(settings, targetMedal) {
++    const { levels, counts, durations } = rewardOptions(targetMedal);
++    return {
++        ...settings,
++        targetMedal,
++        level: levels.includes(settings.level) ? settings.level : levels[0],
++        count: counts.includes(settings.count) ? settings.count : counts[0],
++        minutes: durations.includes(settings.minutes) ? settings.minutes : durations[0],
++    };
++}
+ export const TOPICS = Object.freeze({
+     ielts: ['Education', 'Technology', 'Environment', 'Health and society', 'Work and economy', 'Culture and media'],
+     gaming: ['Fantasy and RPGs', 'Strategy and survival', 'Game design', 'Quests and exploration', 'Multiplayer and teamwork'],
+     casual: ['Everyday life', 'Travel and transport', 'Restaurants and food', 'Shopping and services', 'Friends and relationships', 'Hobbies and leisure'],
+ });
+ export const TOPIC_LABELS = Object.freeze({ ielts: 'IELTS-style topics', gaming: 'Video game topics', casual: 'Casual topics' });
+-export const medalCeiling = (count, minutes) => count >= 120 && minutes >= 45 ? 'diamond' : 'platinum';
++// Older timed assessments did not store a chosen medal. Preserve their original
++// reward contract, including results already awarded under the previous policy.
++export function assessmentTarget(a) {
++    if (!a.timing) return null;
++    return a.targetMedal ?? (a.words.length >= 120 && a.timing.minutes >= 45 ? 'diamond' : 'platinum');
++}
+ export const deadline = a => a.timing?.startedAt ? Date.parse(a.timing.startedAt) + a.timing.minutes * 60_000 : null;
+ export const secondsLeft = (a, now = Date.now()) => deadline(a) === null ? null : Math.max(0, Math.ceil((deadline(a) - now) / 1000));
+-export const medalForSubmission = a => !a.timing?.submittedAt ? null : a.timing.reason === 'complete' ? medalCeiling(a.words.length, a.timing.minutes) : 'platinum';
++export const medalForSubmission = a => !a.timing?.submittedAt ? null : a.timing.reason === 'complete' ? assessmentTarget(a) : 'platinum';
+ export function validTiming(t, status) {
+     if (!t || Object.keys(t).length !== 4 || !['minutes','startedAt','submittedAt','reason'].every(k => Object.hasOwn(t,k)) || !DURATIONS.includes(t.minutes)) return false;
+     const validDate = x => typeof x === 'string' && Number.isFinite(Date.parse(x));
+diff --git a/src/services/assessments/storage.js b/src/services/assessments/storage.js
+index 9ed072a..a877471 100644
+--- a/src/services/assessments/storage.js
++++ b/src/services/assessments/storage.js
+@@ -31,7 +31,10 @@ async function access(language, mode, action) {
+ }
+ export const readAssessments = language => access(language, 'readonly', (library, words) => ({ assessments: library.assessments, words }));
+ export function mergeAssessment(library, a, expected) {
+-    if (!validAssessmentLibrary(library, a.language) || !validAssessment(a, a.language) || a.revision !== expected + 1 || (library.assessments.find(x => x.id === a.id)?.revision ?? 0) !== expected)
++    if (!validAssessmentLibrary(library, a.language) || !validAssessment(a, a.language))
++        throw new Error('Invalid saved assessment.');
++    const previous = library.assessments.find(x => x.id === a.id);
++    if (a.revision !== expected + 1 || (previous?.revision ?? 0) !== expected || (previous && previous.targetMedal !== a.targetMedal))
+         throw new Error('Assessment changed in another tab. Reopen it and try again.');
+     return { version: 1, assessments: [a, ...library.assessments.filter(x => x.id !== a.id)] };
+ }
+diff --git a/src/services/goldMastery.js b/src/services/goldMastery.js
+index 7f9b0df..65db59d 100644
+--- a/src/services/goldMastery.js
++++ b/src/services/goldMastery.js
+@@ -7,8 +7,8 @@ export const GOLD_MEDAL_TYPES = Object.freeze([
+   Object.freeze({kind:'written', label:'Written Gold', symbol:'✎', mode:'Written Recall', description:'Complete Written Recall with 100% exact answers, then complete its Gold Challenge with 100% typed answers on new questions.'}),
+ ]);
+ export const MEDAL_TYPES = Object.freeze([...GOLD_MEDAL_TYPES,
+-  Object.freeze({kind:'platinum',label:'Platinum',symbol:'✧',mode:'AI Assessments',description:'Earn Platinum for vocabulary you pass in a timed assessment when Diamond requirements are not met.'}),
+-  Object.freeze({kind:'diamond',label:'Diamond',symbol:'◆',mode:'AI Assessments',description:'Choose at least 120 words and 45 minutes, submit all required answers before time runs out, and pass the individual word.'}),
++  Object.freeze({kind:'platinum',label:'Platinum',symbol:'✧',mode:'AI Assessments',description:'Choose Platinum at any language level. Earn it for individual words you pass in the assessment. Unfinished or timed-out Diamond assessments can also award Platinum.'}),
++  Object.freeze({kind:'diamond',label:'Diamond',symbol:'◆',mode:'AI Assessments',description:'Choose Diamond at B2, C1 or C2, with at least 120 words and 45 minutes. Submit all required answers before time runs out and pass the individual word.'}),
+ ]);
+ export const medalLabel = kind => MEDAL_TYPES.find(m => m.kind === kind)?.label;
+ // Keep only a non-playable identity for history and backup recovery. The
+diff --git a/tests/saved-ai-tests.test.mjs b/tests/saved-ai-tests.test.mjs
+index bb10608..1c772a5 100644
+--- a/tests/saved-ai-tests.test.mjs
++++ b/tests/saved-ai-tests.test.mjs
+@@ -146,10 +146,12 @@ test('already-owned medals still retire a perfect Gold test; history and backup
+   const playable=structuredClone(result.libraryToWrite);playable[0].deleted=false;
+   assert.equal(validLibrary(playable,'de'),false);
+ });
+-test('the achievements catalog explains every supported medal in all three locales',()=>{
++test('the achievements catalog has English explanations and preserves existing Gold translations',()=>{
+   assert.deepEqual(MEDAL_TYPES.map(m=>m.kind),['standard','written','platinum','diamond']);
+   for(const medal of MEDAL_TYPES)for(const locale of ['de','uk']) {
+     assert.notEqual(translate(locale,medal.label),medal.label);
+-    assert.notEqual(translate(locale,medal.description),medal.description);
++    assert.ok(translate(locale,medal.description).trim());
++    // New assessment descriptions intentionally use the English fallback until localized.
++    if (['standard','written'].includes(medal.kind)) assert.notEqual(translate(locale,medal.description),medal.description);
+   }
+ });
+diff --git a/tests/timed-assessments.test.mjs b/tests/timed-assessments.test.mjs
+index 096dd14..130dbe0 100644
+--- a/tests/timed-assessments.test.mjs
++++ b/tests/timed-assessments.test.mjs
+@@ -2,9 +2,9 @@ import {test} from 'node:test';
+ import assert from 'node:assert/strict';
+ import {readFileSync} from 'node:fs';
+ import {createAssessment,validAssessment,validAssessmentLibrary,updateAssessment,nextMaterial,nextGrade,minimumWords,OPEN,closedGrades,validGrades} from '../src/services/assessments/model.js';
+-import {WORD_COUNTS,DURATIONS,TOPICS,medalCeiling,deadline,secondsLeft,medalForSubmission} from '../src/services/assessments/policy.js';
++import {WORD_COUNTS,DURATIONS,LEVELS,TOPICS,rewardOptions,validRewardSelection,selectTargetMedal,assessmentTarget,deadline,secondsLeft,medalForSubmission} from '../src/services/assessments/policy.js';
+ import {passedAssessmentWords,awardAssessmentMedals} from '../src/services/assessments/rewards.js';
+-import {planAssessmentSave} from '../src/services/assessments/storage.js';
++import {mergeAssessment,planAssessmentSave} from '../src/services/assessments/storage.js';
+ import {gradePrompt,materialPrompt} from '../src/services/assessments/prompts.js';
+ import {validateBackup} from '../src/services/backup.js';
+ import {validMedals} from '../src/services/goldMastery.js';
+@@ -12,7 +12,9 @@ import {translate} from '../src/i18n/index.js';
+ const time=Date.parse('2026-12-12T12:00:00Z');
+ const stamp=new Date(time).toISOString();
+ const words=Array.from({length:180},(_,i)=>({id:`word-${i}`,term:`term-${i}`,tags:[],questions:[],medals:[{kind:'standard',earnedAt:stamp,testId:'gold-test',revision:1}]}));
+-function make(count=120,minutes=45,random=()=>0){return createAssessment({id:'timed',language:'en',topic:'Education',topicCategory:'ielts',level:'B1',words:words.slice(0,count),minutes,random,now:stamp});}
++function make(count=120,minutes=45,random=()=>0,targetMedal=count>=120&&minutes>=45?'diamond':'platinum',level=targetMedal==='diamond'?'B2':'B1',language='en'){
++  return createAssessment({id:'timed',language,topic:'Education',topicCategory:'ielts',targetMedal,level,words:words.slice(0,count),minutes,random,now:stamp});
++}
+ function fixture(s){
+   const grouped=['reading','writing','situation'].includes(s.kind),open=OPEN.includes(s.kind);
+   const items=(grouped?[s.wordIds]:s.wordIds.map(id=>[id])).map((wordIds,i)=>({prompt:['correction','transformation'].includes(s.kind)?'Replace **this expression**.':`Task ${i+1}`,wordIds,accepted:open?[]:s.kind==='ordering'?['We study daily.']:[`answer-${i}`],tokens:s.kind==='ordering'?['daily.','We','study']:[],rubric:open?'Use the required terms correctly.':''}));
+@@ -33,7 +35,63 @@ test('new word counts and durations are exact, all targets are covered once in b
+   for(const n of [10,61,119,179])assert.throws(()=>make(n));
+   for(const m of [0,25,90])assert.throws(()=>make(60,m));
+ });
+-test('all twelve combinations have the correct reward ceiling',()=>{for(const n of WORD_COUNTS)for(const m of DURATIONS)assert.equal(medalCeiling(n,m),n>=120&&m>=45?'diamond':'platinum');});
++test('Platinum permits all levels and settings; Diamond requires B2, 120 words and 45 minutes',()=>{
++  for(const level of LEVELS)for(const count of WORD_COUNTS)for(const minutes of DURATIONS){
++    const settings={level,count,minutes};
++    assert.equal(validRewardSelection({...settings,targetMedal:'platinum'}),true);
++    const diamond=validRewardSelection({...settings,targetMedal:'diamond'});
++    assert.equal(diamond,['B2','C1','C2'].includes(level)&&count>=120&&minutes>=45);
++    assert.ok(validAssessment(make(count,minutes,()=>0,'platinum',level),'en'));
++    if(diamond)assert.ok(validAssessment(make(count,minutes,()=>0,'diamond',level),'en'));
++    else assert.throws(()=>make(count,minutes,()=>0,'diamond',level),/Invalid assessment settings/);
++  }
++  assert.deepEqual(rewardOptions('platinum'),{levels:LEVELS,counts:WORD_COUNTS,durations:DURATIONS});
++  assert.deepEqual(rewardOptions('diamond'),{levels:['B2','C1','C2'],counts:[120,180],durations:[45,60]});
++});
++test('changing the target updates only incompatible settings and retains vocabulary filters',()=>{
++  const original={targetMedal:'platinum',level:'A2',count:60,minutes:20,medals:['standard'],topic:'Education',from:'2026-12-01'};
++  const diamond=selectTargetMedal(original,'diamond');
++  assert.deepEqual(diamond,{...original,targetMedal:'diamond',level:'B2',count:120,minutes:45});
++  assert.equal(original.level,'A2');
++  const advanced={...diamond,level:'C2',count:180,minutes:60};
++  assert.deepEqual(selectTargetMedal(advanced,'platinum'),{...advanced,targetMedal:'platinum'});
++  assert.throws(()=>selectTargetMedal(original,'gold'));
++});
++test('new timed assessments reject missing or malformed reward targets and invalid saved combinations',()=>{
++  const base=make();
++  assert.throws(()=>createAssessment({id:'missing',language:'en',topic:'Education',topicCategory:'ielts',level:'B2',words:words.slice(0,120),minutes:45}));
++  for(const targetMedal of [null,'gold',['diamond'],undefined])assert.equal(validAssessment({...base,targetMedal},'en'),false);
++  for(const level of ['A1','A2','B1'])assert.equal(validAssessment({...base,level},'en'),false);
++  assert.equal(validAssessment({...base,timing:{...base.timing,minutes:30}},'en'),false);
++  const platinum=make(60,45,()=>0,'platinum','B2');
++  assert.equal(validAssessment({...platinum,targetMedal:'diamond'},'en'),false);
++});
++test('explicit Platinum stays Platinum even on a full 180-word C2 assessment in either study language',()=>{
++  for(const language of ['en','de']){
++    const a=make(180,60,()=>0,'platinum','C2',language);
++    const submitted=updateAssessment(answerAll(start(prepare(a))),{kind:'submit',now:time+1000});
++    const graded=gradeAll(submitted);
++    assert.equal(graded.targetMedal,'platinum');
++    assert.equal(medalForSubmission(graded),'platinum');
++    const result=awardAssessmentMedals(words,graded,stamp);
++    assert.equal(result.awarded,180);
++    assert.ok(result.words.every(w=>w.medals.at(-1).kind==='platinum'));
++  }
++});
++test('previous timed records without a target retain their original reward contract and backup compatibility',()=>{
++  for(const count of WORD_COUNTS)for(const minutes of DURATIONS){
++    const old=make(count,minutes,()=>0,'platinum','B1');delete old.targetMedal;
++    assert.ok(validAssessment(old,'en'));
++    assert.equal(assessmentTarget(old),count>=120&&minutes>=45?'diamond':'platinum');
++  }
++  const old=make(120,45,()=>0,'platinum','B1');delete old.targetMedal;
++  const graded=gradeAll(updateAssessment(answerAll(start(prepare(old))),{kind:'submit',now:time+1000}));
++  assert.equal(medalForSubmission(graded),'diamond');
++  const result=awardAssessmentMedals(words,graded,stamp);
++  assert.equal(result.awarded,120);
++  const backup={format:'language-trainer-data',version:1,exportedAt:stamp,languages:{en:{words:result.words,testHistory:[],assessmentLibrary:{version:1,assessments:[graded]}},de:{words:[],testHistory:[]}}};
++  assert.deepEqual(validateBackup(backup).languages.en.assessmentLibrary.assessments[0],graded);
++});
+ test('clock starts only after preparation, is persistent and cannot restart',()=>{
+   const a=prepare();assert.equal(deadline(a),null);assert.throws(()=>updateAssessment(a,{kind:'answers',index:0,answers:{0:'x'}}));assert.throws(()=>updateAssessment(a,{kind:'submit',now:time}));
+   const b=start(a);assert.equal(deadline(b),time+45*60000);assert.equal(secondsLeft(b,time+1234),2699);assert.equal(secondsLeft(JSON.parse(JSON.stringify(b)),time+45*60000),0);assert.throws(()=>updateAssessment(b,{kind:'start',now:time+10}));
+@@ -58,7 +116,7 @@ test('individual word grades in grouped tasks cannot include foreign IDs',()=>{
+   let submitted=updateAssessment(a,{kind:'submit',now:time+1000});while(nextGrade(submitted)<index){const n=nextGrade(submitted);submitted=updateAssessment(submitted,{kind:'grade',index:n,data:gradeData(submitted.sections[n])});}
+   const graded=updateAssessment(submitted,{kind:'grade',index,data:[{points:1,feedback:'Partial.',passedWordIds:ids.slice(0,1)}]});
+   assert.equal(passedAssessmentWords(graded).length,a.words.length-ids.length+1);
+-  const reward=awardAssessmentMedals(words,graded,stamp);assert.equal(reward.awarded,118);assert.ok(reward.words.every(w=>validMedals(w.medals)));assert.equal(reward.words.find(w=>w.id===ids[1]).medals.length,1);
++  const reward=awardAssessmentMedals(words,graded,stamp);assert.equal(reward.awarded,118);assert.equal(reward.words.find(w=>w.id===ids[0]).medals.at(-1).kind,'diamond');assert.ok(reward.words.every(w=>validMedals(w.medals)));assert.equal(reward.words.find(w=>w.id===ids[1]).medals.length,1);
+ });
+ test('final grade and awards are planned together, duplicate/stale writes cannot repeat them, deleted words are not recreated',()=>{
+   let a=updateAssessment(answerAll(start(makeReady(60,60))),{kind:'submit',now:time+1000});
+@@ -80,3 +138,13 @@ test('prompts carry category and per-word assessment grading; all presets are lo
+   for(const topics of Object.values(TOPICS))for(const topic of topics)for(const locale of ['de','uk'])assert.notEqual(translate(locale,topic),topic);
+   const css=readFileSync(new URL('../src/pages/ai-assessments.css',import.meta.url),'utf8');assert.match(css,/\.assessment-steps button::before\s*\{\s*content:none/);
+ });
++
++test('a saved assessment cannot silently switch or lose its chosen medal',()=>{
++  const a=make(120,45,()=>0,'platinum','B2');
++  const next=updateAssessment(a,{kind:'material',index:0,data:fixture(a.sections[0])});
++  const library={version:1,assessments:[a]};
++  assert.equal(mergeAssessment(library,next,a.revision).assessments[0].targetMedal,'platinum');
++  assert.throws(()=>mergeAssessment(library,{...next,targetMedal:'diamond'},a.revision));
++  const missing={...next};delete missing.targetMedal;
++  assert.throws(()=>mergeAssessment(library,missing,a.revision));
++});

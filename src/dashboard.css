@@ -1,22 +1,6 @@
 /* Application shell + focused AI session. Presentation only: keep legacy DOM IDs
    and the existing answer engine, storage and navigation bridge intact. */
 :root {
-  --bg: #f5f6f8;
-  --surface: #fff;
-  --ink: #20242c;
-  --muted: #656b76;
-  --line: #e3e6eb;
-  --accent: #176f75;
-  --green: #087e72;
-  --green-dark: #096b61;
-  --green-edge: #08766b;
-  --green-soft: #dff3ef;
-  --blue-soft: #e5f1f1;
-  --red: #b72536;
-  --red-soft: #fce8ec;
-  --lt-alternative-bg: #fff4d8;
-  --lt-alternative-border: #e3c274;
-  --lt-alternative-ink: #795300;
   --dashboard-rail: 232px;
   --dashboard-gap: clamp(16px, 2vw, 28px);
   --dashboard-radius: 14px;
@@ -125,7 +109,7 @@ main.trainer-shell {
   font-weight: 700;
 }
 .trainer-shell .app-rail nav button:not([aria-selected='true']):hover { background: #f2f4f6; }
-.trainer-shell .app-rail nav button[aria-selected='true']:hover { background: #d8ecea; }
+.trainer-shell .app-rail nav button[aria-selected='true']:hover { background: var(--green-soft); }
 .trainer-shell .app-workspace {
   width: 100%;
   max-width: 1540px;
@@ -155,8 +139,8 @@ main.trainer-shell {
 .trainer-shell button:not(:disabled):active { transform: none; }
 .trainer-shell button.primary { background: var(--green); color: white; border-color: var(--green); }
 .trainer-shell button.primary:not(:disabled):hover { background: var(--green-dark); border-color: var(--green-dark); }
-.trainer-shell :is(button,input,textarea,select,summary):focus-visible { outline: 2px solid #128c82; outline-offset: 3px; }
-.trainer-shell :is(input:not([type='checkbox']):not([type='range']),textarea,select) { background: #fff; border: 1px solid var(--line); }
+.trainer-shell :is(button,input,textarea,select,summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.trainer-shell :is(input:not([type='checkbox']):not([type='range']),textarea,select) { background: var(--surface); border: 1px solid var(--line); }
 .trainer-shell :is(input:not([type='checkbox']):not([type='range']),textarea,select):focus { border-color: var(--accent); }
 .trainer-shell button.danger { color: var(--red); }
 .trainer-shell .tag { background: #f0f3f5; color: #4a535d; border-color: var(--line); }
@@ -236,7 +220,7 @@ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) 
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
-.session-steps li[data-verdict='exact'] { background: var(--green-soft); border-color: #a7d8d0; color: var(--green-dark); }
+.session-steps li[data-verdict='exact'] { background: var(--lt-success-soft); border-color: var(--lt-success-border); color: var(--lt-success-dark); }
 .session-steps li[data-verdict='wrong'] { background: var(--red-soft); border-color: #edb4bf; color: var(--red); }
 .session-steps li[data-verdict='alternative'] { background: var(--lt-alternative-bg); border-color: var(--lt-alternative-border); color: var(--lt-alternative-ink); }
 .session-steps li[aria-current='step'] { outline: 2px solid #5b6870; outline-offset: 2px; }
@@ -253,9 +237,9 @@ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) 
 .trainer-shell .gap-choice > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .trainer-shell .gap-choice .choice-number { width: 30px; height: 30px; border-radius: 50%; background: #edf0f3; color: #454b54; font-weight: 650; }
 .trainer-shell .gap-choice[aria-pressed='true']:not(.is-correct):not(.is-wrong) { border-color: var(--accent); background: var(--blue-soft); color: var(--ink); }
-.trainer-shell .gap-choice.is-correct { border-color: var(--green); background: var(--green-soft); color: var(--green-dark); }
+.trainer-shell .gap-choice.is-correct { border-color: var(--lt-success); background: var(--lt-success-soft); color: var(--lt-success-dark); }
 .trainer-shell .gap-choice.is-wrong { border-color: var(--red); background: var(--red-soft); color: var(--red); }
-.trainer-shell .gap-choice.is-correct .choice-number { background: var(--green); color: #fff; }
+.trainer-shell .gap-choice.is-correct .choice-number { background: var(--lt-success); color: #fff; }
 .trainer-shell .gap-choice.is-wrong .choice-number { background: var(--red); color: #fff; }
 .trainer-shell .gap-choice:is(.is-correct,.is-wrong) .choice-number { font-size: 0; }
 .trainer-shell .gap-choice.is-correct .choice-number::after { content: '✓' / ''; font-size: 18px; }
@@ -278,7 +262,7 @@ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) 
   background: var(--surface);
   border-top: 1px solid var(--line);
 }
-.session-feedback-bar:has(#feedback.good) { background: var(--green-soft); border-color: #b2ded6; color: var(--green-dark); }
+.session-feedback-bar:has(#feedback.good) { background: var(--lt-success-soft); border-color: var(--lt-success-border); color: var(--lt-success-dark); }
 .session-feedback-bar:has(#feedback.bad) { background: var(--red-soft); border-color: #efbec6; color: var(--red); }
 .session-feedback-bar:has(#feedback.lt-alternative-feedback) { background: var(--lt-alternative-bg); border-color: var(--lt-alternative-border); color: var(--lt-alternative-ink); }
 .session-feedback-copy { min-width: 0; flex: 1; }
@@ -293,6 +277,7 @@ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) 
 .trainer-shell .session-actions button { min-height: 46px; border-radius: 999px; padding: 10px 24px; }
 .trainer-shell .session-actions #nextAnswer,
 .trainer-shell .session-actions #checkAnswer { min-width: 155px; }
+.trainer-shell .session-feedback-bar:has(#feedback.good) #nextAnswer { background: var(--lt-success); border-color: var(--lt-success); }
 .trainer-shell .session-feedback-bar:has(#feedback.bad) #nextAnswer { background: var(--red); border-color: var(--red); }
 .trainer-shell .session-feedback-bar:has(#feedback.lt-alternative-feedback) #nextAnswer { background: var(--lt-alternative-ink); border-color: var(--lt-alternative-ink); }
 .trainer-shell .session-feedback-bar:has(#feedback.lt-alternative-feedback) #acceptAlternative { background: #ffe5a0; border-color: var(--lt-alternative-border); color: var(--lt-alternative-ink); }

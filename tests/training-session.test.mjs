@@ -192,7 +192,7 @@ for (const language of ['de', 'en']) {
     const { run, nodes, events } = runtime(language);
     const { request, raw } = fixture(language);
     run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
-    for (const tab of ['trainingSettings', 'settings', 'dashboard', 'aiLessons', 'myTests', 'reviewMistakes', 'lessonSettings', 'trainingSettings']) {
+    for (const tab of ['trainingSettings', 'settings', 'dashboard', 'aiLessons', 'myTests', 'reviewMistakes', 'lessonSettings', 'aiPrompts', 'trainingSettings']) {
       run(`showTab('${tab}')`);
       assert.equal(run('currentTab()'), tab);
       assert.equal(events.at(-1), tab);

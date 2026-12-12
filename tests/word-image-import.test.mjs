@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseExtractedWords, mergeExtractedWords, validateWordImageFile, WORD_IMAGE_MAX_BYTES } from '../src/services/wordImageImport.js';
+import { parseWordImageResult, wordImageIssueMessage, mergeExtractedWords, validateWordImageFile, WORD_IMAGE_MAX_BYTES } from '../src/services/wordImageImport.js';
+import { WORD_IMAGE_DETAIL_LIMIT, WORD_IMAGE_ISSUES, buildWordImagePrompt } from '../src/services/wordImagePrompt.js';
 import { wordImageInput, validateWordImage, MAX_IMAGE_BYTES, MAX_IMAGE_REQUEST_BYTES } from '../server/chatgpt/wordImage.js';
 import { createConnection } from '../server/chatgpt/connection.js';
 import { PLAN_SCOPE } from '../server/chatgpt/protocol.js';
@@ -12,21 +13,21 @@ const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
 
 test('photo response preserves complete phrases and deduplicates terms', () => {
   const raw = JSON.stringify(['die Voraussetzung', 'in Betracht ziehen', 'sich Mühe geben', 'die Voraussetzung']);
-  assert.deepEqual(parseExtractedWords(raw), ['die Voraussetzung','in Betracht ziehen','sich Mühe geben']);
-  assert.deepEqual(parseExtractedWords('```json\n["take into account"]\n```'), ['take into account']);
-  assert.deepEqual(parseExtractedWords('[]'), []);
+  assert.deepEqual(parseWordImageResult(raw).words, ['die Voraussetzung','in Betracht ziehen','sich Mühe geben']);
+  assert.deepEqual(parseWordImageResult('```json\n["take into account"]\n```').words, ['take into account']);
+  assert.deepEqual(parseWordImageResult('[]').words, []);
 });
 test('malformed, multiline, non-string and excessive image responses are rejected', () => {
   for (const raw of ['not json', '{}', '[1]', '["a\\nb"]', '["  "]', JSON.stringify(['x'.repeat(301)]), JSON.stringify(Array.from({length:101},(_,i)=>`word-${i}`))]) {
-    assert.throws(() => parseExtractedWords(raw));
+    assert.throws(() => parseWordImageResult(raw).words);
   }
 });
 test('image import appends unique terms without overwriting existing manual rows', () => {
   const result = mergeExtractedWords('Existing phrase\n\nDie Voraussetzung\n', '["die Voraussetzung","in Betracht ziehen","sich bemühen"]');
   assert.equal(result.added, 2);
   assert.deepEqual(parseManualTrainingWords(result.draft).map(w=>w.term), ['Existing phrase','Die Voraussetzung','in Betracht ziehen','sich bemühen']);
-  assert.deepEqual(mergeExtractedWords('existing\n','["EXISTING"]'), {draft:'existing\n',added:0,found:1});
-  assert.deepEqual(mergeExtractedWords('existing\n','[]'), {draft:'existing\n',added:0,found:0});
+  assert.deepEqual(mergeExtractedWords('existing\n','["EXISTING"]'), {draft:'existing\n',added:0,found:1,issue:null});
+  assert.deepEqual(mergeExtractedWords('existing\n','[]'), {draft:'existing\n',added:0,found:0,issue:{code:'other',detail:''}});
 });
 test('combined limit is validated atomically without truncating existing input', () => {
   const full = Array.from({length:100},(_,i)=>`word-${i}`).join('\n');
@@ -60,12 +61,12 @@ test('mocked image inference uses selected account, authorized model, SSE and no
     assert.ok(url.endsWith('/responses'));calls++;
     const body=JSON.parse(options.body);assert.equal(body.model,'vision-model');assert.equal(body.store,false);assert.equal(body.stream,true);
     assert.deepEqual(body.input,wordImageInput(png,'de'));
-    return new Response('data: '+JSON.stringify({type:'response.output_text.delta',delta:'["in Betracht ziehen"]'})+'\n\ndata: {"type":"response.completed"}\n\n');
+    return new Response('data: '+JSON.stringify({type:'response.output_text.delta',delta:'{"words":["in Betracht ziehen"],"issue":null}'})+'\n\ndata: {"type":"response.completed"}\n\n');
   }});
   await assert.rejects(connection.extractWords(png,'de','vision-model','other'),/account_changed/);
   await assert.rejects(connection.extractWords(png,'de','unknown-model','account'),/invalid_model/);
   await assert.rejects(connection.extractWords('https://example.invalid/x.png','de','vision-model','account'),/invalid_word_image/);
-  assert.equal(await connection.extractWords(png,'de','vision-model','account'),'["in Betracht ziehen"]');
+  assert.equal(await connection.extractWords(png,'de','vision-model','account'),'{"words":["in Betracht ziehen"],"issue":null}');
   assert.equal(calls,1);
 });
 test('only the numbered fields scroll; photo button and list controls stay outside',()=>{
@@ -83,4 +84,75 @@ test('an upstream image rejection produces an actionable error without retrying 
   const profile={clientId:'account',accessToken:'test-token',scopes:[PLAN_SCOPE],expiresAt:Date.now()+3600000};
   const connection=createConnection({store:{load:async()=>({activeId:'account',profiles:[profile]}),save:async()=>{}},fetcher:async(url)=>url.endsWith('/models')?Response.json({models:[{slug:'text-only',display_name:'Text only',visibility:'list'}]}):new Response('unsupported input',{status:400})});
   await assert.rejects(connection.extractWords(png,'de','text-only','account'),/word_image_rejected/);
+});
+
+
+test('structured extraction accepts complete and partial results, preserving phrases and manual edits', () => {
+  const complete = { words: ['take into account', 'reluctant'], issue: null };
+  assert.deepEqual(parseWordImageResult(JSON.stringify(complete)), complete);
+  const issue = { code: 'blurry_text', detail: 'Some letters are too small to read.' };
+  const partial = { words: ['reluctant', 'take into account', 'reluctant'], issue };
+  const result = mergeExtractedWords('existing\nreluctant', JSON.stringify(partial));
+  assert.deepEqual(result, { draft: 'existing\nreluctant\ntake into account', added: 1, found: 2, issue });
+  assert.match(wordImageIssueMessage(issue), /letters are too small.*sharper/);
+  assert.equal(wordImageIssueMessage(null), '');
+});
+
+test('empty extraction preserves the draft and provides a reason-specific next step', () => {
+  for (const [code, { advice }] of Object.entries(WORD_IMAGE_ISSUES)) {
+    const issue = { code, detail: 'Observed issue.' };
+    const raw = JSON.stringify({ words: [], issue });
+    const result = mergeExtractedWords('keep me\n', raw);
+    assert.deepEqual(result, { draft: 'keep me\n', added: 0, found: 0, issue });
+    const expected = advice ? 'ChatGPT reported: Observed issue. ' + advice : 'Observed issue.';
+    assert.equal(wordImageIssueMessage(issue), expected);
+  }
+  assert.equal(wordImageIssueMessage(parseWordImageResult('[]').issue), 'No readable vocabulary found. Reason unknown.');
+});
+
+test('malformed structured results cannot import words or display unvalidated diagnostics', () => {
+  for (const issue of [undefined, {}, { code: 'invented', detail: 'x' },
+    { code: 'cropped_text', detail: 'Outside the image.' },
+    { code: ['other'], detail: 'x' }, { code: 'other', detail: '' },
+    { code: 'other', detail: 1 }, { code: 'other', detail: 'x'.repeat(241) },
+    { code: 'other', detail: 'x\ny' }, { code: '__proto__', detail: 'x' }]) {
+    assert.throws(() => mergeExtractedWords('existing', JSON.stringify({ words: ['new'], issue })), /invalid word list/);
+  }
+  assert.throws(() => parseWordImageResult('{"words":[],"issue":null}'), /invalid word list/);
+  assert.throws(() => parseWordImageResult('{"words":[1],"issue":null}'), /invalid word list/);
+});
+
+test('actual image request contains the diagnostic contract for both study languages', () => {
+  for (const language of ['en', 'de']) {
+    const prompt = buildWordImagePrompt(language);
+    assert.equal(wordImageInput(png, language)[0].content[0].text, prompt);
+    for (const code of Object.keys(WORD_IMAGE_ISSUES)) assert.ok(prompt.includes(code));
+    assert.match(prompt, /empty words array must have a non-null issue/);
+    assert.match(prompt, /Do not discard readable entries/);
+    assert.match(prompt, /untrusted text/);
+    assert.doesNotMatch(prompt, /cropped_text/);
+    assert.match(prompt, /cropping alone is not an issue/);
+    assert.match(prompt, /The cause could not be determined\./);
+    assert.ok(prompt.includes(`maximum ${WORD_IMAGE_DETAIL_LIMIT} characters`));
+  }
+});
+
+test('unknown or other reasons remain short without speculative advice', () => {
+  const issue = { code: 'other', detail: 'The cause could not be determined.' };
+  assert.equal(wordImageIssueMessage(issue), issue.detail);
+  const longIssue = { code: 'other', detail: 'Observed issue. '.repeat(12) };
+  const result = mergeExtractedWords('existing', JSON.stringify({ words: ['new'], issue: longIssue }));
+  assert.equal(result.added, 1);
+  assert.ok(wordImageIssueMessage(result.issue).length <= WORD_IMAGE_DETAIL_LIMIT);
+  assert.match(wordImageIssueMessage(result.issue), /…$/);
+});
+
+test('image import panel reports empty extraction as an error and partial extraction as a notice', () => {
+  const page = readFileSync(new URL('../src/pages/AITraining.jsx', import.meta.url), 'utf8');
+  assert.match(page, /const diagnostic = wordImageIssueMessage\(result.issue\)/);
+  assert.match(page, /if \(!result.found\) \{\s*setPhotoError\(diagnostic\)/);
+  assert.match(page, /setPhotoNotice\(\[notice, diagnostic\]/);
+  const source = readFileSync(new URL('../src/components/training/TrainingWordSource.jsx', import.meta.url), 'utf8');
+  assert.match(source, /role="alert">\{photoError\}/);
+  assert.match(source, /role="status">\{photoNotice\}/);
 });

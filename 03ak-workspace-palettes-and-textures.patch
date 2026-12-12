@@ -1,0 +1,895 @@
+diff --git a/docs/appearance.md b/docs/appearance.md
+new file mode 100644
+index 0000000..b29c57a
+--- /dev/null
++++ b/docs/appearance.md
+@@ -0,0 +1,21 @@
++# Appearance preferences
++
++The Settings → Appearance panel has three independent browser-local preferences:
++cursor, workspace palette, and background texture. They are shared across study
++languages and are restored before React mounts. They do not modify learning data,
++AI prompts, or test settings. Each group can be reset independently.
++
++- `src/services/appearance.js` owns the option IDs and storage validation.
++- `src/workspace-appearance.css` owns the palette tokens and background patterns.
++  The preview and the application use the same definitions.
++- `src/components/WorkspaceAppearanceSettings.jsx` renders the two new selectors.
++
++When adding a palette, define its tokens for both the root and preview selectors,
++register its ID, translate its label, and check contrast. Existing `--green*`
++tokens are used as brand accents; `--lt-success*`, red and alternative tokens
++are semantic feedback and must not be changed by themes. Medal art, learning-mode
++card colors and other instructional illustrations deliberately keep their identity.
++
++Textures use local CSS gradients. They decorate only the workspace background,
++not individual cards, text fields, or active assessments. Forced-colors mode
++removes textures; reduced-motion mode disables the background transition.
+diff --git a/src/components/AppearanceSettings.jsx b/src/components/AppearanceSettings.jsx
+index d6f9991..2b6469b 100644
+--- a/src/components/AppearanceSettings.jsx
++++ b/src/components/AppearanceSettings.jsx
+@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
+ import { uiText } from '../i18n/index.js';
+ import { CURSOR_THEMES, CURSOR_THEME_KEY, DEFAULT_CURSOR_THEME, readCursorTheme, applyCursorTheme, saveCursorTheme } from '../services/appearance.js';
+ import './appearance-settings.css';
++import WorkspaceAppearanceSettings from './WorkspaceAppearanceSettings.jsx';
+ 
+ export default function AppearanceSettings() {
+   const [selected, setSelected] = useState(readCursorTheme);
+@@ -24,34 +25,37 @@ export default function AppearanceSettings() {
+     } catch { setError(true); }
+   }
+ 
+-  return <div className='card appearance-settings'>
+-    <div className='appearance-heading'>
+-      <div>
+-        <h2>{uiText('Cursor style')}</h2>
+-        <p className='muted'>{uiText('Choose a cursor for your workspace. Changes apply instantly and are saved in this browser.')}</p>
++  return <>
++    <WorkspaceAppearanceSettings />
++    <div className='card appearance-settings'>
++      <div className='appearance-heading'>
++        <div>
++          <h2>{uiText('Cursor style')}</h2>
++          <p className='muted'>{uiText('Choose a cursor for your workspace. Changes apply instantly and are saved in this browser.')}</p>
++        </div>
++        <svg className='appearance-art' viewBox='0 0 100 76' aria-hidden='true'>
++          <rect x='6' y='7' width='79' height='59' rx='13' fill='#e3f3ef' stroke='#9ed3c9'/>
++          <rect x='15' y='16' width='61' height='41' rx='8' fill='#fff'/>
++          <path d='M34 22l30 23-14 3 6 13-9 4-6-14-7 9Z' fill='#11877b' stroke='#fff' strokeWidth='3' strokeLinejoin='round'/>
++          <path d='M87 3v14m-7-7h14M8 61v10m-5-5h10' stroke='#cb9d48' strokeWidth='2.5' strokeLinecap='round'/>
++        </svg>
+       </div>
+-      <svg className='appearance-art' viewBox='0 0 100 76' aria-hidden='true'>
+-        <rect x='6' y='7' width='79' height='59' rx='13' fill='#e3f3ef' stroke='#9ed3c9'/>
+-        <rect x='15' y='16' width='61' height='41' rx='8' fill='#fff'/>
+-        <path d='M34 22l30 23-14 3 6 13-9 4-6-14-7 9Z' fill='#11877b' stroke='#fff' strokeWidth='3' strokeLinejoin='round'/>
+-        <path d='M87 3v14m-7-7h14M8 61v10m-5-5h10' stroke='#cb9d48' strokeWidth='2.5' strokeLinecap='round'/>
+-      </svg>
+-    </div>
+-    <div className='appearance-grid' role='group' aria-label={uiText('Cursor style')}>
+-      {CURSOR_THEMES.map(theme => <button key={theme.id} type='button' className='appearance-option'
+-        data-cursor-preview={theme.id} aria-pressed={selected === theme.id} onClick={() => select(theme.id)}>
+-        <span className='appearance-preview' aria-hidden='true'>
+-          <span className='appearance-arrow' /><span className='appearance-hand' />
+-        </span>
+-        <span className='appearance-option-title'>{uiText(theme.label)}</span>
+-        <span className='appearance-description'>{uiText(theme.description)}</span>
+-        <span className='appearance-selection'>{selected === theme.id ? '✓ ' + uiText('Selected') : uiText('Choose cursor')}</span>
+-      </button>)}
+-    </div>
+-    <div className='appearance-footer'>
+-      <p className='muted'>{uiText('System cursor previews are illustrative. Text editing and accessibility cursors remain native.')}</p>
+-      <button type='button' onClick={() => select(DEFAULT_CURSOR_THEME)}>{uiText('Reset to defaults')}</button>
++      <div className='appearance-grid' role='group' aria-label={uiText('Cursor style')}>
++        {CURSOR_THEMES.map(theme => <button key={theme.id} type='button' className='appearance-option'
++          data-cursor-preview={theme.id} aria-pressed={selected === theme.id} onClick={() => select(theme.id)}>
++          <span className='appearance-preview' aria-hidden='true'>
++            <span className='appearance-arrow' /><span className='appearance-hand' />
++          </span>
++          <span className='appearance-option-title'>{uiText(theme.label)}</span>
++          <span className='appearance-description'>{uiText(theme.description)}</span>
++          <span className='appearance-selection'>{selected === theme.id ? '✓ ' + uiText('Selected') : uiText('Choose cursor')}</span>
++        </button>)}
++      </div>
++      <div className='appearance-footer'>
++        <p className='muted'>{uiText('System cursor previews are illustrative. Text editing and accessibility cursors remain native.')}</p>
++        <button type='button' onClick={() => select(DEFAULT_CURSOR_THEME)}>{uiText('Reset to defaults')}</button>
++      </div>
++      {error && <p className='bad' role='alert'>{uiText('Could not save appearance settings.')}</p>}
+     </div>
+-    {error && <p className='bad' role='alert'>{uiText('Could not save appearance settings.')}</p>}
+-  </div>;
++  </>;
+ }
+diff --git a/src/components/WorkspaceAppearanceSettings.jsx b/src/components/WorkspaceAppearanceSettings.jsx
+new file mode 100644
+index 0000000..316c471
+--- /dev/null
++++ b/src/components/WorkspaceAppearanceSettings.jsx
+@@ -0,0 +1,75 @@
++import React, { useEffect, useState } from 'react';
++import { uiText } from '../i18n/index.js';
++import { WORKSPACE_APPEARANCE, readWorkspaceAppearance, applyWorkspaceAppearance, saveWorkspaceAppearance } from '../services/appearance.js';
++
++// Each group uses the same persistence and preview controls. CSS owns the visual
++// definitions, shared by the live workspace and the miniature previews.
++function AppearanceGroup({ kind, title, description, Preview }) {
++  const { key, options, defaultId } = WORKSPACE_APPEARANCE[kind];
++  const [selected, setSelected] = useState(() => readWorkspaceAppearance(kind));
++  const [error, setError] = useState(false);
++
++  useEffect(() => {
++    function sync(event) {
++      if (event.storageArea !== window.localStorage || (event.key !== key && event.key !== null)) return;
++      setSelected(applyWorkspaceAppearance(kind, readWorkspaceAppearance(kind)));
++      setError(false);
++    }
++    window.addEventListener('storage', sync);
++    return () => window.removeEventListener('storage', sync);
++  }, [kind, key]);
++
++  function select(id) {
++    try {
++      setSelected(saveWorkspaceAppearance(kind, id));
++      setError(false);
++    } catch { setError(true); }
++  }
++
++  return <section className='card appearance-settings workspace-appearance' data-appearance-kind={kind}>
++    <div className='appearance-heading'>
++      <div><h2>{uiText(title)}</h2><p className='muted'>{uiText(description)}</p></div>
++      <svg className='appearance-art' viewBox='0 0 100 76' aria-hidden='true'>
++        <rect x='9' y='7' width='78' height='60' rx='13' fill='var(--green-soft)' stroke='var(--lt-accent-border)' />
++        {kind === 'palette' ? <>
++          <rect x='19' y='17' width='58' height='40' rx='8' fill='white'/>
++          <circle cx='32' cy='30' r='8' fill='var(--green)'/><circle cx='53' cy='30' r='8' fill='#c5a1dd'/>
++          <circle cx='43' cy='46' r='8' fill='#e9bb6c'/><circle cx='65' cy='46' r='5' fill='#90b7de'/>
++        </> : <>
++          <rect x='19' y='17' width='58' height='40' rx='8' fill='white'/>
++          {[25, 34, 43, 52].map(y => <path key={y} d={`M25 ${y}h46`} stroke='var(--green)' strokeOpacity='.45' strokeWidth='2' strokeDasharray='2 5' strokeLinecap='round'/>) }
++        </>}
++        <path d='M89 3v14m-7-7h14M8 61v10m-5-5h10' stroke='#cb9d48' strokeWidth='2.5' strokeLinecap='round'/>
++      </svg>
++    </div>
++    <div className='appearance-grid' role='group' aria-label={uiText(title)}>
++      {options.map(option => <button key={option.id} type='button' className='appearance-option'
++        aria-pressed={selected === option.id} onClick={() => select(option.id)}>
++        <Preview id={option.id}/>
++        <span className='appearance-option-title'>{uiText(option.label)}</span>
++        <span className='appearance-selection'>{selected === option.id ? '✓ ' + uiText('Selected') : uiText('Select')}</span>
++      </button>)}
++    </div>
++    <div className='appearance-footer'>
++      <button type='button' onClick={() => select(defaultId)}>{uiText('Reset to defaults')}</button>
++    </div>
++    {error && <p className='bad' role='alert'>{uiText('Could not save appearance settings.')}</p>}
++  </section>;
++}
++
++function PalettePreview({ id }) {
++  return <span className='appearance-palette-preview' data-palette-preview={id} aria-hidden='true'>
++    <span className='palette-mini-rail'><i/><i/><i/><i/></span>
++    <span className='palette-mini-content'><i/><span className='palette-mini-card'><i/><i/><b/></span></span>
++    <span className='palette-swatches'><i/><i/><i/></span>
++  </span>;
++}
++function TexturePreview({ id }) {
++  return <span className='appearance-texture-preview' data-texture-preview={id} aria-hidden='true'/>;
++}
++export default function WorkspaceAppearanceSettings() {
++  return <>
++    <AppearanceGroup kind='palette' title='Color palette' description='Change the workspace colors. Learning feedback and medal colors stay the same.' Preview={PalettePreview}/>
++    <AppearanceGroup kind='texture' title='Background texture' description='Choose a subtle background pattern. You can combine it with any palette.' Preview={TexturePreview}/>
++  </>;
++}
+diff --git a/src/components/appearance-settings.css b/src/components/appearance-settings.css
+index 00c682c..9412f9d 100644
+--- a/src/components/appearance-settings.css
++++ b/src/components/appearance-settings.css
+@@ -1,24 +1,46 @@
+ .settings-subheading { margin: 8px 0 16px; }
+ .settings-subtabs { display:flex; flex-wrap:wrap; gap:6px; padding:5px; background:#e9edef; border-radius:12px; width:fit-content; margin-bottom:18px; }
+ .trainer-shell .settings-subtabs button { background:transparent; border-color:transparent; min-width:110px; transition:background .18s, color .18s, box-shadow .18s; }
+-.trainer-shell .settings-subtabs button[aria-selected='true'] { background:white; border-color:#d6e5e2; color:#08766d; box-shadow:0 2px 6px #18352e0c; }
++.trainer-shell .settings-subtabs button[aria-selected='true'] { background:white; border-color:var(--lt-accent-border); color:var(--green-dark); box-shadow:0 2px 6px #18352e0c; }
+ .appearance-heading { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:18px; }
+ .appearance-heading h2 { margin:0 0 8px; }
+ .appearance-heading p { margin:0; max-width:42rem; }
+ .appearance-art { width:95px; height:auto; flex:none; }
+ .appearance-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr)); gap:12px; }
+ .trainer-shell .appearance-option { display:flex; flex-direction:column; gap:7px; padding:12px; text-align:left; border:1px solid var(--line); background:white; min-width:0; transition:transform .18s, border-color .18s, background .18s, box-shadow .18s; }
+-.trainer-shell .appearance-option:hover { transform:translateY(-2px); background:#fbfdfd; box-shadow:0 5px 16px #163c3410; }
+-.trainer-shell .appearance-option[aria-pressed='true'] { border-color:#13877b; background:#f3fbf9; box-shadow:0 0 0 1px #13877b; }
++.trainer-shell .appearance-option:hover { transform:translateY(-2px); background:var(--surface); box-shadow:0 5px 16px #163c3410; }
++.trainer-shell .appearance-option[aria-pressed='true'] { border-color:var(--green); background:var(--green-soft); box-shadow:0 0 0 1px var(--green); }
+ .appearance-preview { background:var(--lt-preview-bg,#f0f3f5); border-radius:8px; min-height:82px; display:flex; align-items:center; justify-content:center; gap:14px; width:100%; }
+ .appearance-arrow,.appearance-hand { display:block; width:36px; height:36px; background-repeat:no-repeat; background-position:center; background-size:contain; }
+ .appearance-arrow { background-image:var(--lt-theme-arrow); }
+ .appearance-hand { background-image:var(--lt-theme-hand); }
+ .appearance-option-title { font-weight:750; font-size:15px; }
+ .appearance-description { color:var(--muted); font-weight:400; font-size:12px; line-height:1.5; flex:1; }
+-.appearance-selection { font-size:12px; color:#08766d; font-weight:650; }
++.appearance-selection { font-size:12px; color:var(--green-dark); font-weight:650; }
+ .appearance-footer { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-top:20px; }
+ .appearance-footer p { margin:0; font-size:12px; flex:1 1 240px; }
+ @media (max-width:480px) { .appearance-art { width:65px; } .appearance-heading { align-items:flex-start; } }
+ @media (prefers-reduced-motion:reduce) { .trainer-shell .appearance-option,.trainer-shell .settings-subtabs button { transition:none; } .trainer-shell .appearance-option:hover { transform:none; } }
+ @media (forced-colors:active) { .trainer-shell .appearance-option[aria-pressed='true'],.trainer-shell .settings-subtabs button[aria-selected='true'] { outline:2px solid Highlight; } }
++
++.workspace-appearance .appearance-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); }
++.workspace-appearance[data-appearance-kind='palette'] .appearance-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
++@media (max-width:900px) { .workspace-appearance[data-appearance-kind='palette'] .appearance-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
++@media (max-width:390px) { .workspace-appearance[data-appearance-kind='palette'] .appearance-grid { grid-template-columns:minmax(0,1fr); } }
++.workspace-appearance .appearance-footer { justify-content:flex-end; margin-top:14px; }
++.appearance-palette-preview { display:grid; grid-template-columns:27% 1fr; grid-template-rows:66px 10px; gap:0; width:100%; min-width:0; overflow:hidden; background:var(--bg); border:1px solid var(--line); border-radius:9px; }
++.palette-mini-rail { grid-row:1; display:flex; flex-direction:column; gap:6px; padding:7px 5px; background:var(--surface); border-right:1px solid var(--line); }
++.palette-mini-rail i { height:4px; background:var(--line); border-radius:9px; }
++.palette-mini-rail i:first-child { width:52%; height:9px; background:var(--green); border-radius:3px; }
++.palette-mini-rail i:nth-child(2) { background:var(--green-soft); height:8px; }
++.palette-mini-content { display:flex; flex-direction:column; gap:5px; padding:8px; min-width:0; }
++.palette-mini-content > i { height:5px; width:53%; border-radius:8px; background:var(--ink); }
++.palette-mini-card { display:grid; gap:4px; background:var(--surface); border:1px solid var(--line); border-radius:5px; padding:5px; }
++.palette-mini-card i { height:3px; width:75%; background:var(--line); border-radius:8px; }
++.palette-mini-card i:nth-child(2) { width:52%; }
++.palette-mini-card b { height:8px; width:42%; background:var(--green); border-radius:3px; }
++.palette-swatches { grid-column:1/-1; display:grid; grid-template-columns:repeat(3,1fr); }
++.palette-swatches i:nth-child(1) { background:var(--green); }
++.palette-swatches i:nth-child(2) { background:var(--green-soft); }
++.palette-swatches i:nth-child(3) { background:var(--bg); }
++.appearance-texture-preview { display:block; min-height:82px; width:100%; border:1px solid var(--line); border-radius:9px; background-color:var(--bg); background-image:var(--lt-pattern); background-size:var(--lt-pattern-size); }
+diff --git a/src/components/prompts/prompt-explorer.css b/src/components/prompts/prompt-explorer.css
+index 002d8ba..f8728d5 100644
+--- a/src/components/prompts/prompt-explorer.css
++++ b/src/components/prompts/prompt-explorer.css
+@@ -1,21 +1,21 @@
+ /* An isolated reader, not a second settings editor. */
+ .trainer-shell .prompt-explorer {margin-top:16px;padding:22px;border-radius:15px;}
+ .prompt-explorer-header {display:flex;align-items:center;justify-content:space-between;gap:18px;}
+-.prompt-explorer-kicker {font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#087e73;}
++.prompt-explorer-kicker {font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--green);}
+ .prompt-explorer-art {width:clamp(72px,18%,120px);height:auto;flex:none;transition:transform .25s ease;}
+ .prompt-explorer-header:hover .prompt-explorer-art {transform:translateY(-3px);}
+ .prompt-explorer-panel {animation:prompt-explorer-enter .25s ease both;}
+ .prompt-explorer-controls {display:grid;grid-template-columns: minmax(0,2fr) minmax(0,1fr);gap:12px;}
+ .prompt-explorer-controls label {display:grid;gap:6px;min-width:0;font-weight:600;}
+ .prompt-explorer-controls select {width:100%;min-width:0;}
+-.prompt-explorer-note {margin:14px 0;padding:13px 15px;border-radius:10px;background:#f1f7f6;color:var(--ink);font-size:13px;}
++.prompt-explorer-note {margin:14px 0;padding:13px 15px;border-radius:10px;background:var(--blue-soft);color:var(--ink);font-size:13px;}
+ .prompt-explorer-note p {margin:5px 0 0;color:var(--muted);line-height:1.5;}
+-.prompt-explorer-mode {display:inline-block;margin-inline-start:10px;padding:3px 8px;border-radius:99px;background:white;color:#087e73;font-size:11px;font-weight:700;}
++.prompt-explorer-mode {display:inline-block;margin-inline-start:10px;padding:3px 8px;border-radius:99px;background:white;color:var(--green);font-size:11px;font-weight:700;}
+ .prompt-explorer-reader {display:grid;grid-template-columns:minmax(155px, .75fr) minmax(0,2.4fr);gap:14px;align-items:start;}
+ .prompt-explorer-sections {display:grid;gap:5px;min-width:0;}
+ .trainer-shell .prompt-explorer-sections button {display:flex;align-items:center;gap:8px;white-space:normal;text-align:left;min-width:0;padding:9px 10px;border:1px solid transparent;background:#f6f7f8;color:var(--ink);border-radius:8px;transition:background .18s ease,border-color .18s ease;}
+-.trainer-shell .prompt-explorer-sections button:hover {background:#eaf4f1;}
+-.trainer-shell .prompt-explorer-sections button[aria-pressed=true] {color:#076d64;border-color:#acd8cf;background:#e2f3ef;font-weight:650;}
++.trainer-shell .prompt-explorer-sections button:hover {background:var(--blue-soft);}
++.trainer-shell .prompt-explorer-sections button[aria-pressed=true] {color:var(--green-dark);border-color:var(--lt-accent-border);background:var(--green-soft);font-weight:650;}
+ .prompt-section-index {font-family:ui-monospace,monospace;font-size:11px;color:#577d78;flex:none;}
+ .trainer-shell .prompt-full-choice {margin-top:4px;justify-content:center;}
+ .prompt-explorer-detail {border:1px solid var(--line);border-radius:12px;overflow:hidden;min-width:0;background:#fff;}
+@@ -24,7 +24,7 @@
+ .trainer-shell .prompt-explorer-detail-header button {font-size:12px;padding:7px 10px;white-space:normal;}
+ .prompt-explorer-content {margin:0;min-height:180px;max-height:clamp(350px,60vh,720px);padding:17px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;font:inherit;font-size:14px;line-height:1.65;color:#263c43;user-select:text;}
+ .prompt-explorer-content.prompt-code {font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;line-height:1.65;background:#fcfdfd;}
+-.prompt-explorer-status {min-height:1.4em;font-size:12px;color:#076d64;margin:8px 0 0;}
++.prompt-explorer-status {min-height:1.4em;font-size:12px;color:var(--green-dark);margin:8px 0 0;}
+ @keyframes prompt-explorer-enter {from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+ @media (max-width:700px) {.trainer-shell .prompt-explorer{padding:16px;}.prompt-explorer-reader{grid-template-columns:1fr;}.prompt-explorer-sections{grid-template-columns:repeat(2,minmax(0,1fr));}.prompt-explorer-content{max-height:350px;}.trainer-shell .prompt-full-choice{grid-column:1/-1;margin-top:0;}}
+ @media (max-width:420px) {.prompt-explorer-controls{grid-template-columns:1fr;}.prompt-explorer-art{width:64px;}}
+diff --git a/src/components/training/training-presets.css b/src/components/training/training-presets.css
+index 2d95293..ee87c2d 100644
+--- a/src/components/training/training-presets.css
++++ b/src/components/training/training-presets.css
+@@ -2,7 +2,7 @@
+ .training-hero {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0 20px;}
+ .training-hero > div {min-width:0;}
+ .training-eyebrow {display:flex;align-items:center;gap:8px;color:var(--green-dark);font-weight:700;font-size:14px;}
+-.training-eyebrow > span:first-child {display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#dff3ef;font-size:24px;line-height:1;}
++.training-eyebrow > span:first-child {display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--green-soft);font-size:24px;line-height:1;}
+ #aiTraining .training-hero h2 {font-size:clamp(23px,2.1vw,31px);line-height:1.18;margin:0;letter-spacing:-.04em;color:var(--ink);}
+ .training-hero .training-hero-lead {font-size:17px;font-weight:600;color:var(--ink);margin:10px 0 3px;}
+ .training-hero p {color:var(--muted);margin:0 0 12px;font-size:14px;}
+@@ -32,11 +32,11 @@
+ @media (max-width:1500px) and (min-width:1300px), (max-width:1050px) {.training-preset-grid {grid-template-columns:repeat(2,minmax(0,1fr));}}
+ @media(max-width:520px){.training-preset-grid,.preset-form-grid {grid-template-columns:minmax(0,1fr);}.training-hero-art {width:88px;}.training-mode-card {min-height:180px;}.training-mode-art {width:76px;}.training-hero {gap:6px;}.training-hero p {font-size:13px;}}
+ 
+-.training-word-source {background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 16px;}
++.training-word-source {background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 16px;}
+ #aiTraining .training-word-source h3 {margin:0 0 10px;font-size:15px;}
+ .training-source-switch {display:flex;flex-wrap:wrap;gap:8px;}
+ .trainer-shell .training-source-switch button {min-height:40px;padding:8px 14px;}
+-.trainer-shell .training-source-switch button[aria-pressed=true] {background:var(--green-soft);border-color:#b5dcd5;color:var(--green-dark);}
++.trainer-shell .training-source-switch button[aria-pressed=true] {background:var(--green-soft);border-color:var(--lt-accent-border);color:var(--green-dark);}
+ .training-source-input {margin-top:14px;}
+ .training-source-label {margin-bottom:8px;font-weight:650;}
+ .training-manual-rows {display:grid;align-content:start;gap:7px;max-height:min(340px,42vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:2px 6px 2px 2px;}
+@@ -63,5 +63,5 @@
+ .training-dictionary-parts .hint {margin:0 0 8px;}
+ .training-dictionary-parts .preset-chips {display:flex;flex-wrap:wrap;gap:6px;}
+ .trainer-shell .training-dictionary-parts button {font-size:12px;padding:7px 10px;min-height:34px;transition:background .18s ease,border-color .18s ease,color .18s ease;}
+-.trainer-shell .training-dictionary-parts button[aria-pressed=true] {background:var(--green-soft);color:var(--green-dark);border-color:#b5dcd5;}
++.trainer-shell .training-dictionary-parts button[aria-pressed=true] {background:var(--green-soft);color:var(--green-dark);border-color:var(--lt-accent-border);}
+ @media (prefers-reduced-motion:reduce) {.trainer-shell .training-dictionary-parts button {transition:none;}}
+diff --git a/src/dashboard.css b/src/dashboard.css
+index 87b54d0..95843c6 100644
+--- a/src/dashboard.css
++++ b/src/dashboard.css
+@@ -1,17 +1,6 @@
+ /* Application shell + focused AI session. Presentation only: keep legacy DOM IDs
+    and the existing answer engine, storage and navigation bridge intact. */
+ :root {
+-  --bg: #f5f6f8;
+-  --surface: #fff;
+-  --ink: #20242c;
+-  --muted: #656b76;
+-  --line: #e3e6eb;
+-  --accent: #176f75;
+-  --green: #087e72;
+-  --green-dark: #096b61;
+-  --green-edge: #08766b;
+-  --green-soft: #dff3ef;
+-  --blue-soft: #e5f1f1;
+   --red: #b72536;
+   --red-soft: #fce8ec;
+   --lt-alternative-bg: #fff4d8;
+@@ -125,7 +114,7 @@ main.trainer-shell {
+   font-weight: 700;
+ }
+ .trainer-shell .app-rail nav button:not([aria-selected='true']):hover { background: #f2f4f6; }
+-.trainer-shell .app-rail nav button[aria-selected='true']:hover { background: #d8ecea; }
++.trainer-shell .app-rail nav button[aria-selected='true']:hover { background: var(--green-soft); }
+ .trainer-shell .app-workspace {
+   width: 100%;
+   max-width: 1540px;
+@@ -155,8 +144,8 @@ main.trainer-shell {
+ .trainer-shell button:not(:disabled):active { transform: none; }
+ .trainer-shell button.primary { background: var(--green); color: white; border-color: var(--green); }
+ .trainer-shell button.primary:not(:disabled):hover { background: var(--green-dark); border-color: var(--green-dark); }
+-.trainer-shell :is(button,input,textarea,select,summary):focus-visible { outline: 2px solid #128c82; outline-offset: 3px; }
+-.trainer-shell :is(input:not([type='checkbox']):not([type='range']),textarea,select) { background: #fff; border: 1px solid var(--line); }
++.trainer-shell :is(button,input,textarea,select,summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
++.trainer-shell :is(input:not([type='checkbox']):not([type='range']),textarea,select) { background: var(--surface); border: 1px solid var(--line); }
+ .trainer-shell :is(input:not([type='checkbox']):not([type='range']),textarea,select):focus { border-color: var(--accent); }
+ .trainer-shell button.danger { color: var(--red); }
+ .trainer-shell .tag { background: #f0f3f5; color: #4a535d; border-color: var(--line); }
+@@ -236,7 +225,7 @@ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden]))
+   font-weight: 650;
+   font-variant-numeric: tabular-nums;
+ }
+-.session-steps li[data-verdict='exact'] { background: var(--green-soft); border-color: #a7d8d0; color: var(--green-dark); }
++.session-steps li[data-verdict='exact'] { background: var(--lt-success-soft); border-color: var(--lt-success-border); color: var(--lt-success-dark); }
+ .session-steps li[data-verdict='wrong'] { background: var(--red-soft); border-color: #edb4bf; color: var(--red); }
+ .session-steps li[data-verdict='alternative'] { background: var(--lt-alternative-bg); border-color: var(--lt-alternative-border); color: var(--lt-alternative-ink); }
+ .session-steps li[aria-current='step'] { outline: 2px solid #5b6870; outline-offset: 2px; }
+@@ -253,9 +242,9 @@ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden]))
+ .trainer-shell .gap-choice > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+ .trainer-shell .gap-choice .choice-number { width: 30px; height: 30px; border-radius: 50%; background: #edf0f3; color: #454b54; font-weight: 650; }
+ .trainer-shell .gap-choice[aria-pressed='true']:not(.is-correct):not(.is-wrong) { border-color: var(--accent); background: var(--blue-soft); color: var(--ink); }
+-.trainer-shell .gap-choice.is-correct { border-color: var(--green); background: var(--green-soft); color: var(--green-dark); }
++.trainer-shell .gap-choice.is-correct { border-color: var(--lt-success); background: var(--lt-success-soft); color: var(--lt-success-dark); }
+ .trainer-shell .gap-choice.is-wrong { border-color: var(--red); background: var(--red-soft); color: var(--red); }
+-.trainer-shell .gap-choice.is-correct .choice-number { background: var(--green); color: #fff; }
++.trainer-shell .gap-choice.is-correct .choice-number { background: var(--lt-success); color: #fff; }
+ .trainer-shell .gap-choice.is-wrong .choice-number { background: var(--red); color: #fff; }
+ .trainer-shell .gap-choice:is(.is-correct,.is-wrong) .choice-number { font-size: 0; }
+ .trainer-shell .gap-choice.is-correct .choice-number::after { content: '✓' / ''; font-size: 18px; }
+@@ -278,7 +267,7 @@ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden]))
+   background: var(--surface);
+   border-top: 1px solid var(--line);
+ }
+-.session-feedback-bar:has(#feedback.good) { background: var(--green-soft); border-color: #b2ded6; color: var(--green-dark); }
++.session-feedback-bar:has(#feedback.good) { background: var(--lt-success-soft); border-color: var(--lt-success-border); color: var(--lt-success-dark); }
+ .session-feedback-bar:has(#feedback.bad) { background: var(--red-soft); border-color: #efbec6; color: var(--red); }
+ .session-feedback-bar:has(#feedback.lt-alternative-feedback) { background: var(--lt-alternative-bg); border-color: var(--lt-alternative-border); color: var(--lt-alternative-ink); }
+ .session-feedback-copy { min-width: 0; flex: 1; }
+@@ -293,6 +282,7 @@ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden]))
+ .trainer-shell .session-actions button { min-height: 46px; border-radius: 999px; padding: 10px 24px; }
+ .trainer-shell .session-actions #nextAnswer,
+ .trainer-shell .session-actions #checkAnswer { min-width: 155px; }
++.trainer-shell .session-feedback-bar:has(#feedback.good) #nextAnswer { background: var(--lt-success); border-color: var(--lt-success); }
+ .trainer-shell .session-feedback-bar:has(#feedback.bad) #nextAnswer { background: var(--red); border-color: var(--red); }
+ .trainer-shell .session-feedback-bar:has(#feedback.lt-alternative-feedback) #nextAnswer { background: var(--lt-alternative-ink); border-color: var(--lt-alternative-ink); }
+ .trainer-shell .session-feedback-bar:has(#feedback.lt-alternative-feedback) #acceptAlternative { background: #ffe5a0; border-color: var(--lt-alternative-border); color: var(--lt-alternative-ink); }
+diff --git a/src/i18n/de.js b/src/i18n/de.js
+index f4c6044..5b8d2b7 100644
+--- a/src/i18n/de.js
++++ b/src/i18n/de.js
+@@ -1,5 +1,20 @@
+ // Interface messages. English keys are the source of truth.
+ export default Object.freeze({
++  "Color palette": "Farbpalette",
++  "Change the workspace colors. Learning feedback and medal colors stay the same.": "Ändere die Farben des Arbeitsbereichs. Lernfeedback und Medaillenfarben bleiben unverändert.",
++  "Ocean blue": "Ozeanblau",
++  "Lavender dusk": "Lavendelabend",
++  "Forest green": "Waldgrün",
++  "Warm sand": "Warmer Sand",
++  "Dusty rose": "Altrosa",
++  "Background texture": "Hintergrundtextur",
++  "Choose a subtle background pattern. You can combine it with any palette.": "Wähle ein dezentes Hintergrundmuster. Du kannst es mit jeder Farbpalette kombinieren.",
++  "Plain": "Einfarbig",
++  "Dot grid": "Punktraster",
++  "Graph paper": "Kariertes Papier",
++  "Fine linen": "Feines Leinen",
++  "Diagonal lines": "Diagonale Linien",
++  "Select": "Auswählen",
+   "General": "Allgemein",
+   "Appearance": "Darstellung",
+   "Cursor style": "Cursor-Stil",
+diff --git a/src/i18n/uk.js b/src/i18n/uk.js
+index 689f272..3ebb64e 100644
+--- a/src/i18n/uk.js
++++ b/src/i18n/uk.js
+@@ -1,5 +1,20 @@
+ // Interface messages. English keys are the source of truth.
+ export default Object.freeze({
++  "Color palette": "Кольорова палітра",
++  "Change the workspace colors. Learning feedback and medal colors stay the same.": "Змінюй кольори робочого простору. Кольори оцінювання та медалей залишаються незмінними.",
++  "Ocean blue": "Океанічний синій",
++  "Lavender dusk": "Лавандові сутінки",
++  "Forest green": "Лісовий зелений",
++  "Warm sand": "Теплий пісочний",
++  "Dusty rose": "Пудровий рожевий",
++  "Background texture": "Текстура фону",
++  "Choose a subtle background pattern. You can combine it with any palette.": "Обери ненав’язливий візерунок фону. Його можна поєднати з будь-якою палітрою.",
++  "Plain": "Однотонний",
++  "Dot grid": "Крапки",
++  "Graph paper": "Клітинка",
++  "Fine linen": "Тонкий льон",
++  "Diagonal lines": "Діагональні лінії",
++  "Select": "Вибрати",
+   "General": "Загальні",
+   "Appearance": "Зовнішній вигляд",
+   "Cursor style": "Стиль курсора",
+diff --git a/src/main.jsx b/src/main.jsx
+index 2b29cae..4e9e749 100644
+--- a/src/main.jsx
++++ b/src/main.jsx
+@@ -9,12 +9,16 @@ import "./unified-ui.css";
+ import "./dashboard.css";
+ import "./streak.css";
+ import "./cursors.css";
+-import { applyCursorTheme, readCursorTheme } from "./services/appearance.js";
++import "./workspace-appearance.css";
++import { applyCursorTheme, readCursorTheme, WORKSPACE_APPEARANCE, applyWorkspaceAppearance, readWorkspaceAppearance } from "./services/appearance.js";
+ import "./components/training/gold-challenge.css";
+ import { mountUnifiedUIWhenReady } from "./unified-ui.js";
+ 
+ document.documentElement.lang = uiLocale;
+ applyCursorTheme(readCursorTheme());
++for (const kind of Object.keys(WORKSPACE_APPEARANCE)) {
++  applyWorkspaceAppearance(kind, readWorkspaceAppearance(kind));
++}
+ 
+ // No StrictMode yet: old controllers register listeners once at startup.
+ createRoot(document.getElementById("root")).render(<App />);
+diff --git a/src/pages/ai-assessments.css b/src/pages/ai-assessments.css
+index bfbc22a..2c200cc 100644
+--- a/src/pages/ai-assessments.css
++++ b/src/pages/ai-assessments.css
+@@ -1,4 +1,4 @@
+-#aiAssessments { --assessment-accent: #127e75; --assessment-soft: #e5f4ef; }
++#aiAssessments { --assessment-accent: var(--green); --assessment-soft: var(--green-soft); }
+ #aiAssessments[hidden] { display: none; }
+ .assessment-hero { display:flex; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:1.2rem; }
+ .assessment-hero p { color:#57676b; margin:.35rem 0 0; }
+@@ -12,7 +12,7 @@
+ .assessment-form fieldset { border:0; padding:0; margin:0; }
+ .assessment-form legend { font-weight:650; margin-bottom:.4rem; }
+ .assessment-chips { display:flex; flex-wrap:wrap; gap:.4rem; }
+-.assessment-chips button[aria-pressed=true],.assessment-steps button[aria-current=step] { background:var(--assessment-soft); color:var(--assessment-accent); border-color:#81bdb2; }
++.assessment-chips button[aria-pressed=true],.assessment-steps button[aria-current=step] { background:var(--assessment-soft); color:var(--assessment-accent); border-color:var(--lt-accent-border); }
+ .assessment-available { color:var(--assessment-accent); background:var(--assessment-soft); padding:.75rem; border-radius:10px; font-size:.9rem; font-weight:650; }
+ .assessment-library-title { margin:1.2rem 0 .6rem; }
+ .assessment-library-card { display:grid; gap:.6rem; text-align:left; padding:1.1rem; transition:transform .18s ease, box-shadow .18s ease; }
+@@ -20,7 +20,7 @@
+ .assessment-library-card:not(:disabled):hover { transform:translateY(-2px); box-shadow:0 6px 20px #163b4010; }
+ .assessment-busy { display:flex; align-items:center; gap:.7rem; padding:.85rem 1rem; margin-bottom:1rem; }
+ .assessment-busy button { margin-left:auto; }
+-.assessment-spinner { width:20px; height:20px; flex:none; border:3px solid #d5ebe7; border-top-color:var(--assessment-accent); border-radius:50%; animation:assessment-spin .8s linear infinite; }
++.assessment-spinner { width:20px; height:20px; flex:none; border:3px solid var(--green-soft); border-top-color:var(--assessment-accent); border-radius:50%; animation:assessment-spin .8s linear infinite; }
+ .assessment-controls { display:flex; flex-wrap:wrap; gap:.6rem; justify-content:space-between; margin:.8rem 0; }
+ .assessment-summary progress { width:100%; accent-color:var(--assessment-accent); height:10px; }
+ .assessment-roadmap { padding:1rem 1.3rem; display:grid; gap:.65rem; }
+@@ -30,7 +30,7 @@
+ .assessment-steps { display:flex; flex-wrap:wrap; gap:.5rem; margin:1rem 0; }
+ .assessment-steps button { border-radius:50%; width:38px; height:38px; padding:0; }
+ .assessment-passage { background:#f6f8fa; border:1px solid #e4e9ec; border-radius:12px; padding:1rem; white-space:pre-wrap; line-height:1.85; overflow-wrap:anywhere; }
+-.assessment-inline-gap { display:inline; padding:.15rem .4rem; background:#e4f2ee; color:#176f68; border-bottom:2px solid #91c8be; border-radius:4px; }
++.assessment-inline-gap { display:inline; padding:.15rem .4rem; background:var(--green-soft); color:var(--green-dark); border-bottom:2px solid var(--lt-accent-border); border-radius:4px; }
+ .assessment-bank span { background:#f0f4f4; border:1px solid #e1e8e8; border-radius:8px; padding:.4rem .65rem; }
+ .assessment-item { border-top:1px solid #e6eaed; padding-top:.9rem; display:grid; gap:.65rem; }
+ .assessment-question { display:flex; gap:.6rem; align-items:flex-start; }
+@@ -49,21 +49,21 @@
+ @keyframes assessment-spin { to { transform:rotate(360deg); } }
+ @media(max-width:620px) { .assessment-grid,.assessment-bank-answer { grid-template-columns:1fr; } .assessment-art { width:90px; } .assessment-form,.assessment-section { padding:.9rem; } }
+ @media(prefers-reduced-motion:reduce) { #aiAssessments *,#aiAssessments *::before,#aiAssessments *::after { animation:none!important; transition:none!important; } }
+-.assessment-steps button[data-completed=true]:not([aria-current=step]) { border-color:#a8cec4; color:var(--assessment-accent); background:#f0faf6; }
++.assessment-steps button[data-completed=true]:not([aria-current=step]) { border-color:var(--lt-accent-border); color:var(--assessment-accent); background:var(--blue-soft); }
+ 
+ /* The app-wide nav icon rule is for the sidebar, not numbered exercise steps. */
+ #aiAssessments .assessment-steps { border:0; margin:.4rem 0 0; gap:.4rem; flex-basis:100%; }
+ #aiAssessments .assessment-steps button::before { content:none; display:none; }
+ #aiAssessments .assessment-steps button { display:grid; place-items:center; min-height:36px; width:36px; height:36px; padding:0; gap:0; border-radius:10px; font-variant-numeric:tabular-nums; }
+-#aiAssessments .assessment-steps button[aria-current=step] { background:#127e75; color:white; border-color:#127e75; }
+-.assessment-test-toolbar { position:sticky; top:0; z-index:4; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.55rem; background:#fff; border:1px solid #dde7e6; border-radius:12px; padding:.75rem; margin-bottom:1rem; box-shadow:0 4px 14px #25494a09; }
++#aiAssessments .assessment-steps button[aria-current=step] { background:var(--green); color:white; border-color:var(--green); }
++.assessment-test-toolbar { position:sticky; top:0; z-index:4; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.55rem; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:.75rem; margin-bottom:1rem; box-shadow:0 4px 14px #25494a09; }
+ .assessment-test-meta { display:flex; align-items:center; flex-wrap:wrap; gap:.85rem; font-size:.9rem; font-weight:650; }
+-.assessment-clock { color:#127e75; background:#e5f4ef; border-radius:8px; padding:.35rem .7rem; font-size:1.15rem; font-variant-numeric:tabular-nums; }
++.assessment-clock { color:var(--green); background:var(--green-soft); border-radius:8px; padding:.35rem .7rem; font-size:1.15rem; font-variant-numeric:tabular-nums; }
+ .assessment-clock.urgent { color:#a22d36; background:#ffe9e8; }
+ .assessment-option-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.55rem; }
+ .assessment-duration-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+ .assessment-option-grid button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.25rem; padding:.8rem .35rem; min-height:64px; text-align:center; border-radius:12px; transition:background .18s,border-color .18s,transform .18s; }
+-.assessment-option-grid button[aria-pressed=true] { border-color:#72b6a9; background:#e5f4ef; color:#127e75; }
++.assessment-option-grid button[aria-pressed=true] { border-color:var(--lt-accent-border); background:var(--green-soft); color:var(--green); }
+ .assessment-option-grid button strong { font-size:1.2rem; }
+ .assessment-option-grid button small { font-size:.78rem; font-weight:500; }
+ .assessment-topic-grid button strong { font-size:.86rem; }
+diff --git a/src/pages/ai-lessons.css b/src/pages/ai-lessons.css
+index 50ffdae..e8fd14b 100644
+--- a/src/pages/ai-lessons.css
++++ b/src/pages/ai-lessons.css
+@@ -19,8 +19,8 @@
+ 
+ .course-language {
+   display:inline-block;
+-  background:#e1f3ef;
+-  color:#116c64;
++  background:var(--green-soft);
++  color:var(--green-dark);
+   border-radius:8px;
+   padding:4px 9px;
+   font-weight:600;
+@@ -100,8 +100,8 @@
+   padding:15px 18px;
+   margin-bottom:12px;
+   border-radius:12px;
+-  background:#dff3ef;
+-  color:#12695e;
++  background:var(--green-soft);
++  color:var(--green-dark);
+ }
+ 
+ .course-unit-header h3 {
+@@ -189,8 +189,8 @@
+ }
+ 
+ .course-node.is-ready .course-node-status {
+-  background:#e1f3ef;
+-  color:#116c64;
++  background:var(--green-soft);
++  color:var(--green-dark);
+ }
+ 
+ .course-final {
+@@ -245,8 +245,8 @@
+ .course-spinner {
+   width:24px;
+   height:24px;
+-  border:3px solid #e1efed;
+-  border-top-color:#168c7f;
++  border:3px solid var(--green-soft);
++  border-top-color:var(--green);
+   border-radius:50%;
+   animation:course-spin .85s linear infinite;
+   flex-shrink:0;
+diff --git a/src/pages/my-tests.css b/src/pages/my-tests.css
+index 530cbd7..a2e659f 100644
+--- a/src/pages/my-tests.css
++++ b/src/pages/my-tests.css
+@@ -1,7 +1,7 @@
+ /* Self-contained test library, using the existing dashboard palette. */
+ .test-library:not([hidden]) { display:grid; gap:16px; }
+ .test-library button { min-height:36px; }
+-.test-library .primary { background:#087e72; border-color:#087e72; color:white; }
++.test-library .primary { background:var(--green); border-color:var(--green); color:white; }
+ .library-hero { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:16px 2px 6px; }
+ .library-hero .workspace-page-title { margin:0 0 5px; }
+ .library-hero p { margin:0 0 18px; color:#5f6b72; }
+@@ -9,24 +9,24 @@
+ .library-filters { display:grid; grid-template-columns:minmax(0,1fr) minmax(115px, .34fr) minmax(130px,.38fr); gap:10px; }
+ .library-filters input,.library-filters select { min-width:0; width:100%; margin:0; background:#fff; }
+ .library-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+-.library-card { background:#fff; border:1px solid #e0e5e6; border-radius:15px; padding:18px; min-width:0; display:flex; flex-direction:column; gap:10px; animation:library-enter .28s ease both; transition:box-shadow .2s,border-color .2s,transform .2s; }
+-.library-card:hover { border-color:#b9d8d1; box-shadow:0 5px 16px #173d3610; transform:translateY(-2px); }
++.library-card { background:var(--surface); border:1px solid var(--line); border-radius:15px; padding:18px; min-width:0; display:flex; flex-direction:column; gap:10px; animation:library-enter .28s ease both; transition:box-shadow .2s,border-color .2s,transform .2s; }
++.library-card:hover { border-color:var(--lt-accent-border); box-shadow:0 5px 16px #173d3610; transform:translateY(-2px); }
+ .library-card-top { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+ .library-status { display:inline-flex; align-items:center; font-size:11px; font-weight:700; padding:5px 10px; border-radius:99px; background:#e9f2f7; color:#35617a; }
+ .library-status.progress { background:#e0f2ee;color:#086b61; }.library-status.practice { background:#fff0d6;color:#815b13; }.library-status.archived { background:#eceff1;color:#58646b; }
+ .library-date { font-size:11px; color:#68747b; }
+ .test-library .library-title { padding:0; border:0; background:transparent; min-height:0; font-size:19px; font-weight:750; line-height:1.35; text-align:left; color:#16232b; overflow-wrap:anywhere; box-shadow:none; }
+-.library-title:hover { color:#087e72; }.library-caption { margin:0; font-size:13px; }
++.library-title:hover { color:var(--green); }.library-caption { margin:0; font-size:13px; }
+ .library-tags { display:flex; flex-wrap:wrap; gap:5px; }.library-tags span { background:#f0f3f4; color:#46545a; padding:4px 8px; border-radius:7px; font-size:11px; overflow-wrap:anywhere; }
+-.library-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:5px 0; }.library-metrics div { display:grid; gap:3px; }.library-metrics strong { font-size:23px; color:#076d63; }.library-metrics span { font-size:12px; color:#647077; }
+-.library-progress { height:6px; border-radius:12px; background:#e9efee; overflow:hidden; }.library-progress span { height:100%; display:block; background:#239e8e; border-radius:12px; animation:library-progress .55s ease-out both; transform-origin:left; }
++.library-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:5px 0; }.library-metrics div { display:grid; gap:3px; }.library-metrics strong { font-size:23px; color:var(--green-dark); }.library-metrics span { font-size:12px; color:#647077; }
++.library-progress { height:6px; border-radius:12px; background:#e9efee; overflow:hidden; }.library-progress span { height:100%; display:block; background:var(--green); border-radius:12px; animation:library-progress .55s ease-out both; transform-origin:left; }
+ .library-card-actions { display:grid; grid-template-columns:1fr auto; gap:8px; margin-top:auto; padding-top:5px; }.library-card-actions .primary { display:flex; justify-content:space-between; align-items:center; }
+ .library-empty { text-align:center; padding:36px 16px; }.library-empty .empty-art { width:110px; }.library-empty h2 { margin:8px 0; }.library-empty p { margin:8px 0 18px; }
+-.library-detail { display:grid; gap:14px; }.library-enter { animation:library-enter .25s ease both; }.test-library .library-back { justify-self:start; background:transparent; border:0; color:#087e72; padding-left:0; box-shadow:none; }
++.library-detail { display:grid; gap:14px; }.library-enter { animation:library-enter .25s ease both; }.test-library .library-back { justify-self:start; background:transparent; border:0; color:var(--green); padding-left:0; box-shadow:none; }
+ .library-detail-header h2 { font-size:24px; margin:12px 0; overflow-wrap:anywhere; }.library-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px; }.library-actions.compact { margin:0; }
+-.test-library .library-danger { color:#ad3949; }.library-detail-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }.library-detail-stats .card { display:grid; gap:4px; padding:16px; margin:0; }.library-detail-stats strong { font-size:25px; color:#087e72; }.library-detail-stats span { color:#68747b; font-size:12px; }
+-.library-tabs { display:flex; flex-wrap:wrap; gap:6px; border-bottom:1px solid #e0e5e6; margin-bottom:12px; }.library-tabs button { border:0; background:transparent; box-shadow:none; border-radius:0; border-bottom:2px solid transparent; }.library-tabs button[aria-selected=true] { border-bottom-color:#087e72; color:#087e72; font-weight:700; }
+-.library-question-list { display:grid; gap:10px; }.library-question { display:flex; gap:12px; border:1px solid #e2e8e8; border-radius:12px; padding:14px; }.library-number { flex:none; align-self:flex-start; border-radius:8px; background:#e5f3f0; color:#087e72; font-size:12px; font-weight:700; padding:8px; }.library-question-body { min-width:0; flex:1; }.library-question-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; flex-wrap:wrap; }.library-question-head h3 { margin:0 0 3px; font-size:17px; overflow-wrap:anywhere; }.library-question-head .muted { font-size:12px; }.library-prompt { margin:10px 0; white-space:pre-wrap; overflow-wrap:anywhere; }.library-answer summary { color:#087e72; font-weight:650; cursor: var(--lt-cursor-pointer, pointer); font-size:13px; }.library-answer p { margin:8px 0 0; overflow-wrap:anywhere; white-space:pre-wrap; }
++.test-library .library-danger { color:#ad3949; }.library-detail-stats { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }.library-detail-stats .card { display:grid; gap:4px; padding:16px; margin:0; }.library-detail-stats strong { font-size:25px; color:var(--green); }.library-detail-stats span { color:#68747b; font-size:12px; }
++.library-tabs { display:flex; flex-wrap:wrap; gap:6px; border-bottom:1px solid #e0e5e6; margin-bottom:12px; }.library-tabs button { border:0; background:transparent; box-shadow:none; border-radius:0; border-bottom:2px solid transparent; }.library-tabs button[aria-selected=true] { border-bottom-color:var(--green); color:var(--green); font-weight:700; }
++.library-question-list { display:grid; gap:10px; }.library-question { display:flex; gap:12px; border:1px solid #e2e8e8; border-radius:12px; padding:14px; }.library-number { flex:none; align-self:flex-start; border-radius:8px; background:var(--green-soft); color:var(--green); font-size:12px; font-weight:700; padding:8px; }.library-question-body { min-width:0; flex:1; }.library-question-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; flex-wrap:wrap; }.library-question-head h3 { margin:0 0 3px; font-size:17px; overflow-wrap:anywhere; }.library-question-head .muted { font-size:12px; }.library-prompt { margin:10px 0; white-space:pre-wrap; overflow-wrap:anywhere; }.library-answer summary { color:var(--green); font-weight:650; cursor: var(--lt-cursor-pointer, pointer); font-size:13px; }.library-answer p { margin:8px 0 0; overflow-wrap:anywhere; white-space:pre-wrap; }
+ .library-editor { display:grid; gap:12px; margin-top:12px; padding:14px; border-radius:12px; background:#f6f9f8; }.library-editor label { display:grid; gap:5px; font-weight:650; }.library-editor input,.library-editor textarea { width:100%; min-width:0; margin:0; font-weight:400; resize:vertical; }.library-editor .library-actions { margin:0; }
+ .library-attempt { padding:12px 0; border-bottom:1px solid #e2e8e8; }.library-attempt summary { cursor: var(--lt-cursor-pointer, pointer); display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; }.library-attempt-answer { display:grid; gap:4px; padding:12px; margin-top:8px; border-radius:8px; background:#f6f9f8; overflow-wrap:anywhere; }.library-error { border:1px solid #e3b2b7; border-radius:10px; color:#9b303e; padding:12px; background:#fff4f4; display:flex; align-items:center; gap:10px; justify-content:space-between; }
+ @keyframes library-enter { from {opacity:0;transform:translateY(7px)} to {opacity:1;transform:translateY(0)} } @keyframes library-progress {from {transform:scaleX(0)} to {transform:scaleX(1)}}
+diff --git a/src/services/appearance.js b/src/services/appearance.js
+index 1b4286e..7918da2 100644
+--- a/src/services/appearance.js
++++ b/src/services/appearance.js
+@@ -30,3 +30,47 @@ export function saveCursorTheme(theme, storage = globalThis.localStorage, root =
+   storage.setItem(CURSOR_THEME_KEY, theme);
+   return applyCursorTheme(theme, root);
+ }
++
++// The palette and texture are independent of one another and of cursor style.
++export const PALETTES = Object.freeze([
++  Object.freeze({ id: 'teal', label: 'Signature teal' }),
++  Object.freeze({ id: 'ocean', label: 'Ocean blue' }),
++  Object.freeze({ id: 'lavender', label: 'Lavender dusk' }),
++  Object.freeze({ id: 'forest', label: 'Forest green' }),
++  Object.freeze({ id: 'sand', label: 'Warm sand' }),
++  Object.freeze({ id: 'rose', label: 'Dusty rose' }),
++]);
++export const TEXTURES = Object.freeze([
++  Object.freeze({ id: 'plain', label: 'Plain' }),
++  Object.freeze({ id: 'dots', label: 'Dot grid' }),
++  Object.freeze({ id: 'grid', label: 'Graph paper' }),
++  Object.freeze({ id: 'linen', label: 'Fine linen' }),
++  Object.freeze({ id: 'diagonal', label: 'Diagonal lines' }),
++]);
++export const WORKSPACE_APPEARANCE = Object.freeze({
++  palette: Object.freeze({ key: 'language-trainer-palette-v1', options: PALETTES, defaultId: 'teal', dataset: 'palette' }),
++  texture: Object.freeze({ key: 'language-trainer-texture-v1', options: TEXTURES, defaultId: 'plain', dataset: 'texture' }),
++});
++function preference(kind) {
++  if (!Object.hasOwn(WORKSPACE_APPEARANCE, kind)) throw new RangeError('Unsupported appearance preference');
++  return WORKSPACE_APPEARANCE[kind];
++}
++export function normalizeWorkspaceAppearance(kind, value) {
++  const { options, defaultId } = preference(kind);
++  return options.some(option => option.id === value) ? value : defaultId;
++}
++export function readWorkspaceAppearance(kind, storage) {
++  const { key, defaultId } = preference(kind);
++  try { return normalizeWorkspaceAppearance(kind, (storage ?? globalThis.localStorage)?.getItem(key)); }
++  catch { return defaultId; }
++}
++export function applyWorkspaceAppearance(kind, value, root = globalThis.document?.documentElement) {
++  const normalized = normalizeWorkspaceAppearance(kind, value);
++  if (root) root.dataset[preference(kind).dataset] = normalized;
++  return normalized;
++}
++export function saveWorkspaceAppearance(kind, value, storage = globalThis.localStorage, root = globalThis.document?.documentElement) {
++  if (normalizeWorkspaceAppearance(kind, value) !== value) throw new RangeError('Unsupported appearance option');
++  storage.setItem(preference(kind).key, value);
++  return applyWorkspaceAppearance(kind, value, root);
++}
+diff --git a/src/streak.css b/src/streak.css
+index b5096cc..05375ac 100644
+--- a/src/streak.css
++++ b/src/streak.css
+@@ -20,7 +20,7 @@
+   transition:background .18s ease, border-color .18s ease, transform .18s ease;
+ }
+ .trainer-shell .streak-trigger[aria-expanded='true'],
+-.trainer-shell .streak-trigger:not(:disabled):hover { background:#e4f3ef; border-color:#a4d5c9; }
++.trainer-shell .streak-trigger:not(:disabled):hover { background:var(--green-soft); border-color:var(--lt-accent-border); }
+ .streak-icon { display:block; width:26px; height:26px; flex:none; overflow:visible; }
+ .streak-trigger .streak-icon { width:20px; height:20px; }
+ .streak-star { transform-origin:24px 24px; transition:fill .25s ease, transform .25s ease; }
+@@ -51,7 +51,7 @@
+ .streak-week:empty { display:none; }
+ .streak-week-day { min-width:0; display:grid; justify-items:center; gap:7px; }
+ .streak-week-marker { display:grid; place-items:center; width:29px; height:29px; border-radius:50%; border:1px solid transparent; background:#eff2f4; color:var(--green-dark); font-size:15px; font-weight:750; }
+-.streak-week-day[data-active='true'] .streak-week-marker { background:#d9f0e9; border-color:#a4d5c9; }
++.streak-week-day[data-active='true'] .streak-week-marker { background:#d9f0e9; border-color:#a4d5c9; color:var(--lt-success-dark); }
+ .streak-week-day[aria-current='date'][data-active='false'] .streak-week-marker { background:#fff9e8; border:1px dashed #bb912c; }
+ .streak-week-day[aria-current='date'][data-active='true'] .streak-week-marker { outline:2px solid #087e72; outline-offset:2px; }
+ .streak-week-day[data-future='true'] .streak-week-marker { background:#f6f7f8; }
+diff --git a/src/styles.css b/src/styles.css
+index cb8f59b..b825fc4 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -836,7 +836,7 @@ summary {
+   font-weight: 700;
+ }
+ #feedback.good {
+-  background: var(--green-soft);
++  background: var(--lt-success-soft);
+   border: 2px solid #c6e7ad;
+ }
+ #feedback.bad {
+@@ -1324,9 +1324,9 @@ nav {
+   color: var(--accent);
+ }
+ .gap-choice.is-correct {
+-  border-color: #a9d887;
+-  background: var(--green-soft);
+-  color: var(--green-dark);
++  border-color: var(--lt-success-border);
++  background: var(--lt-success-soft);
++  color: var(--lt-success-dark);
+ }
+ .gap-choice.is-wrong {
+   border-color: #eeb7b7;
+diff --git a/src/unified-ui.css b/src/unified-ui.css
+index f437050..98ca174 100644
+--- a/src/unified-ui.css
++++ b/src/unified-ui.css
+@@ -8,7 +8,7 @@ main.lt-ui {
+   --lt-chip-bg: #f7f8fa;
+   --lt-chip-border: var(--line, #dce4da);
+   --lt-chip-active: var(--green-soft, #effbe3);
+-  --lt-chip-active-border: #9accc7;
++  --lt-chip-active-border: var(--lt-accent-border);
+   --lt-chip-ink: var(--green-dark, #367d07);
+   position: relative;
+ }
+@@ -141,7 +141,7 @@ main.lt-ui .language-options::before {
+   width: calc((100% - 6px) / 2);
+   box-sizing: border-box;
+   border-radius: 8px;
+-  border: 1px solid #9accc7;
++  border: 1px solid var(--lt-accent-border);
+   background: var(--lt-chip-active);
+   pointer-events: none;
+   transform: translateX(0);
+diff --git a/src/workspace-appearance.css b/src/workspace-appearance.css
+new file mode 100644
+index 0000000..3494217
+--- /dev/null
++++ b/src/workspace-appearance.css
+@@ -0,0 +1,77 @@
++/* One palette definition for the application and its live miniature previews.
++   The existing green tokens represent the brand; verdicts use fixed success tokens. */
++:root, [data-palette-preview='teal'] {
++  --bg: #f5f6f8;
++  --surface: #fff;
++  --ink: #20242c;
++  --muted: #656b76;
++  --line: #e3e6eb;
++  --accent: #176f75;
++  --green: #087e72;
++  --green-dark: #096b61;
++  --green-edge: #08766b;
++  --green-soft: #dff3ef;
++  --blue-soft: #e5f1f1;
++  --lt-accent-border: #a4d5c9;
++}
++:root[data-palette='ocean'], [data-palette-preview='ocean'] {
++  --bg: #edf3fa; --surface: #fff; --ink: #202a3a; --muted: #56667b; --line: #d7e2ef;
++  --accent: #245c9b; --green: #285fa8; --green-dark: #214e89; --green-edge: #214e89;
++  --green-soft: #e0edff; --blue-soft: #e4effb; --lt-accent-border: #a6c4e5;
++}
++:root[data-palette='lavender'], [data-palette-preview='lavender'] {
++  --bg: #f3eff8; --surface: #fff; --ink: #30263d; --muted: #6b6179; --line: #e2d9ed;
++  --accent: #704ca2; --green: #704ca2; --green-dark: #5a3787; --green-edge: #5a3787;
++  --green-soft: #eee4fb; --blue-soft: #f0e9fa; --lt-accent-border: #c9b3e4;
++}
++:root[data-palette='forest'], [data-palette-preview='forest'] {
++  --bg: #eef4ed; --surface: #fff; --ink: #26332c; --muted: #5b6b61; --line: #d9e4da;
++  --accent: #356b48; --green: #386e4d; --green-dark: #28583c; --green-edge: #28583c;
++  --green-soft: #e0efde; --blue-soft: #e5efe4; --lt-accent-border: #b0cdb1;
++}
++:root[data-palette='sand'], [data-palette-preview='sand'] {
++  --bg: #f8f2e9; --surface: #fffdf9; --ink: #382e26; --muted: #716359; --line: #e9ddcc;
++  --accent: #895b32; --green: #895b32; --green-dark: #704521; --green-edge: #704521;
++  --green-soft: #f4e4cb; --blue-soft: #f4e9d8; --lt-accent-border: #d8be9d;
++}
++:root[data-palette='rose'], [data-palette-preview='rose'] {
++  --bg: #f8eff2; --surface: #fff; --ink: #3a2932; --muted: #765d69; --line: #ead9e0;
++  --accent: #91466c; --green: #91466c; --green-dark: #743453; --green-edge: #743453;
++  --green-soft: #f5e1ec; --blue-soft: #f7e7ef; --lt-accent-border: #dcb0c6;
++}
++:root {
++  --lt-success: #087e72;
++  --lt-success-dark: #096b61;
++  --lt-success-soft: #dff3ef;
++  --lt-success-border: #a7d8d0;
++}
++/* Patterns are decorative, faint, local CSS; cards and text inputs remain solid. */
++:root, [data-texture-preview='plain'] { --lt-pattern: none; --lt-pattern-size: auto; }
++:root[data-texture='dots'], [data-texture-preview='dots'] {
++  --lt-pattern: radial-gradient(circle, color-mix(in srgb, var(--accent) 15%, transparent) .8px, transparent 1px);
++  --lt-pattern-size: 19px 19px;
++}
++:root[data-texture='grid'], [data-texture-preview='grid'] {
++  --lt-pattern: linear-gradient(color-mix(in srgb, var(--accent) 8%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--accent) 8%, transparent) 1px, transparent 1px);
++  --lt-pattern-size: 26px 26px;
++}
++:root[data-texture='linen'], [data-texture-preview='linen'] {
++  --lt-pattern: repeating-linear-gradient(0deg, color-mix(in srgb, var(--accent) 4%, transparent) 0 1px, transparent 1px 4px), repeating-linear-gradient(90deg, color-mix(in srgb, var(--accent) 4%, transparent) 0 1px, transparent 1px 5px);
++  --lt-pattern-size: auto;
++}
++:root[data-texture='diagonal'], [data-texture-preview='diagonal'] {
++  --lt-pattern: repeating-linear-gradient(135deg, transparent 0 11px, color-mix(in srgb, var(--accent) 8%, transparent) 11px 12px);
++  --lt-pattern-size: auto;
++}
++body {
++  background-color: var(--bg);
++  background-image: var(--lt-pattern);
++  background-size: var(--lt-pattern-size);
++}
++@media (prefers-reduced-motion: no-preference) { body { transition: background-color .18s ease; } }
++/* No decorative texture behind a focused test or a running assessment. */
++body:has(#trainingSession:not([hidden]) #testRound:not([hidden])),
++body:has(#aiAssessments:not([hidden]) .assessment-test-toolbar) { background-image: none; }
++@media (forced-colors: active) {
++  body, .appearance-texture-preview { background-image: none !important; }
++}
+diff --git a/tests/appearance.test.mjs b/tests/appearance.test.mjs
+index c087941..5c1b553 100644
+--- a/tests/appearance.test.mjs
++++ b/tests/appearance.test.mjs
+@@ -57,3 +57,59 @@ test('appearance stays in Settings and shares assets between previews and active
+     }
+   }
+ });
++
++import { PALETTES, TEXTURES, WORKSPACE_APPEARANCE, normalizeWorkspaceAppearance, readWorkspaceAppearance, applyWorkspaceAppearance, saveWorkspaceAppearance } from '../src/services/appearance.js';
++
++test('workspace palettes and textures persist independently of each other and cursors', () => {
++  const storage = memoryStorage(), root = { dataset: {} };
++  saveCursorTheme('amber', storage, root);
++  for (const palette of PALETTES) {
++    for (const texture of TEXTURES) {
++      saveWorkspaceAppearance('palette', palette.id, storage, root);
++      saveWorkspaceAppearance('texture', texture.id, storage, root);
++      const reloaded = { dataset: {} };
++      for (const kind of Object.keys(WORKSPACE_APPEARANCE)) applyWorkspaceAppearance(kind, readWorkspaceAppearance(kind, storage), reloaded);
++      assert.deepEqual(reloaded.dataset, { palette: palette.id, texture: texture.id });
++      assert.equal(readCursorTheme(storage), 'amber');
++      assert.equal(storage.getItem(STUDY_LANGUAGE_KEY), 'de');
++    }
++  }
++  saveWorkspaceAppearance('palette', 'teal', storage, root);
++  assert.equal(readWorkspaceAppearance('texture', storage), TEXTURES.at(-1).id);
++});
++
++test('workspace appearance defaults and failed saves do not overwrite existing preferences', () => {
++  const storage = memoryStorage(), root = { dataset: {} };
++  for (const [kind, { defaultId, key, options }] of Object.entries(WORKSPACE_APPEARANCE)) {
++    assert.equal(readWorkspaceAppearance(kind, storage), defaultId);
++    storage.setItem(key, 'invalid');
++    assert.equal(readWorkspaceAppearance(kind, storage), defaultId);
++    assert.equal(readWorkspaceAppearance(kind, { getItem() { throw Error('blocked'); } }), defaultId);
++    const selected = options[1].id;
++    saveWorkspaceAppearance(kind, selected, storage, root);
++    assert.throws(() => saveWorkspaceAppearance(kind, defaultId, { setItem() { throw Error('blocked'); } }, root));
++    assert.throws(() => saveWorkspaceAppearance(kind, 'invalid', storage, root), RangeError);
++    assert.equal(root.dataset[kind], selected);
++    assert.equal(readWorkspaceAppearance(kind, storage), selected);
++  }
++  assert.throws(() => normalizeWorkspaceAppearance('unknown', 'teal'), RangeError);
++});
++
++test('workspace options share live CSS definitions, are localized, and initialize before rendering', () => {
++  const css = read('src/workspace-appearance.css');
++  const ui = read('src/components/WorkspaceAppearanceSettings.jsx');
++  assert.match(read('src/components/AppearanceSettings.jsx'), /<WorkspaceAppearanceSettings\s*\/>/);
++  assert.match(ui, /saveWorkspaceAppearance\(kind, id\)/);
++  assert.match(read('src/main.jsx'), /applyWorkspaceAppearance\(kind, readWorkspaceAppearance\(kind\)\);[\s\S]*createRoot\(/);
++  for (const [kind, { options, defaultId }] of Object.entries(WORKSPACE_APPEARANCE)) {
++    for (const option of options) {
++      assert.ok(css.includes(`[data-${kind}-preview='${option.id}']`));
++      if (option.id !== defaultId) assert.ok(css.includes(`:root[data-${kind}='${option.id}']`));
++      for (const locale of ['de', 'uk']) assert.notEqual(translate(locale, option.label), option.label);
++    }
++  }
++  const dashboard = read('src/dashboard.css');
++  assert.match(dashboard, /\.gap-choice\.is-correct \{[^}]*var\(--lt-success\)/);
++  assert.match(dashboard, /\.gap-choice\.is-wrong \{[^}]*var\(--red\)/);
++  assert.match(css, /body:has\(#trainingSession[^\n]*\),/);
++});

@@ -8,7 +8,7 @@ main.lt-ui {
   --lt-chip-bg: #f7f8fa;
   --lt-chip-border: var(--line, #dce4da);
   --lt-chip-active: var(--green-soft, #effbe3);
-  --lt-chip-active-border: #9accc7;
+  --lt-chip-active-border: var(--lt-accent-border);
   --lt-chip-ink: var(--green-dark, #367d07);
   position: relative;
 }
@@ -141,7 +141,7 @@ main.lt-ui .language-options::before {
   width: calc((100% - 6px) / 2);
   box-sizing: border-box;
   border-radius: 8px;
-  border: 1px solid #9accc7;
+  border: 1px solid var(--lt-accent-border);
   background: var(--lt-chip-active);
   pointer-events: none;
   transform: translateX(0);

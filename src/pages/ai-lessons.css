@@ -19,8 +19,8 @@
 
 .course-language {
   display:inline-block;
-  background:#e1f3ef;
-  color:#116c64;
+  background:var(--green-soft);
+  color:var(--green-dark);
   border-radius:8px;
   padding:4px 9px;
   font-weight:600;
@@ -100,8 +100,8 @@
   padding:15px 18px;
   margin-bottom:12px;
   border-radius:12px;
-  background:#dff3ef;
-  color:#12695e;
+  background:var(--green-soft);
+  color:var(--green-dark);
 }
 
 .course-unit-header h3 {
@@ -189,8 +189,8 @@
 }
 
 .course-node.is-ready .course-node-status {
-  background:#e1f3ef;
-  color:#116c64;
+  background:var(--green-soft);
+  color:var(--green-dark);
 }
 
 .course-final {
@@ -245,8 +245,8 @@
 .course-spinner {
   width:24px;
   height:24px;
-  border:3px solid #e1efed;
-  border-top-color:#168c7f;
+  border:3px solid var(--green-soft);
+  border-top-color:var(--green);
   border-radius:50%;
   animation:course-spin .85s linear infinite;
   flex-shrink:0;

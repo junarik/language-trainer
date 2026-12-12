@@ -1,0 +1,13 @@
+/* Workspace background presentation. Design values live in design/core.css and extensions/. */
+body {
+  background-color: var(--bg);
+  background-image: var(--lt-pattern);
+  background-size: var(--lt-pattern-size);
+}
+@media (prefers-reduced-motion: no-preference) { body { transition: background-color .18s ease; } }
+/* No decorative texture behind a focused test or a running assessment. */
+body:has(#trainingSession:not([hidden]) #testRound:not([hidden])),
+body:has(#aiAssessments:not([hidden]) .assessment-test-toolbar) { background-image: none; }
+@media (forced-colors: active) {
+  body, .appearance-texture-preview { background-image: none !important; }
+}

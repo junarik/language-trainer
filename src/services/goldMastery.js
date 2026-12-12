@@ -6,9 +6,12 @@ export const GOLD_MEDAL_TYPES = Object.freeze([
   Object.freeze({kind:'standard', label:'Standard Gold', symbol:'★', mode:'Standard Practice', description:'Complete Standard Practice with 100% exact answers, then complete its Gold Challenge with 100% on new questions.'}),
   Object.freeze({kind:'written', label:'Written Gold', symbol:'✎', mode:'Written Recall', description:'Complete Written Recall with 100% exact answers, then complete its Gold Challenge with 100% typed answers on new questions.'}),
 ]);
-export const MEDAL_TYPES = Object.freeze([...GOLD_MEDAL_TYPES,
-  Object.freeze({kind:'platinum',label:'Platinum',symbol:'✧',mode:'AI Assessments',description:'Earn Platinum for vocabulary you pass in a timed assessment when Diamond requirements are not met.'}),
-  Object.freeze({kind:'diamond',label:'Diamond',symbol:'◆',mode:'AI Assessments',description:'Choose at least 120 words and 45 minutes, submit all required answers before time runs out, and pass the individual word.'}),
+export const ASSESSMENT_MEDAL = Object.freeze({kind:'assessment', label:'Assessment Medal', symbol:'✓', mode:'AI Assessments', description:'Successfully demonstrate knowledge of a word in a timed assessment. Only words actually assessed and passed earn this medal.'});
+export const CURRENT_MEDAL_TYPES = Object.freeze([...GOLD_MEDAL_TYPES, ASSESSMENT_MEDAL]);
+// Historical awards remain valid and visible on existing dictionary words.
+export const MEDAL_TYPES = Object.freeze([...CURRENT_MEDAL_TYPES,
+  Object.freeze({kind:'platinum',label:'Platinum',symbol:'✧',mode:'AI Assessments',description:'Historical assessment medal. No longer awarded.'}),
+  Object.freeze({kind:'diamond',label:'Diamond',symbol:'◆',mode:'AI Assessments',description:'Historical assessment medal. No longer awarded.'}),
 ]);
 export const medalLabel = kind => MEDAL_TYPES.find(m => m.kind === kind)?.label;
 // Keep only a non-playable identity for history and backup recovery. The

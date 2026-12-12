@@ -1,0 +1,41 @@
+/* Reference design: Signature Teal and Plain. Optional adaptations are separate.
+   New feature subtrees can use .lt-core-ui until their palette adaptation is ready.
+   This is a token boundary, not a second implementation of a component. */
+:root, [data-palette-preview='teal'], .lt-core-ui {
+  --bg: #f5f6f8;
+  --surface: #fff;
+  --ink: #20242c;
+  --muted: #656b76;
+  --line: #e3e6eb;
+  --accent: #176f75;
+  --green: #087e72;
+  --green-dark: #096b61;
+  --green-edge: #08766b;
+  --green-soft: #dff3ef;
+  --blue-soft: #e5f1f1;
+  --lt-accent-border: #a4d5c9;
+}
+
+/* Learning feedback is semantic and never overridden by a workspace palette. */
+:root {
+  --red: #b72536;
+  --red-soft: #fce8ec;
+  --lt-alternative-bg: #fff4d8;
+  --lt-alternative-border: #e3c274;
+  --lt-alternative-ink: #795300;
+  --lt-success: #087e72;
+  --lt-success-dark: #096b61;
+  --lt-success-soft: #dff3ef;
+  --lt-success-border: #a7d8d0;
+}
+
+:root, [data-texture-preview='plain'], .lt-core-ui { --lt-pattern: none; --lt-pattern-size: auto; }
+
+.lt-core-ui {
+  color: var(--ink);
+  /* Recompute derived chip colors that otherwise inherit from main.lt-ui. */
+  --lt-chip-border: var(--line);
+  --lt-chip-active: var(--green-soft);
+  --lt-chip-active-border: var(--lt-accent-border);
+  --lt-chip-ink: var(--green-dark);
+}

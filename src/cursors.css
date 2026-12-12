@@ -1,0 +1,67 @@
+/* Native, local SVG cursors. No overlays, tracking or delayed pointer movement.
+   The standard cursor keywords also cover unsupported SVGs and other devices. */
+/* The preview cards and active cursor share the same local SVG assets. */
+:root, [data-cursor-preview='teal'] {
+  --lt-theme-arrow: url('./assets/cursors/arrow.svg');
+  --lt-theme-hand: url('./assets/cursors/hand.svg');
+  --lt-preview-bg: #e4f5ef;
+}
+:root[data-cursor-theme='midnight'], [data-cursor-preview='midnight'] {
+  --lt-theme-arrow: url('./assets/cursors/midnight-arrow.svg');
+  --lt-theme-hand: url('./assets/cursors/midnight-hand.svg');
+  --lt-preview-bg: #e9edf2;
+}
+:root[data-cursor-theme='amber'], [data-cursor-preview='amber'] {
+  --lt-theme-arrow: url('./assets/cursors/amber-arrow.svg');
+  --lt-theme-hand: url('./assets/cursors/amber-hand.svg');
+  --lt-preview-bg: #fff3d6;
+}
+:root[data-cursor-theme='lavender'], [data-cursor-preview='lavender'] {
+  --lt-theme-arrow: url('./assets/cursors/lavender-arrow.svg');
+  --lt-theme-hand: url('./assets/cursors/lavender-hand.svg');
+  --lt-preview-bg: #f0ebfc;
+}
+[data-cursor-preview='system'] {
+  --lt-theme-arrow: url('./assets/cursors/system-preview-arrow.svg');
+  --lt-theme-hand: url('./assets/cursors/system-preview-hand.svg');
+  --lt-preview-bg: #f3f4f5;
+}
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+  :root {
+    --lt-cursor-pointer: var(--lt-theme-hand) 11 3, pointer;
+    cursor: var(--lt-theme-arrow) 5 3, auto;
+  }
+
+  :root[data-cursor-theme='system'] {
+    --lt-cursor-pointer: pointer;
+    cursor: auto;
+  }
+
+  :where(button, a[href], summary, select, [role='button'],
+    input[type='button'], input[type='submit'], input[type='reset'],
+    input[type='checkbox'], input[type='radio'], input[type='file'],
+    label:has(input:is([type='checkbox'], [type='radio']))) {
+    cursor: var(--lt-cursor-pointer, pointer);
+  }
+
+  /* Preserve native text selection in prose and native editing cursors. */
+  :where(p, h1, h2, h3, h4, h5, h6, pre, code, td, th):not(:where(
+    button *, a[href] *, summary *, label *, [role='button'] *)) {
+    cursor: auto;
+  }
+
+  :where(textarea, input:not([type]), input:is([type='text'], [type='search'],
+    [type='password'], [type='email'], [type='url'], [type='tel'], [type='number']),
+    [contenteditable]:not([contenteditable='false']), .prompt-explorer-content) {
+    cursor: text;
+  }
+
+  /* Existing component rules consume this variable too, including file inputs. */
+  :where(:disabled, [aria-disabled='true']) {
+    --lt-cursor-pointer: not-allowed;
+    cursor: not-allowed;
+  }
+  button:disabled, input:disabled, textarea:disabled, select:disabled {
+    cursor: not-allowed;
+  }
+}

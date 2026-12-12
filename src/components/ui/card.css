@@ -1,0 +1,15 @@
+.trainer-shell .lt-card {
+  min-width: 0;
+  padding: var(--lt-card-padding, 22px);
+  margin: var(--lt-card-margin, 0 0 18px);
+  border: 1px solid var(--line);
+  border-radius: var(--lt-card-radius, 14px);
+  background: var(--surface);
+  box-shadow: none;
+}
+
+@media (max-width: 700px) {
+  .trainer-shell .lt-card {
+    padding: var(--lt-card-padding, 16px);
+  }
+}

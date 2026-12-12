@@ -2,7 +2,7 @@
 .training-hero {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0 20px;}
 .training-hero > div {min-width:0;}
 .training-eyebrow {display:flex;align-items:center;gap:8px;color:var(--green-dark);font-weight:700;font-size:14px;}
-.training-eyebrow > span:first-child {display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#dff3ef;font-size:24px;line-height:1;}
+.training-eyebrow > span:first-child {display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--green-soft);font-size:24px;line-height:1;}
 #aiTraining .training-hero h2 {font-size:clamp(23px,2.1vw,31px);line-height:1.18;margin:0;letter-spacing:-.04em;color:var(--ink);}
 .training-hero .training-hero-lead {font-size:17px;font-weight:600;color:var(--ink);margin:10px 0 3px;}
 .training-hero p {color:var(--muted);margin:0 0 12px;font-size:14px;}
@@ -32,11 +32,11 @@
 @media (max-width:1500px) and (min-width:1300px), (max-width:1050px) {.training-preset-grid {grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:520px){.training-preset-grid,.preset-form-grid {grid-template-columns:minmax(0,1fr);}.training-hero-art {width:88px;}.training-mode-card {min-height:180px;}.training-mode-art {width:76px;}.training-hero {gap:6px;}.training-hero p {font-size:13px;}}
 
-.training-word-source {background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 16px;}
+.training-word-source {background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 16px;}
 #aiTraining .training-word-source h3 {margin:0 0 10px;font-size:15px;}
 .training-source-switch {display:flex;flex-wrap:wrap;gap:8px;}
 .trainer-shell .training-source-switch button {min-height:40px;padding:8px 14px;}
-.trainer-shell .training-source-switch button[aria-pressed=true] {background:var(--green-soft);border-color:#b5dcd5;color:var(--green-dark);}
+.trainer-shell .training-source-switch button[aria-pressed=true] {background:var(--green-soft);border-color:var(--lt-accent-border);color:var(--green-dark);}
 .training-source-input {margin-top:14px;}
 .training-source-label {margin-bottom:8px;font-weight:650;}
 .training-manual-rows {display:grid;align-content:start;gap:7px;max-height:min(340px,42vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:2px 6px 2px 2px;}
@@ -63,5 +63,5 @@
 .training-dictionary-parts .hint {margin:0 0 8px;}
 .training-dictionary-parts .preset-chips {display:flex;flex-wrap:wrap;gap:6px;}
 .trainer-shell .training-dictionary-parts button {font-size:12px;padding:7px 10px;min-height:34px;transition:background .18s ease,border-color .18s ease,color .18s ease;}
-.trainer-shell .training-dictionary-parts button[aria-pressed=true] {background:var(--green-soft);color:var(--green-dark);border-color:#b5dcd5;}
+.trainer-shell .training-dictionary-parts button[aria-pressed=true] {background:var(--green-soft);color:var(--green-dark);border-color:var(--lt-accent-border);}
 @media (prefers-reduced-motion:reduce) {.trainer-shell .training-dictionary-parts button {transition:none;}}

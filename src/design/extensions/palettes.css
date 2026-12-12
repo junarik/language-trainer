@@ -1,0 +1,26 @@
+/* Optional palette adaptations. Existing workspace and preview behavior is preserved. */
+:root[data-palette='ocean'], [data-palette-preview='ocean'] {
+  --bg: #edf3fa; --surface: #fff; --ink: #202a3a; --muted: #56667b; --line: #d7e2ef;
+  --accent: #245c9b; --green: #285fa8; --green-dark: #214e89; --green-edge: #214e89;
+  --green-soft: #e0edff; --blue-soft: #e4effb; --lt-accent-border: #a6c4e5;
+}
+:root[data-palette='lavender'], [data-palette-preview='lavender'] {
+  --bg: #f3eff8; --surface: #fff; --ink: #30263d; --muted: #6b6179; --line: #e2d9ed;
+  --accent: #704ca2; --green: #704ca2; --green-dark: #5a3787; --green-edge: #5a3787;
+  --green-soft: #eee4fb; --blue-soft: #f0e9fa; --lt-accent-border: #c9b3e4;
+}
+:root[data-palette='forest'], [data-palette-preview='forest'] {
+  --bg: #eef4ed; --surface: #fff; --ink: #26332c; --muted: #5b6b61; --line: #d9e4da;
+  --accent: #356b48; --green: #386e4d; --green-dark: #28583c; --green-edge: #28583c;
+  --green-soft: #e0efde; --blue-soft: #e5efe4; --lt-accent-border: #b0cdb1;
+}
+:root[data-palette='sand'], [data-palette-preview='sand'] {
+  --bg: #f8f2e9; --surface: #fffdf9; --ink: #382e26; --muted: #716359; --line: #e9ddcc;
+  --accent: #895b32; --green: #895b32; --green-dark: #704521; --green-edge: #704521;
+  --green-soft: #f4e4cb; --blue-soft: #f4e9d8; --lt-accent-border: #d8be9d;
+}
+:root[data-palette='rose'], [data-palette-preview='rose'] {
+  --bg: #f8eff2; --surface: #fff; --ink: #3a2932; --muted: #765d69; --line: #ead9e0;
+  --accent: #91466c; --green: #91466c; --green-dark: #743453; --green-edge: #743453;
+  --green-soft: #f5e1ec; --blue-soft: #f7e7ef; --lt-accent-border: #dcb0c6;
+}

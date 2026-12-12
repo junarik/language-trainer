@@ -14,7 +14,7 @@
 .lt-backup .lt-backup-file-name { margin:8px 0 0; overflow-wrap:anywhere; font-weight:600; }
 .lt-backup .lt-backup-scope { display:flex; flex-wrap:wrap; gap:8px; border:0; padding:0; margin:16px 0; }
 .lt-backup .lt-backup-scope legend { font-weight:600; font-size:14px; margin-bottom:8px; }
-.lt-backup .lt-backup-scope label { display:flex; align-items:center; gap:8px; min-height:44px; padding:8px 12px; border:1px solid var(--line); border-radius:8px; margin:0; cursor:pointer; }
+.lt-backup .lt-backup-scope label { display:flex; align-items:center; gap:8px; min-height:44px; padding:8px 12px; border:1px solid var(--line); border-radius:8px; margin:0; cursor: var(--lt-cursor-pointer, pointer); }
 .lt-backup .lt-backup-scope label.is-selected { border-color:var(--accent); color:var(--accent); }
 .lt-backup input[type=radio], .lt-backup input[type=checkbox] { width:auto; accent-color:var(--accent); flex:none; }
 .lt-backup .lt-backup-preview-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:10px; }

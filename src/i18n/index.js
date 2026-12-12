@@ -2,7 +2,8 @@ import de from './de.js';
 import uk from './uk.js';
 
 // UI locale is global, independent of the selected vocabulary/learning dataset.
-// English message keys are canonical. Translations never touch user data or AI prompts.
+// English message keys are canonical. Missing optional translations fall back to
+// the source message. Translations never touch user data or AI prompts.
 export const UI_LANGUAGE_KEY = 'language-trainer-interface-language-v1';
 export const UI_LANGUAGES = Object.freeze({ en: 'English', de: 'Deutsch', uk: 'Українська' });
 const catalogs = Object.freeze({ en: Object.freeze({}), de, uk });

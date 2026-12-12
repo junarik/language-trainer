@@ -1,5 +1,7 @@
 import { awardAssessmentMedals } from './rewards.js';
 import { ASSESSMENT_KEY, validAssessment, validAssessmentLibrary } from './model.js';
+import { isSampled } from './sampling.js';
+import { REWARD_POLICY_VERSION } from './policy.js';
 import { STUDY_DATABASES } from '../studyLanguage.js';
 const empty = () => ({ version: 1, assessments: [] });
 async function access(language, mode, action) {
@@ -31,15 +33,29 @@ async function access(language, mode, action) {
 }
 export const readAssessments = language => access(language, 'readonly', (library, words) => ({ assessments: library.assessments, words }));
 export function mergeAssessment(library, a, expected) {
-    if (!validAssessmentLibrary(library, a.language) || !validAssessment(a, a.language) || a.revision !== expected + 1 || (library.assessments.find(x => x.id === a.id)?.revision ?? 0) !== expected)
+    if (!validAssessmentLibrary(library, a.language) || !validAssessment(a, a.language))
+        throw new Error('Invalid saved assessment.');
+    const previous = library.assessments.find(x => x.id === a.id);
+    if (!previous && a.timing && !isSampled(a) && a.rewardPolicyVersion !== REWARD_POLICY_VERSION)
+        throw new Error('New timed assessments must use the current reward policy.');
+    if (a.revision !== expected + 1 || (previous?.revision ?? 0) !== expected || (previous && (
+        previous.format !== a.format || previous.poolCount !== a.poolCount ||
+        (isSampled(a) && (previous.timing.minutes !== a.timing.minutes ||
+            JSON.stringify(previous.words) !== JSON.stringify(a.words) ||
+            JSON.stringify(previous.sections.map(({kind,wordIds})=>({kind,wordIds}))) !== JSON.stringify(a.sections.map(({kind,wordIds})=>({kind,wordIds}))))) ||
+        previous.targetMedal !== a.targetMedal || previous.rewardPolicyVersion !== a.rewardPolicyVersion || previous.level !== a.level
+    )))
         throw new Error('Assessment changed in another tab. Reopen it and try again.');
     return { version: 1, assessments: [a, ...library.assessments.filter(x => x.id !== a.id)] };
 }
 export function planAssessmentSave(library,words,a,expected,earnedAt=new Date().toISOString()) {
     const next = mergeAssessment(library,a,expected);
     const previous = library.assessments.find(x=>x.id===a.id);
-    const reward = a.timing && a.status==='graded' && previous?.status==='submitted'
-        ? awardAssessmentMedals(words,a,earnedAt) : {words,awarded:0};
+    const finalizing = a.timing && a.status==='graded' && previous?.status==='submitted';
+    if (finalizing && !isSampled(a) && a.awardKind !== 'assessment') {
+        throw new Error('New assessment results must use the current medal.');
+    }
+    const reward = finalizing ? awardAssessmentMedals(words,a,earnedAt) : {words,awarded:0};
     return {library:next,...reward};
 }
 export const saveAssessment = (a, expected) => access(a.language, 'readwrite', (library, words, store, state) => {

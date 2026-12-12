@@ -1,44 +1,111 @@
 import React from 'react';
 import {uiText} from '../../i18n/index.js';
-import {GOLD_MEDAL_TYPES} from '../../services/goldMastery.js';
-import {LEVELS,dateKey} from '../../services/assessments/model.js';
-import {WORD_COUNTS,DURATIONS,TOPICS,TOPIC_LABELS,medalCeiling} from '../../services/assessments/policy.js';
+import {Button, SelectField} from '../ui/index.js';
+import {TOPICS, TOPIC_LABELS} from '../../services/assessments/policy.js';
+import {AUTO_TOPIC, STUDY_PERIODS} from '../../services/assessments/setup.js';
+import {ASSESSMENT_DURATIONS} from '../../services/assessments/sampling.js';
 
-export const defaultSetup = {medals:GOLD_MEDAL_TYPES.map(m=>m.kind),from:'',to:'',count:60,minutes:45,level:'B1',category:'ielts',topic:TOPICS.ielts[0],detail:''};
-export const rewardName = kind => kind === 'diamond' ? 'Diamond' : 'Platinum';
-export default function AssessmentSetup({settings,onChange,eligible,busy,onSubmit}) {
-  const {medals,from,to,count,minutes,level,category,topic,detail}=settings;
-  const change=(key,value)=>onChange({...settings,[key]:value});
-  const ceiling=medalCeiling(count,minutes);
-  return <form className="card assessment-form" onSubmit={onSubmit}>
-    <h3>{uiText('Create an assessment')}</h3>
-    <p className="muted">{uiText('Choose vocabulary by the date its medal was earned.')}</p>
-    <fieldset><legend>{uiText('Achievements')}</legend><div className="assessment-chips">
-      {GOLD_MEDAL_TYPES.map(m=><button type="button" key={m.kind} aria-pressed={medals.includes(m.kind)} disabled={busy} onClick={()=>change('medals',medals.includes(m.kind)?medals.filter(x=>x!==m.kind):[...medals,m.kind])}>{m.symbol} {uiText(m.label)}</button>)}
-    </div></fieldset>
-    <div className="assessment-grid">
-      <label>{uiText('From date')}<input type="date" value={from} max={to||dateKey(Date.now())} disabled={busy} onChange={e=>change('from',e.target.value)}/></label>
-      <label>{uiText('To date')}<input type="date" value={to} min={from||undefined} max={dateKey(Date.now())} disabled={busy} onChange={e=>change('to',e.target.value)}/></label>
+function DurationSelection({minutes, onSelect, busy}) {
+  return (
+    <fieldset>
+      <legend>{uiText('How much time do you have?')}</legend>
+      <div className="assessment-option-grid assessment-duration-grid">
+        {ASSESSMENT_DURATIONS.map(value => (
+          <Button key={value} variant="selection" aria-pressed={minutes === value}
+            disabled={busy} onClick={() => onSelect(value)}>
+            <strong>{value}</strong><small>{uiText('minutes')}</small>
+          </Button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function PeriodSelection({period, onSelect, busy}) {
+  return (
+    <fieldset>
+      <legend>{uiText('When did you learn the words?')}</legend>
+      <div className="assessment-option-grid assessment-period-grid">
+        {STUDY_PERIODS.map(option => (
+          <Button key={option.days} variant="selection" aria-pressed={period === option.days}
+            disabled={busy} onClick={() => onSelect(option.days)}>
+            <strong>{uiText(option.label)}</strong>
+          </Button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function TopicSelection({settings, onChange, busy}) {
+  const automatic = settings.category === AUTO_TOPIC;
+  const options = [[AUTO_TOPIC, 'AI chooses'], ...Object.entries(TOPIC_LABELS)];
+  const icons = {auto: '✦', ielts: '▤', gaming: '◇', casual: '☕'};
+
+  function selectCategory(category) {
+    onChange({...settings, category, topic: category === AUTO_TOPIC ? '' : TOPICS[category][0]});
+  }
+
+  return (
+    <fieldset className="assessment-topic-selection">
+      <legend>{uiText('Assessment topic')}</legend>
+      <div className="assessment-option-grid assessment-topic-grid">
+        {options.map(([category, label]) => (
+          <Button key={category} variant="selection" aria-pressed={settings.category === category}
+            disabled={busy} onClick={() => selectCategory(category)}>
+            <span aria-hidden="true">{icons[category]}</span>
+            <strong>{uiText(label)}</strong>
+            {category === AUTO_TOPIC && <small>{uiText('Based on your words')}</small>}
+          </Button>
+        ))}
+      </div>
+      {automatic ? (
+        <p className="assessment-auto-topic-note">
+          {uiText('AI will choose a natural topic for your sampled vocabulary before preparing the assessment.')}
+        </p>
+      ) : (
+        <SelectField label={uiText('Topic')} value={settings.topic} disabled={busy}
+          onChange={event => onChange({...settings, topic: event.target.value})}>
+          {TOPICS[settings.category].map(topic => <option key={topic} value={topic}>{uiText(topic)}</option>)}
+        </SelectField>
+      )}
+    </fieldset>
+  );
+}
+
+function PlanSummary({plan}) {
+  return (
+    <div className="assessment-plan-summary" role="status">
+      <strong>{plan.canGenerate
+        ? uiText('{0} minutes · {1} sampled words', plan.minutes, plan.count)
+        : uiText('{0} more words needed', Math.max(0, plan.minimumCount - plan.eligible.length))}</strong>
+      <span>{uiText('{0} eligible words', plan.eligible.length)}</span>
+      <span>{plan.canGenerate
+        ? uiText('A random sample of your learned vocabulary will be tested. Only successfully assessed words earn a medal.')
+        : uiText('Choose a longer period or learn more words. Every assessment requires at least {0} eligible words.', plan.minimumCount)}</span>
     </div>
-    <div className="assessment-available" role="status">{uiText('{0} eligible words',eligible.length)} · {uiText('At least 60 words are required for new assessments.')}</div>
-    <fieldset><legend>{uiText('Number of words')}</legend><div className="assessment-option-grid">
-      {WORD_COUNTS.map(n=><button key={n} type="button" aria-pressed={count===n} disabled={busy||eligible.length<n} onClick={()=>change('count',n)}><strong>{n}</strong><small>{uiText('words')}</small></button>)}
-    </div></fieldset>
-    <fieldset><legend>{uiText('Time limit')}</legend><div className="assessment-option-grid assessment-duration-grid">
-      {DURATIONS.map(n=><button key={n} type="button" aria-pressed={minutes===n} disabled={busy} onClick={()=>change('minutes',n)}><strong>{n}</strong><small>{uiText('minutes')}</small></button>)}
-    </div></fieldset>
-    {count>=120&&minutes<45&&<p className="assessment-time-note">{uiText('Choose a larger time limit for long assessments.')}</p>}
-    <div className={`assessment-reward-preview ${ceiling}`}>
-      <span className={`word-medal word-medal-${ceiling}`} aria-hidden="true"><span className="word-medal-face">{ceiling==='diamond'?'◆':'✧'}</span></span>
-      <div><strong>{uiText('Available reward: {0}',uiText(rewardName(ceiling)))}</strong><p>{uiText(ceiling==='diamond'?'Submit all required answers before the deadline to qualify for Diamond.':'Diamond requires at least 120 words and 45 minutes.')}</p><small>{uiText('Only successfully assessed words receive a medal. Early or timed-out submissions qualify for Platinum only.')}</small></div>
-    </div>
-    <fieldset><legend>{uiText('Assessment topic')}</legend><div className="assessment-option-grid assessment-topic-grid">
-      {Object.entries(TOPIC_LABELS).map(([k,label])=><button key={k} type="button" aria-pressed={category===k} disabled={busy} onClick={()=>onChange({...settings,category:k,topic:TOPICS[k][0]})}><span aria-hidden="true">{({ielts:'▤',gaming:'◇',casual:'☕'})[k]}</span><strong>{uiText(label)}</strong></button>)}
-    </div></fieldset>
-    <div className="assessment-grid"><label>{uiText('Topic')}
-      <select value={topic} disabled={busy} onChange={e=>change('topic',e.target.value)}>{TOPICS[category].map(t=><option key={t} value={t}>{uiText(t)}</option>)}</select></label>
-      <label>{uiText('Language level')}<select value={level} disabled={busy} onChange={e=>change('level',e.target.value)}>{LEVELS.map(l=><option key={l}>{l}</option>)}</select></label></div>
-    <label>{uiText('Additional topic details (optional)')}<textarea value={detail} maxLength={500} rows={2} disabled={busy} placeholder={uiText('For example: The Witcher 3')} onChange={e=>change('detail',e.target.value)}/></label>
-    <button className="primary" disabled={busy||count>eligible.length||!medals.length||!!(from&&to&&from>to)}>{uiText('Generate assessment')} →</button>
-  </form>;
+  );
+}
+
+export default function AssessmentSetup({settings, onChange, plan, busy, onSubmit}) {
+  const change = (key, value) => onChange({...settings, [key]: value});
+  return (
+    <form className="card assessment-form assessment-quick-setup lt-core-ui" onSubmit={onSubmit}>
+      <h3>{uiText('Create an assessment')}</h3>
+      <PeriodSelection period={settings.period} busy={busy} onSelect={period => change('period', period)} />
+      <DurationSelection minutes={settings.minutes} busy={busy} onSelect={minutes => change('minutes', minutes)} />
+      <TopicSelection settings={settings} onChange={onChange} busy={busy} />
+      <details className="assessment-optional-setup">
+        <summary>{uiText('Add custom context (optional)')}</summary>
+        <label>{uiText('Additional topic details (optional)')}
+          <input value={settings.detail} maxLength={500} disabled={busy}
+            placeholder={uiText('For example: The Witcher 3')} onChange={event => change('detail', event.target.value)} />
+        </label>
+      </details>
+      <PlanSummary plan={plan} />
+      <Button type="submit" variant="primary" disabled={busy || !plan.canGenerate}>
+        {uiText('Generate assessment')} →
+      </Button>
+    </form>
+  );
 }

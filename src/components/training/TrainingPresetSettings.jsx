@@ -3,7 +3,6 @@ import { uiText } from '../../i18n/index.js';
 import { AI_TYPES, AI_MODES, AI_PERIODS, AI_MAX_WORDS, DEFAULT_AI_CHOICE_COUNT } from '../../services/aiTraining.js';
 import { TRAINING_PRESETS, readPresets, savePreset, normalizePreset } from '../../services/trainingPresets.js';
 import TrainingArtwork from './TrainingArtwork.jsx';
-import TrainingPromptExplorer from './TrainingPromptExplorer.jsx';
 
 function PresetForm({ preset, initial, onSave }) {
   const [draft, setDraft] = useState(initial);
@@ -31,7 +30,6 @@ function PresetForm({ preset, initial, onSave }) {
 export default function TrainingPresetSettings() {
   const [initial, setInitial] = useState(readPresets);
   const [selected, setSelected] = useState('new');
-  const selectedPreset = TRAINING_PRESETS.find(p => p.id === selected);
   const onSave = (id, value) => setInitial(old => ({ ...old, [id]: value }));
   return <div className="training-preferences" id="trainingPreferences">
     <div className="settings-mode-grid" role="group" aria-label={uiText('Training mode')}>
@@ -52,6 +50,5 @@ export default function TrainingPresetSettings() {
       <p className="muted">{uiText('Customize each mode once. Preferences apply to both study languages.')}</p>
       <PresetForm preset={p} initial={initial[p.id]} onSave={onSave} />
     </div>)}
-    <TrainingPromptExplorer mode={selected} modeName={selectedPreset.name} config={initial[selected]} />
   </div>;
 }

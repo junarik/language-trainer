@@ -1,0 +1,17 @@
+/* Optional background textures, shared with the appearance previews. */
+:root[data-texture='dots'], [data-texture-preview='dots'] {
+  --lt-pattern: radial-gradient(circle, color-mix(in srgb, var(--accent) 15%, transparent) .8px, transparent 1px);
+  --lt-pattern-size: 19px 19px;
+}
+:root[data-texture='grid'], [data-texture-preview='grid'] {
+  --lt-pattern: linear-gradient(color-mix(in srgb, var(--accent) 8%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--accent) 8%, transparent) 1px, transparent 1px);
+  --lt-pattern-size: 26px 26px;
+}
+:root[data-texture='linen'], [data-texture-preview='linen'] {
+  --lt-pattern: repeating-linear-gradient(0deg, color-mix(in srgb, var(--accent) 4%, transparent) 0 1px, transparent 1px 4px), repeating-linear-gradient(90deg, color-mix(in srgb, var(--accent) 4%, transparent) 0 1px, transparent 1px 5px);
+  --lt-pattern-size: auto;
+}
+:root[data-texture='diagonal'], [data-texture-preview='diagonal'] {
+  --lt-pattern: repeating-linear-gradient(135deg, transparent 0 11px, color-mix(in srgb, var(--accent) 8%, transparent) 11px 12px);
+  --lt-pattern-size: auto;
+}

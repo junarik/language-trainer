@@ -5,7 +5,7 @@ import { LESSON_PROMPT_KINDS, createLessonPromptPreview } from '../src/services/
 import { buildLessonPrompt } from '../src/services/lessons/prompts.js';
 import { validCourse, nextCourseStage } from '../src/services/lessons/curriculum.js';
 import { ASSESSMENT_PROMPT_KINDS, createAssessmentPromptPreview } from '../src/services/assessments/promptPreview.js';
-import { materialPrompt, gradePrompt } from '../src/services/assessments/prompts.js';
+import { materialPrompt, gradePrompt, topicPrompt } from '../src/services/assessments/prompts.js';
 import { OPEN, TYPES, validMaterial } from '../src/services/assessments/model.js';
 import { TOPICS } from '../src/services/assessments/policy.js';
 import { splitStructuredPrompt, formatPromptSection } from '../src/services/structuredPromptPreview.js';
@@ -37,15 +37,16 @@ test('every assessment material and open grading preview uses the corresponding 
   assert.deepEqual(ASSESSMENT_PROMPT_KINDS[0].options.map(x=>x.id),Object.keys(TYPES).map(x=>`material:${x}`));
   assert.deepEqual(ASSESSMENT_PROMPT_KINDS[1].options.map(x=>x.id),OPEN.map(x=>`grade:${x}`));
   for (const language of languages) for (const locale of locales) for (const [category, topics] of Object.entries(TOPICS)) for (const {id} of ASSESSMENT_PROMPT_KINDS.flatMap(group=>group.options)) {
-    const p = createAssessmentPromptPreview(id,language,{level:'C1',category,topic:topics.at(-1),locale});
+    const p = createAssessmentPromptPreview(id,language,{minutes:45,category,topic:topics.at(-1),locale});
     const a = p.assessment;
-    assert.equal(a.language, language);assert.equal(a.level,'C1');assert.equal(a.topicCategory,category);assert.equal(a.topic,topics.at(-1));
+    assert.equal(a.language, language);assert.equal(a.level,undefined);assert.equal(a.timing.minutes,45);assert.equal(a.topicCategory,category);assert.equal(a.topic,topics.at(-1));
     assert.ok(a.words.every(w=>w.id.startsWith('example-')));
     if (id.startsWith('grade:')) {
       assert.ok(validMaterial(a.sections[0].material,a.sections[0]),id);
       assert.equal(p.prompt,gradePrompt(a,0,p.requestId,locale));
       assert.match(p.prompt,/passedWordIds/);
-    } else assert.equal(p.prompt,materialPrompt(a,0,p.requestId));
+    } else if (id === 'topic:auto') assert.equal(p.prompt,topicPrompt(a,'',p.requestId));
+    else assert.equal(p.prompt,materialPrompt(a,0,p.requestId));
   }
 });
 test('structured display preserves every instruction and both exact JSON blocks', () => {
@@ -63,12 +64,21 @@ test('structured display preserves every instruction and both exact JSON blocks'
   assert.equal(formatPromptSection({json:true,body:'invalid JSON'}),'invalid JSON');
   assert.deepEqual(splitStructuredPrompt('plain text'),[{id:'text',title:'Prompt text',body:'plain text'}]);
 });
-test('shared reader is mounted only on the creation/library pages and has translated controls', () => {
-  assert.match(read('src/pages/AILessons.jsx'),/!course && <LessonPromptExplorer/);
-  assert.match(read('src/pages/AIAssessments.jsx'),/!current && <AssessmentPromptExplorer/);
-  for (const name of ['LessonPromptExplorer','AssessmentPromptExplorer']) assert.match(read(`src/components/prompts/${name}.jsx`),/<PromptExplorer /);
+test('all prompt categories share one dedicated page with localized controls', () => {
+  const page = read('src/pages/AIPrompts.jsx');
+  assert.doesNotMatch(read('src/pages/AILessons.jsx'), /PromptExplorer/);
+  assert.doesNotMatch(read('src/pages/AIAssessments.jsx'), /PromptExplorer/);
+  assert.doesNotMatch(read('src/components/training/TrainingPresetSettings.jsx'), /PromptExplorer/);
+  assert.equal((page.match(/<PromptExplorer\b/g) || []).length, 1);
+  assert.match(page, /id="aiPrompts" role="tabpanel" aria-labelledby="aiPromptsTab" hidden/);
+  assert.match(page, /active && <PromptExplorer key=\{familyId\}/);
+  assert.match(page, /event.detail === 'aiPrompts'/);
+  assert.match(page, /if \(visible\) setPresets\(readPresets\(\)\)/);
+  assert.doesNotMatch(page, /savePreset|generateWithChatGPT|fetch\(|indexedDB/);
+  for (const builder of ['createTrainingPromptPreview','createLessonPromptPreview','createAssessmentPromptPreview']) assert.ok(page.includes(builder+'(kind, '), builder);
+  for (const key of ['AI Prompts','Prompt category','Explore the instructions behind training, lessons and assessments in one place.','Practice, Gold Challenge and image extraction','Course planning and lesson creation','Exercise generation and AI grading']) for (const catalog of [de,uk]) assert.ok(Object.hasOwn(catalog,key),key);
   const reader=read('src/components/prompts/PromptExplorer.jsx');
   assert.match(reader,/useId\(\)/);assert.match(reader,/navigator\.clipboard\.writeText\(preview\.prompt\)/);
   for (const file of ['lessons/promptPreview.js','assessments/promptPreview.js']) assert.doesNotMatch(read(`src/services/${file}`),/generateWithChatGPT|fetch\(|localStorage|indexedDB/);
-  for(const key of ['Instructions','Evaluate: {0}',...LESSON_PROMPT_KINDS.map(k=>k.label),...ASSESSMENT_PROMPT_KINDS.flatMap(g=>[g.label,...g.options.map(k=>k.label)])]) for(const catalog of [de,uk]) assert.ok(Object.hasOwn(catalog,key),key);
+  for(const key of ['Instructions','Evaluate: {0}',...LESSON_PROMPT_KINDS.map(k=>k.label),...ASSESSMENT_PROMPT_KINDS.filter(g=>g.id!=='planning').flatMap(g=>[g.label,...g.options.map(k=>k.label)])]) for(const catalog of [de,uk]) assert.ok(Object.hasOwn(catalog,key),key);
 });

@@ -1,0 +1,297 @@
+diff --git a/docs/ai-assessments.md b/docs/ai-assessments.md
+index d144a1b..2bdabe4 100644
+--- a/docs/ai-assessments.md
++++ b/docs/ai-assessments.md
+@@ -50,3 +50,16 @@ creation derive their plan from the same function. The existing reward policy,
+ timer, saved assessment format, grading and previously created assessments
+ are unchanged. To tune the default timings or levels, edit that service rather
+ than duplicating the rules in JSX.
++
++## Medal level bands (04F)
++
++New Platinum assessments allow B1 and B2 only; new Diamond assessments allow
++C1 and C2 only. The automatic level is the first allowed level (B1 or C1).
++The setup cards and optional level selector use `rewardOptions` directly.
++Word counts, periods, duration, topics and Platinum fallback for unfinished
++Diamond assessments are unchanged.
++
++New timed assessments store `rewardPolicyVersion: 2`. Existing records without
++that field retain their original level and reward contract, including saved
++progress and backups. New records are validated using the current policy;
++existing records cannot silently change their policy or level on save.
+diff --git a/src/services/assessments/model.js b/src/services/assessments/model.js
+index e045d7e..305d410 100644
+--- a/src/services/assessments/model.js
++++ b/src/services/assessments/model.js
+@@ -1,4 +1,4 @@
+-import { WORD_COUNTS, LEVELS, TOPICS, deadline, validTiming, timedSections, validRewardSelection } from './policy.js';
++import { WORD_COUNTS, LEVELS, TOPICS, deadline, validTiming, timedSections, validRewardSelection, REWARD_POLICY_VERSION } from './policy.js';
+ // Assessment material, progress and grading are independent of AI Training.
+ export const ASSESSMENT_KEY = 'ai-assessments-v1';
+ export const TYPES = Object.freeze({ matching: 'Word-to-Context Matching', ordering: 'Sentence Ordering', correction: 'Error Correction', gaps: 'Contextual Gap Filling', collocations: 'Collocations', transformation: 'Sentence Transformation', sentence: 'Sentence Writing', discrimination: 'Semantic Discrimination', situation: 'Situational Response', reading: 'Reading Comprehension', writing: 'Guided Writing' });
+@@ -37,7 +37,7 @@ export function createAssessment({ id, language, topic, level, words, minutes, t
+     const selected = words.map(w => ({ id: w.id, term: w.term }));
+     const kinds = [EARLY[Math.floor(random() * EARLY.length)], 'gaps', 'collocations', 'transformation', 'sentence', 'discrimination', 'situation', FINAL[Math.floor(random() * FINAL.length)]];
+     if (timed) {
+-        const assessment = {id, revision:1, language, topic:topic.trim(), topicCategory, targetMedal, level, createdAt:now, words:selected, sections:timedSections(selected,kinds,random), status:'preparing', timing:{minutes,startedAt:null,submittedAt:null,reason:null}};
++        const assessment = {id, revision:1, language, topic:topic.trim(), topicCategory, targetMedal, rewardPolicyVersion: REWARD_POLICY_VERSION, level, createdAt:now, words:selected, sections:timedSections(selected,kinds,random), status:'preparing', timing:{minutes,startedAt:null,submittedAt:null,reason:null}};
+         if (!validAssessment(assessment,language)) throw new Error('Invalid assessment settings.');
+         return assessment;
+     }
+@@ -139,12 +139,17 @@ export function validAssessment(a, language) {
+     if (timed) fields.push('timing','topicCategory');
+     // Optional only for records saved before explicit medal selection was introduced.
+     if (timed && Object.hasOwn(a, 'targetMedal')) fields.push('targetMedal');
++    const versioned = timed && Object.hasOwn(a, 'rewardPolicyVersion');
++    if (versioned) {
++        fields.push('rewardPolicyVersion');
++        if (a.rewardPolicyVersion !== REWARD_POLICY_VERSION || !Object.hasOwn(a, 'targetMedal')) return false;
++    }
+     if (!keys(a, fields) || (timed && (!validTiming(a.timing,a.status) || !Object.hasOwn(TOPICS,a.topicCategory))) || !text(a.id, 200) || !Number.isSafeInteger(a.revision) || a.revision < 1 || a.language !== language || !['de', 'en'].includes(language) || !text(a.topic, 600) || !LEVELS.includes(a.level) || !date(a.createdAt) || !array(a.words, timed ? 60 : 6, timed ? 180 : 30, w => keys(w, ['id', 'term']) && text(w.id, 200) && text(w.term, 300)) || !unique(a.words.map(w => w.id)) || !unique(a.words.map(w => termKey(w.term))) || !['preparing', 'ready', 'submitted', 'graded'].includes(a.status))
+         return false;
+     if (timed && !WORD_COUNTS.includes(a.words.length)) return false;
+     if (timed && Object.hasOwn(a, 'targetMedal') && !validRewardSelection({
+         targetMedal: a.targetMedal, level: a.level, count: a.words.length, minutes: a.timing.minutes,
+-    })) return false;
++    }, versioned ? a.rewardPolicyVersion : 1)) return false;
+     const ids = a.words.map(w => w.id);
+     if (!array(a.sections, 8, timed ? 40 : 8, (s) => keys(s, ['kind', 'wordIds', 'material', 'answers', 'grades']) && Object.hasOwn(TYPES, s.kind) && validWordIds(s.wordIds, ids) && object(s.answers) && (s.material === null ? Object.keys(s.answers).length === 0 && s.grades === null : validMaterial(s.material, s) && Object.entries(s.answers).every(([i, v]) => /^(0|[1-9]\d*)$/.test(i) && Number(i) < s.material.items.length && typeof v === 'string' && v.length <= 12000) && (s.grades === null || validGrades(s.grades, s, timed)))))
+         return false;
+diff --git a/src/services/assessments/policy.js b/src/services/assessments/policy.js
+index feaeb79..6a7283c 100644
+--- a/src/services/assessments/policy.js
++++ b/src/services/assessments/policy.js
+@@ -5,22 +5,30 @@ export const LEVELS = Object.freeze(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']);
+ 
+ // The chosen reward determines the available settings, not the other way around.
+ const REWARD_OPTIONS = Object.freeze({
+-    platinum: Object.freeze({ levels: LEVELS, counts: WORD_COUNTS, durations: DURATIONS }),
++    platinum: Object.freeze({ levels: Object.freeze(LEVELS.slice(2, 4)), counts: WORD_COUNTS, durations: DURATIONS }),
+     diamond: Object.freeze({
+-        levels: Object.freeze(LEVELS.slice(3)),
++        levels: Object.freeze(LEVELS.slice(4)),
+         counts: Object.freeze(WORD_COUNTS.filter(n => n >= 120)),
+         durations: Object.freeze(DURATIONS.filter(n => n >= 45)),
+     }),
+ });
++// New records pin this policy; older saved assessments keep their original contract.
++export const REWARD_POLICY_VERSION = 2;
++const LEGACY_REWARD_LEVELS = Object.freeze({
++    platinum: LEVELS,
++    diamond: Object.freeze(LEVELS.slice(3)),
++});
+ export const TARGET_MEDALS = Object.freeze(Object.keys(REWARD_OPTIONS));
+ export function rewardOptions(targetMedal) {
+     if (!TARGET_MEDALS.includes(targetMedal)) throw new Error('Invalid assessment reward.');
+     return REWARD_OPTIONS[targetMedal];
+ }
+-export function validRewardSelection({ targetMedal, level, count, minutes }) {
++export function validRewardSelection({ targetMedal, level, count, minutes }, policyVersion = REWARD_POLICY_VERSION) {
+     if (!TARGET_MEDALS.includes(targetMedal)) return false;
+     const options = rewardOptions(targetMedal);
+-    return options.levels.includes(level) && options.counts.includes(count) && options.durations.includes(minutes);
++    if (policyVersion !== 1 && policyVersion !== REWARD_POLICY_VERSION) return false;
++    const levels = policyVersion === 1 ? LEGACY_REWARD_LEVELS[targetMedal] : options.levels;
++    return levels.includes(level) && options.counts.includes(count) && options.durations.includes(minutes);
+ }
+ export const TOPICS = Object.freeze({
+     ielts: ['Education', 'Technology', 'Environment', 'Health and society', 'Work and economy', 'Culture and media'],
+diff --git a/src/services/assessments/setup.js b/src/services/assessments/setup.js
+index 40fa1e3..e29e774 100644
+--- a/src/services/assessments/setup.js
++++ b/src/services/assessments/setup.js
+@@ -9,7 +9,6 @@ export const STUDY_PERIODS = Object.freeze([
+ ]);
+ 
+ const sourceMedals = GOLD_MEDAL_TYPES.map(medal => medal.kind);
+-const defaultLevels = {platinum: 'B1', diamond: 'B2'};
+ const durationByCount = {60: 45, 120: 60, 180: 60};
+ 
+ export const defaultSetup = {
+@@ -50,7 +49,7 @@ export function assessmentSetupPlan(words, settings, now = Date.now()) {
+   const eligible = eligibleWords(words, {...range, medals: sourceMedals});
+   const count = options.counts.filter(n => n <= eligible.length).at(-1) ?? 0;
+   const level = options.levels.includes(settings.level)
+-    ? settings.level : defaultLevels[settings.targetMedal];
++    ? settings.level : options.levels[0];
+   return {
+     eligible,
+     count,
+diff --git a/src/services/assessments/storage.js b/src/services/assessments/storage.js
+index a877471..6e2facb 100644
+--- a/src/services/assessments/storage.js
++++ b/src/services/assessments/storage.js
+@@ -1,5 +1,6 @@
+ import { awardAssessmentMedals } from './rewards.js';
+ import { ASSESSMENT_KEY, validAssessment, validAssessmentLibrary } from './model.js';
++import { REWARD_POLICY_VERSION } from './policy.js';
+ import { STUDY_DATABASES } from '../studyLanguage.js';
+ const empty = () => ({ version: 1, assessments: [] });
+ async function access(language, mode, action) {
+@@ -34,7 +35,11 @@ export function mergeAssessment(library, a, expected) {
+     if (!validAssessmentLibrary(library, a.language) || !validAssessment(a, a.language))
+         throw new Error('Invalid saved assessment.');
+     const previous = library.assessments.find(x => x.id === a.id);
+-    if (a.revision !== expected + 1 || (previous?.revision ?? 0) !== expected || (previous && previous.targetMedal !== a.targetMedal))
++    if (!previous && a.timing && a.rewardPolicyVersion !== REWARD_POLICY_VERSION)
++        throw new Error('New timed assessments must use the current reward policy.');
++    if (a.revision !== expected + 1 || (previous?.revision ?? 0) !== expected || (previous && (
++        previous.targetMedal !== a.targetMedal || previous.rewardPolicyVersion !== a.rewardPolicyVersion || previous.level !== a.level
++    )))
+         throw new Error('Assessment changed in another tab. Reopen it and try again.');
+     return { version: 1, assessments: [a, ...library.assessments.filter(x => x.id !== a.id)] };
+ }
+diff --git a/src/services/goldMastery.js b/src/services/goldMastery.js
+index 65db59d..562f890 100644
+--- a/src/services/goldMastery.js
++++ b/src/services/goldMastery.js
+@@ -7,8 +7,8 @@ export const GOLD_MEDAL_TYPES = Object.freeze([
+   Object.freeze({kind:'written', label:'Written Gold', symbol:'✎', mode:'Written Recall', description:'Complete Written Recall with 100% exact answers, then complete its Gold Challenge with 100% typed answers on new questions.'}),
+ ]);
+ export const MEDAL_TYPES = Object.freeze([...GOLD_MEDAL_TYPES,
+-  Object.freeze({kind:'platinum',label:'Platinum',symbol:'✧',mode:'AI Assessments',description:'Choose Platinum at any language level. Earn it for individual words you pass in the assessment. Unfinished or timed-out Diamond assessments can also award Platinum.'}),
+-  Object.freeze({kind:'diamond',label:'Diamond',symbol:'◆',mode:'AI Assessments',description:'Choose Diamond at B2, C1 or C2, with at least 120 words and 45 minutes. Submit all required answers before time runs out and pass the individual word.'}),
++  Object.freeze({kind:'platinum',label:'Platinum',symbol:'✧',mode:'AI Assessments',description:'Choose Platinum at B1 or B2. Earn it for individual words you pass in the assessment. Unfinished or timed-out Diamond assessments can also award Platinum.'}),
++  Object.freeze({kind:'diamond',label:'Diamond',symbol:'◆',mode:'AI Assessments',description:'Choose Diamond at C1 or C2, with at least 120 words and 45 minutes. Submit all required answers before time runs out and pass the individual word.'}),
+ ]);
+ export const medalLabel = kind => MEDAL_TYPES.find(m => m.kind === kind)?.label;
+ // Keep only a non-playable identity for history and backup recovery. The
+diff --git a/tests/assessment-setup.test.mjs b/tests/assessment-setup.test.mjs
+index 54036d1..6717ca5 100644
+--- a/tests/assessment-setup.test.mjs
++++ b/tests/assessment-setup.test.mjs
+@@ -67,16 +67,22 @@ test('automatic count selects the largest permitted size and never exceeds avail
+   }
+ });
+ 
+-test('level defaults follow the medal; optional compatible levels and the period/topic survive a switch', () => {
++test('level defaults follow the medal; incompatible levels reset and period/topic survive a switch', () => {
+   assert.equal(plan(180, 'platinum').level, 'B1');
+-  assert.equal(plan(180, 'diamond').level, 'B2');
+-  assert.equal(plan(180, 'platinum', {level: 'A1'}).level, 'A1');
+-  assert.equal(plan(180, 'diamond', {level: 'A2'}).level, 'B2');
+-  const original = {...defaultSetup, period: 7, level: 'A2', category: 'gaming', topic: 'Game design', detail: 'RPGs'};
++  assert.equal(plan(180, 'diamond').level, 'C1');
++  for (const [medal, allowed, fallback] of [
++    ['platinum', ['B1', 'B2'], 'B1'], ['diamond', ['C1', 'C2'], 'C1'],
++  ]) {
++    for (const level of ['A1', 'A2', 'B1', 'B2', 'C1', 'C2', '']) {
++      assert.equal(plan(180, medal, {level}).level, allowed.includes(level) ? level : fallback);
++    }
++  }
++  const original = {...defaultSetup, period: 7, level: 'B2', category: 'gaming', topic: 'Game design', detail: 'RPGs'};
+   const diamond = selectSetupMedal(original, 'diamond');
+   assert.deepEqual(diamond, {...original, targetMedal: 'diamond', level: ''});
+-  assert.equal(original.level, 'A2');
+-  assert.deepEqual(selectSetupMedal({...diamond, level: 'C2'}, 'platinum'), {...diamond, targetMedal: 'platinum', level: 'C2'});
++  assert.equal(original.level, 'B2');
++  assert.deepEqual(selectSetupMedal({...diamond, level: 'C2'}, 'platinum'), {...diamond, targetMedal: 'platinum', level: ''});
++  assert.equal(selectSetupMedal({...diamond, level: 'C2'}, 'diamond').level, 'C2');
+   assert.throws(() => selectSetupMedal(original, 'gold'));
+   assert.equal(plan(180, 'diamond', {category: 'gaming', topic: 'Education'}).canGenerate, false);
+ });
+diff --git a/tests/timed-assessments.test.mjs b/tests/timed-assessments.test.mjs
+index 3fb68cc..acd9a94 100644
+--- a/tests/timed-assessments.test.mjs
++++ b/tests/timed-assessments.test.mjs
+@@ -12,7 +12,7 @@ import {translate} from '../src/i18n/index.js';
+ const time=Date.parse('2026-12-12T12:00:00Z');
+ const stamp=new Date(time).toISOString();
+ const words=Array.from({length:180},(_,i)=>({id:`word-${i}`,term:`term-${i}`,tags:[],questions:[],medals:[{kind:'standard',earnedAt:stamp,testId:'gold-test',revision:1}]}));
+-function make(count=120,minutes=45,random=()=>0,targetMedal=count>=120&&minutes>=45?'diamond':'platinum',level=targetMedal==='diamond'?'B2':'B1',language='en'){
++function make(count=120,minutes=45,random=()=>0,targetMedal=count>=120&&minutes>=45?'diamond':'platinum',level=targetMedal==='diamond'?'C1':'B1',language='en'){
+   return createAssessment({id:'timed',language,topic:'Education',topicCategory:'ielts',targetMedal,level,words:words.slice(0,count),minutes,random,now:stamp});
+ }
+ function fixture(s){
+@@ -35,31 +35,33 @@ test('new word counts and durations are exact, all targets are covered once in b
+   for(const n of [10,61,119,179])assert.throws(()=>make(n));
+   for(const m of [0,25,90])assert.throws(()=>make(60,m));
+ });
+-test('Platinum permits all levels and settings; Diamond requires B2, 120 words and 45 minutes',()=>{
++test('Platinum requires B1–B2; Diamond requires C1–C2, 120 words and 45 minutes',()=>{
+   for(const level of LEVELS)for(const count of WORD_COUNTS)for(const minutes of DURATIONS){
+     const settings={level,count,minutes};
+-    assert.equal(validRewardSelection({...settings,targetMedal:'platinum'}),true);
++    const platinum=validRewardSelection({...settings,targetMedal:'platinum'});
++    assert.equal(platinum,['B1','B2'].includes(level));
+     const diamond=validRewardSelection({...settings,targetMedal:'diamond'});
+-    assert.equal(diamond,['B2','C1','C2'].includes(level)&&count>=120&&minutes>=45);
+-    assert.ok(validAssessment(make(count,minutes,()=>0,'platinum',level),'en'));
++    assert.equal(diamond,['C1','C2'].includes(level)&&count>=120&&minutes>=45);
++    if(platinum)assert.ok(validAssessment(make(count,minutes,()=>0,'platinum',level),'en'));
++    else assert.throws(()=>make(count,minutes,()=>0,'platinum',level),/Invalid assessment settings/);
+     if(diamond)assert.ok(validAssessment(make(count,minutes,()=>0,'diamond',level),'en'));
+     else assert.throws(()=>make(count,minutes,()=>0,'diamond',level),/Invalid assessment settings/);
+   }
+-  assert.deepEqual(rewardOptions('platinum'),{levels:LEVELS,counts:WORD_COUNTS,durations:DURATIONS});
+-  assert.deepEqual(rewardOptions('diamond'),{levels:['B2','C1','C2'],counts:[120,180],durations:[45,60]});
++  assert.deepEqual(rewardOptions('platinum'),{levels:['B1','B2'],counts:WORD_COUNTS,durations:DURATIONS});
++  assert.deepEqual(rewardOptions('diamond'),{levels:['C1','C2'],counts:[120,180],durations:[45,60]});
+ });
+ test('new timed assessments reject missing or malformed reward targets and invalid saved combinations',()=>{
+   const base=make();
+   assert.throws(()=>createAssessment({id:'missing',language:'en',topic:'Education',topicCategory:'ielts',level:'B2',words:words.slice(0,120),minutes:45}));
+   for(const targetMedal of [null,'gold',['diamond'],undefined])assert.equal(validAssessment({...base,targetMedal},'en'),false);
+-  for(const level of ['A1','A2','B1'])assert.equal(validAssessment({...base,level},'en'),false);
++  for(const level of ['A1','A2','B1','B2'])assert.equal(validAssessment({...base,level},'en'),false);
+   assert.equal(validAssessment({...base,timing:{...base.timing,minutes:30}},'en'),false);
+   const platinum=make(60,45,()=>0,'platinum','B2');
+   assert.equal(validAssessment({...platinum,targetMedal:'diamond'},'en'),false);
+ });
+-test('explicit Platinum stays Platinum even on a full 180-word C2 assessment in either study language',()=>{
++test('explicit Platinum stays Platinum even on a full 180-word B2 assessment in either study language',()=>{
+   for(const language of ['en','de']){
+-    const a=make(180,60,()=>0,'platinum','C2',language);
++    const a=make(180,60,()=>0,'platinum','B2',language);
+     const submitted=updateAssessment(answerAll(start(prepare(a))),{kind:'submit',now:time+1000});
+     const graded=gradeAll(submitted);
+     assert.equal(graded.targetMedal,'platinum');
+@@ -71,11 +73,11 @@ test('explicit Platinum stays Platinum even on a full 180-word C2 assessment in
+ });
+ test('previous timed records without a target retain their original reward contract and backup compatibility',()=>{
+   for(const count of WORD_COUNTS)for(const minutes of DURATIONS){
+-    const old=make(count,minutes,()=>0,'platinum','B1');delete old.targetMedal;
++    const old=make(count,minutes,()=>0,'platinum','B1');delete old.targetMedal;delete old.rewardPolicyVersion;
+     assert.ok(validAssessment(old,'en'));
+     assert.equal(assessmentTarget(old),count>=120&&minutes>=45?'diamond':'platinum');
+   }
+-  const old=make(120,45,()=>0,'platinum','B1');delete old.targetMedal;
++  const old=make(120,45,()=>0,'platinum','B1');delete old.targetMedal;delete old.rewardPolicyVersion;
+   const graded=gradeAll(updateAssessment(answerAll(start(prepare(old))),{kind:'submit',now:time+1000}));
+   assert.equal(medalForSubmission(graded),'diamond');
+   const result=awardAssessmentMedals(words,graded,stamp);
+@@ -139,3 +141,34 @@ test('a saved assessment cannot silently switch or lose its chosen medal',()=>{
+   const missing={...next};delete missing.targetMedal;
+   assert.throws(()=>mergeAssessment(library,missing,a.revision));
+ });
++
++
++test('previous explicit-target assessments keep their level, progress and backup compatibility',()=>{
++  const variants=[['platinum','A1'],['platinum','A2'],['platinum','C1'],['platinum','C2'],['diamond','B2']];
++  for(const [target,level] of variants){
++    const old=make(120,45,()=>0,target);
++    delete old.rewardPolicyVersion;
++    old.level=level;
++    assert.ok(validAssessment(old,'en'));
++    const library={version:1,assessments:[old]};
++    const next=updateAssessment(old,{kind:'material',index:0,data:fixture(old.sections[0])});
++    assert.deepEqual(mergeAssessment(library,next,old.revision).assessments[0],next);
++    const backup={format:'language-trainer-data',version:1,exportedAt:stamp,languages:{en:{words,testHistory:[],assessmentLibrary:library},de:{words:[],testHistory:[]}}};
++    assert.deepEqual(validateBackup(backup).languages.en.assessmentLibrary,library);
++    assert.equal(medalForSubmission({...old,timing:{...old.timing,submittedAt:stamp,reason:'complete'}}),target);
++    assert.throws(()=>mergeAssessment({version:1,assessments:[]},old,0),/current reward policy/);
++  }
++});
++
++test('new policy is persisted and cannot be removed or changed on an existing assessment',()=>{
++  const a=make();
++  assert.equal(a.rewardPolicyVersion,2);
++  assert.equal(validAssessment({...a,rewardPolicyVersion:1},'en'),false);
++  assert.equal(validAssessment({...a,rewardPolicyVersion:undefined},'en'),false);
++  const next=updateAssessment(a,{kind:'material',index:0,data:fixture(a.sections[0])});
++  const library={version:1,assessments:[a]};
++  const downgraded={...next};delete downgraded.rewardPolicyVersion;
++  assert.throws(()=>mergeAssessment(library,downgraded,a.revision));
++  assert.throws(()=>mergeAssessment(library,{...next,level:'C2'},a.revision));
++  assert.equal(mergeAssessment(library,next,a.revision).assessments[0].rewardPolicyVersion,2);
++});

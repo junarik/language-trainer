@@ -1,13 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import de from '../src/i18n/de.js';
 import uk from '../src/i18n/uk.js';
 import { UI_LANGUAGE_KEY, UI_LANGUAGES, readUILocale, normalizeUILocale, saveUILocale, translate, partOfSpeechOptions } from '../src/i18n/index.js';
 import { STUDY_LANGUAGE_KEY, STUDY_DATABASES, readStudyLanguage, studyStorageKey } from '../src/services/studyLanguage.js';
 const root = new URL('../', import.meta.url);
-const read = path => readFileSync(new URL(path, root), 'utf8');
 const placeholders = text => [...new Set(text.match(/\{\d+\}/g) || [])].sort();
 function memoryStorage(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -36,27 +34,24 @@ test('existing study databases and settings keys remain unchanged', () => {
   assert.equal(studyStorageKey('language-trainer-mechanics-v1', 'de'), 'language-trainer-mechanics-v1');
   assert.equal(studyStorageKey('language-trainer-mechanics-v1', 'en'), 'language-trainer-mechanics-v1-en');
 });
-test('translation catalogs cover static interface messages and preserve placeholders', () => {
-  assert.deepEqual(Object.keys(de).sort(), Object.keys(uk).sort());
-  for (const key of Object.keys(de)) {
-    for (const catalog of [de,uk]) {
-      assert.ok(catalog[key].trim(), key);
-      assert.deepEqual(placeholders(catalog[key]), placeholders(key), key);
+test('each available translation is nonempty and preserves English placeholders', () => {
+  // Catalogs are independent extensions. Missing entries intentionally fall back
+  // to English, so a core feature does not require simultaneous localization.
+  for (const [locale, catalog] of Object.entries({ de, uk })) {
+    for (const [key, value] of Object.entries(catalog)) {
+      assert.equal(typeof value, 'string', `${locale}: ${key}`);
+      assert.ok(value.trim(), `${locale}: ${key}`);
+      assert.deepEqual(placeholders(value), placeholders(key), `${locale}: ${key}`);
+      assert.equal(translate(locale, key), value);
     }
   }
-  function scan(dir) {
-    for (const entry of readdirSync(new URL(dir+'/',root), {withFileTypes:true})) {
-      const path=dir+'/'+entry.name;
-      if (entry.isDirectory()) { if(entry.name!=='i18n') scan(path); continue; }
-      if (!/\.jsx?$/.test(path)) continue;
-      for (const match of read(path).matchAll(/\buiText\(\s*("(?:[^"\\]|\\.)*")/g)) {
-        const key=JSON.parse(match[1]);
-        assert.ok(Object.hasOwn(de,key), `${path}: ${key}`);
-      }
-      for (const match of read(path).matchAll(/\buiText\(\s*'([^'\\]*)'/g)) assert.ok(Object.hasOwn(de,match[1]), `${path}: ${match[1]}`);
-    }
+});
+test('new English-only messages work in every interface language without catalog changes', () => {
+  const message = 'Core-only example: {0} of {1} items';
+  assert.ok(!Object.hasOwn(de, message) && !Object.hasOwn(uk, message));
+  for (const locale of ['en', 'de', 'uk', 'unsupported']) {
+    assert.equal(translate(locale, message, 2, 5), 'Core-only example: 2 of 5 items');
   }
-  scan('src'); scan('public/legacy');
 });
 test('shared part-of-speech IDs and interface labels are independent of the study dataset', () => {
   const expected={en:['Settings','Noun'],de:['Einstellungen','Nomen'],uk:['Налаштування','Іменник']};

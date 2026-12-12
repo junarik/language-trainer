@@ -1,10 +1,5 @@
 :root {
   color-scheme: light;
-  --bg: #f4f6f9;
-  --ink: #172334;
-  --muted: #64748b;
-  --line: #dce2ea;
-  --accent: #2458bc;
 }
 * {
   box-sizing: border-box;
@@ -48,7 +43,7 @@ select {
   font: inherit;
 }
 button {
-  cursor: pointer;
+  cursor: var(--lt-cursor-pointer, pointer);
   padding: 9px 15px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -188,7 +183,7 @@ textarea {
   min-width: 0;
 }
 summary {
-  cursor: pointer;
+  cursor: var(--lt-cursor-pointer, pointer);
   color: var(--accent);
 }
 .word {
@@ -529,21 +524,6 @@ nav {
 }
 
 /* Playful learning theme — presentation only. */
-:root {
-  --bg: #f7f9f4;
-  --ink: #303b36;
-  --muted: #66736d;
-  --line: #dce4da;
-  --accent: #17699e;
-  --green: #58cc02;
-  --green-dark: #367d07;
-  --green-edge: #469e08;
-  --green-soft: #effbe3;
-  --blue-soft: #e8f6ff;
-  --red: #b72f36;
-  --red-soft: #fff0ef;
-  --surface: #fff;
-}
 body {
   font-family: 'Nunito', 'Arial Rounded MT Bold', system-ui, -apple-system,
     'Segoe UI', sans-serif;
@@ -836,7 +816,7 @@ summary {
   font-weight: 700;
 }
 #feedback.good {
-  background: var(--green-soft);
+  background: var(--lt-success-soft);
   border: 2px solid #c6e7ad;
 }
 #feedback.bad {
@@ -1324,9 +1304,9 @@ nav {
   color: var(--accent);
 }
 .gap-choice.is-correct {
-  border-color: #a9d887;
-  background: var(--green-soft);
-  color: var(--green-dark);
+  border-color: var(--lt-success-border);
+  background: var(--lt-success-soft);
+  color: var(--lt-success-dark);
 }
 .gap-choice.is-wrong {
   border-color: #eeb7b7;
@@ -1446,7 +1426,7 @@ nav {
   padding: 0;
   border: 0;
   background: transparent;
-  cursor: pointer;
+  cursor: var(--lt-cursor-pointer, pointer);
 }
 .audio-volume:has(input:disabled) {
   opacity: 0.5;
@@ -1604,7 +1584,7 @@ nav {
   font-size: 13px;
   line-height: 1.35;
   user-select: none;
-  cursor: pointer;
+  cursor: var(--lt-cursor-pointer, pointer);
   transition: background-color 180ms ease;
 }
 #dictionary .dictionary-medals > summary::-webkit-details-marker { display: none; }
@@ -1679,7 +1659,7 @@ nav {
   align-items:center; gap:12px; min-height:78px;
   padding:12px var(--dict-action-space) 12px 12px;
   color:var(--ink); background:transparent; border:0; border-radius:9px;
-  outline-offset:-2px; cursor:pointer;
+  outline-offset:-2px; cursor: var(--lt-cursor-pointer, pointer);
 }
 #dictionary #wordList > .dictionary-compact-row > .dictionary-medals > summary:hover,
 #dictionary #wordList > .dictionary-compact-row > .dictionary-medals[open] > summary {background:#f5f8f2;}
@@ -1827,7 +1807,7 @@ nav {
   padding: 7px 11px;
   font-weight: 600;
   margin-inline-end: 6px;
-  cursor: pointer;
+  cursor: var(--lt-cursor-pointer, pointer);
 }
 .history-retake:hover { background: #d3ebe6; }
 .history-retake:focus-visible { outline: 2px solid #087d73; outline-offset: 2px; }

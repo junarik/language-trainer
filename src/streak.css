@@ -20,7 +20,7 @@
   transition:background .18s ease, border-color .18s ease, transform .18s ease;
 }
 .trainer-shell .streak-trigger[aria-expanded='true'],
-.trainer-shell .streak-trigger:not(:disabled):hover { background:#e4f3ef; border-color:#a4d5c9; }
+.trainer-shell .streak-trigger:not(:disabled):hover { background:var(--green-soft); border-color:var(--lt-accent-border); }
 .streak-icon { display:block; width:26px; height:26px; flex:none; overflow:visible; }
 .streak-trigger .streak-icon { width:20px; height:20px; }
 .streak-star { transform-origin:24px 24px; transition:fill .25s ease, transform .25s ease; }
@@ -51,7 +51,7 @@
 .streak-week:empty { display:none; }
 .streak-week-day { min-width:0; display:grid; justify-items:center; gap:7px; }
 .streak-week-marker { display:grid; place-items:center; width:29px; height:29px; border-radius:50%; border:1px solid transparent; background:#eff2f4; color:var(--green-dark); font-size:15px; font-weight:750; }
-.streak-week-day[data-active='true'] .streak-week-marker { background:#d9f0e9; border-color:#a4d5c9; }
+.streak-week-day[data-active='true'] .streak-week-marker { background:#d9f0e9; border-color:#a4d5c9; color:var(--lt-success-dark); }
 .streak-week-day[aria-current='date'][data-active='false'] .streak-week-marker { background:#fff9e8; border:1px dashed #bb912c; }
 .streak-week-day[aria-current='date'][data-active='true'] .streak-week-marker { outline:2px solid #087e72; outline-offset:2px; }
 .streak-week-day[data-future='true'] .streak-week-marker { background:#f6f7f8; }

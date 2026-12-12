@@ -1,11 +1,12 @@
-import { WORD_COUNTS, DURATIONS, TOPICS, deadline, validTiming, timedSections } from './policy.js';
+import { WORD_COUNTS, LEVELS, TOPICS, deadline, validTiming, timedSections, validRewardSelection, REWARD_POLICY_VERSION } from './policy.js';
+import { SAMPLED_FORMAT, ASSESSMENT_DURATIONS, isSampled, sampleBudget, sampleAllocation, sampledSections, assessmentCreationBudget, MINIMUM_ELIGIBLE_WORDS } from './sampling.js';
 // Assessment material, progress and grading are independent of AI Training.
 export const ASSESSMENT_KEY = 'ai-assessments-v1';
 export const TYPES = Object.freeze({ matching: 'Word-to-Context Matching', ordering: 'Sentence Ordering', correction: 'Error Correction', gaps: 'Contextual Gap Filling', collocations: 'Collocations', transformation: 'Sentence Transformation', sentence: 'Sentence Writing', discrimination: 'Semantic Discrimination', situation: 'Situational Response', reading: 'Reading Comprehension', writing: 'Guided Writing' });
 export const EARLY = ['matching', 'ordering', 'correction'];
 export const FINAL = ['reading', 'writing'];
 export const OPEN = ['transformation', 'sentence', 'discrimination', 'situation', 'reading', 'writing'];
-export const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+export { LEVELS };
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const keys = (x, fields) => object(x) && Object.keys(x).length === fields.length && fields.every(k => Object.hasOwn(x, k));
 const text = (x, max = 2000) => typeof x === 'string' && !!x.trim() && x.length <= max;
@@ -30,14 +31,36 @@ export function shuffled(values, random = Math.random) {
     }
     return out;
 }
-export function createAssessment({ id, language, topic, level, words, minutes, topicCategory, random = Math.random, now = new Date().toISOString() }) {
-    const timed = minutes !== undefined || topicCategory !== undefined;
-    if (!Array.isArray(words) || (timed ? !WORD_COUNTS.includes(words.length) || !DURATIONS.includes(minutes) || !Object.hasOwn(TOPICS, topicCategory) : words.length < 6 || words.length > 30) || typeof topic !== 'string')
+// A new assessment stores only the random sample; the source pool size is
+// retained for honest reporting, never as evidence of tested knowledge.
+export function createSampledAssessment({id, language, topic, topicCategory, words, minutes, random = Math.random, now = new Date().toISOString()}) {
+    if (!Array.isArray(words) || !words.every(w => text(w?.id, 200) && text(w?.term, 300)) ||
+        !unique(words.map(w => w.id)) || !unique(words.map(w => termKey(w.term)))) {
+        throw new Error('Invalid assessment vocabulary pool.');
+    }
+    const {count} = assessmentCreationBudget(minutes, words.length);
+    if (!count) throw new Error(`At least ${MINIMUM_ELIGIBLE_WORDS} learned words are required for a new assessment.`);
+    const selected = shuffled(words, random).slice(0, count).map(({id, term}) => ({id, term}));
+    const early = EARLY[Math.floor(random() * EARLY.length)];
+    const final = FINAL[Math.floor(random() * FINAL.length)];
+    const assessment = {
+        format: SAMPLED_FORMAT, id, revision: 1, language, topic: topic.trim(), topicCategory,
+        createdAt: now, poolCount: words.length, words: selected,
+        sections: sampledSections(selected, minutes, early, final), status: 'preparing',
+        timing: {minutes, startedAt: null, submittedAt: null, reason: null},
+    };
+    if (!validAssessment(assessment, language)) throw new Error('Invalid assessment settings.');
+    return assessment;
+}
+
+export function createAssessment({ id, language, topic, level, words, minutes, topicCategory, targetMedal, random = Math.random, now = new Date().toISOString() }) {
+    const timed = minutes !== undefined || topicCategory !== undefined || targetMedal !== undefined;
+    if (!Array.isArray(words) || (timed ? !validRewardSelection({targetMedal, level, count: words.length, minutes}) || !Object.hasOwn(TOPICS, topicCategory) : words.length < 6 || words.length > 30) || typeof topic !== 'string')
         throw new Error('Invalid assessment settings.');
     const selected = words.map(w => ({ id: w.id, term: w.term }));
     const kinds = [EARLY[Math.floor(random() * EARLY.length)], 'gaps', 'collocations', 'transformation', 'sentence', 'discrimination', 'situation', FINAL[Math.floor(random() * FINAL.length)]];
     if (timed) {
-        const assessment = {id, revision:1, language, topic:topic.trim(), topicCategory, level, createdAt:now, words:selected, sections:timedSections(selected,kinds,random), status:'preparing', timing:{minutes,startedAt:null,submittedAt:null,reason:null}};
+        const assessment = {id, revision:1, language, topic:topic.trim(), topicCategory, targetMedal, rewardPolicyVersion: REWARD_POLICY_VERSION, level, createdAt:now, words:selected, sections:timedSections(selected,kinds,random), status:'preparing', timing:{minutes,startedAt:null,submittedAt:null,reason:null}};
         if (!validAssessment(assessment,language)) throw new Error('Invalid assessment settings.');
         return assessment;
     }
@@ -58,6 +81,9 @@ export function createAssessment({ id, language, topic, level, words, minutes, t
     return assessment;
 }
 export function minimumWords(kind, level) {
+    // New assessments have no CEFR requirement. These are task-size safeguards,
+    // not proficiency thresholds. Preserve the word limits of old records.
+    if (level === undefined) return ({reading:40, writing:40, sentence:8, discrimination:15, situation:20})[kind] ?? 1;
     const advanced = LEVELS.indexOf(level) >= 2;
     if (kind === 'reading' || kind === 'writing')
         return advanced ? 60 : 25;
@@ -135,17 +161,42 @@ export function gradeTimedSection(a,index,grades) {
 
 export function validAssessment(a, language) {
     const timed = Object.hasOwn(a || {}, 'timing');
-    const fields = ['id','revision','language','topic','level','createdAt','words','sections','status'];
+    const sampled = isSampled(a);
+    const fields = ['id','revision','language','topic','createdAt','words','sections','status'];
+    if (sampled) fields.push('format','poolCount');
+    else fields.push('level');
     if (timed) fields.push('timing','topicCategory');
-    if (!keys(a, fields) || (timed && (!validTiming(a.timing,a.status) || !Object.hasOwn(TOPICS,a.topicCategory))) || !text(a.id, 200) || !Number.isSafeInteger(a.revision) || a.revision < 1 || a.language !== language || !['de', 'en'].includes(language) || !text(a.topic, 600) || !LEVELS.includes(a.level) || !date(a.createdAt) || !array(a.words, timed ? 60 : 6, timed ? 180 : 30, w => keys(w, ['id', 'term']) && text(w.id, 200) && text(w.term, 300)) || !unique(a.words.map(w => w.id)) || !unique(a.words.map(w => termKey(w.term))) || !['preparing', 'ready', 'submitted', 'graded'].includes(a.status))
+    // Old timed records keep their original result unless graded after 04G.
+    if (timed && !sampled && Object.hasOwn(a,'awardKind')) {
+        fields.push('awardKind');
+        if (a.status !== 'graded' || a.awardKind !== 'assessment') return false;
+    }
+    // Optional only for records saved before explicit medal selection was introduced.
+    if (timed && !sampled && Object.hasOwn(a, 'targetMedal')) fields.push('targetMedal');
+    const versioned = timed && !sampled && Object.hasOwn(a, 'rewardPolicyVersion');
+    if (versioned) {
+        fields.push('rewardPolicyVersion');
+        if (a.rewardPolicyVersion !== REWARD_POLICY_VERSION || !Object.hasOwn(a, 'targetMedal')) return false;
+    }
+    if (!keys(a, fields) || (timed && (!validTiming(a.timing,a.status) || !Object.hasOwn(TOPICS,a.topicCategory))) || !text(a.id, 200) || !Number.isSafeInteger(a.revision) || a.revision < 1 || a.language !== language || !['de', 'en'].includes(language) || !text(a.topic, 600) || (!sampled && !LEVELS.includes(a.level)) || !date(a.createdAt) || !array(a.words, sampled ? 6 : timed ? 60 : 6, timed && !sampled ? 180 : 30, w => keys(w, ['id', 'term']) && text(w.id, 200) && text(w.term, 300)) || !unique(a.words.map(w => w.id)) || !unique(a.words.map(w => termKey(w.term))) || !['preparing', 'ready', 'submitted', 'graded'].includes(a.status))
         return false;
-    if (timed && !WORD_COUNTS.includes(a.words.length)) return false;
+    if (sampled && (!timed || !ASSESSMENT_DURATIONS.includes(a.timing.minutes) || !Number.isSafeInteger(a.poolCount) || a.poolCount < a.words.length || sampleBudget(a.timing.minutes, a.poolCount).count !== a.words.length)) return false;
+    if (timed && !sampled && !WORD_COUNTS.includes(a.words.length)) return false;
+    if (timed && Object.hasOwn(a, 'targetMedal') && !validRewardSelection({
+        targetMedal: a.targetMedal, level: a.level, count: a.words.length, minutes: a.timing.minutes,
+    }, versioned ? a.rewardPolicyVersion : 1)) return false;
     const ids = a.words.map(w => w.id);
-    if (!array(a.sections, 8, timed ? 40 : 8, (s) => keys(s, ['kind', 'wordIds', 'material', 'answers', 'grades']) && Object.hasOwn(TYPES, s.kind) && validWordIds(s.wordIds, ids) && object(s.answers) && (s.material === null ? Object.keys(s.answers).length === 0 && s.grades === null : validMaterial(s.material, s) && Object.entries(s.answers).every(([i, v]) => /^(0|[1-9]\d*)$/.test(i) && Number(i) < s.material.items.length && typeof v === 'string' && v.length <= 12000) && (s.grades === null || validGrades(s.grades, s, timed)))))
+    if (!array(a.sections, sampled ? 4 : 8, timed ? 40 : 8, (s) => keys(s, ['kind', 'wordIds', 'material', 'answers', 'grades']) && Object.hasOwn(TYPES, s.kind) && validWordIds(s.wordIds, ids) && object(s.answers) && (s.material === null ? Object.keys(s.answers).length === 0 && s.grades === null : validMaterial(s.material, s) && Object.entries(s.answers).every(([i, v]) => /^(0|[1-9]\d*)$/.test(i) && Number(i) < s.material.items.length && typeof v === 'string' && v.length <= 12000) && (s.grades === null || validGrades(s.grades, s, timed)))))
         return false;
     const kinds = a.sections.map(s => s.kind);
     const groups = kinds.filter((k,i)=>i===0||k!==kinds[i-1]);
-    if (!EARLY.includes(groups[0]) || groups.slice(1,7).join() !== 'gaps,collocations,transformation,sentence,discrimination,situation' || !FINAL.includes(groups[7]) || groups.length !== 8 || !ids.every(id=>a.sections.some(s=>s.wordIds.includes(id)))) return false;
+    if (sampled) {
+        const allocation = sampleAllocation(a.timing.minutes, a.words.length);
+        if (a.sections.length !== allocation.length || !a.sections.every((section,i) => {
+            const {kind,count} = allocation[i];
+            return section.wordIds.length === count && (kind === 'early' ? EARLY.includes(section.kind) : kind === 'final' ? FINAL.includes(section.kind) : kind === section.kind);
+        }) || !ids.every(id => a.sections.some(s => s.wordIds.includes(id)))) return false;
+    } else if (!EARLY.includes(groups[0]) || groups.slice(1,7).join() !== 'gaps,collocations,transformation,sentence,discrimination,situation' || !FINAL.includes(groups[7]) || groups.length !== 8 || !ids.every(id=>a.sections.some(s=>s.wordIds.includes(id)))) return false;
     if (timed && (!unique(a.sections.flatMap(s=>s.wordIds)) || a.sections.some(s=>s.wordIds.length > (['situation','reading','writing'].includes(s.kind) ? 3 : OPEN.includes(s.kind) ? 6 : 10)) || kinds.filter(k=>FINAL.includes(k)).length!==1)) return false;
     if (timed && a.sections.some(s=>s.grades?.some((g,i)=>!answerReady(s,i,a.level) ? g.points!==0 : !OPEN.includes(s.kind) && g.points!==closedGrades(s)[i].points))) return false;
     if (a.status === 'preparing')
@@ -212,8 +263,10 @@ export function updateAssessment(a, action) {
     }
     else if (action.kind === 'grade' && a.status === 'submitted' && index === nextGrade(a) && validGrades(action.data, a.sections[index], !!a.timing)) {
         next.sections[index].grades = gradeTimedSection(a,index,action.data);
-        if (nextGrade(next) < 0)
+        if (nextGrade(next) < 0) {
             next.status = 'graded';
+            if (next.timing && !isSampled(next)) next.awardKind = 'assessment';
+        }
     }
     else
         throw new Error('Unexpected assessment step.');

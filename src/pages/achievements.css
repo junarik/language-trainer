@@ -10,10 +10,17 @@
 .achievement-card h3 {margin:4px 0 8px;font-size:20px;color:var(--ink);}
 .achievement-card p {margin:0;line-height:1.55;}
 .achievement-mode {font-size:12px;font-weight:700;color:var(--muted);}
-.achievement-info {margin-top:16px;animation:achievement-enter .4s ease-out both;}
+/* Keep this gap local: the legacy .card margin shorthand loads separately. */
+#achievements > .achievement-info {
+  margin-block-start: 24px;
+  animation: achievement-enter .4s ease-out both;
+}
 .achievement-info p {color:var(--muted);line-height:1.55;}
 @keyframes achievement-enter {from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:translateY(0);}}
 @media(max-width:720px){.achievement-grid{grid-template-columns:1fr;}.achievement-card{padding:18px;}.achievements-art{width:80px;}}
 @media(prefers-reduced-motion:reduce){.achievement-card,.achievement-info{animation:none;transition:none;}.achievement-card:hover{transform:none;}}
-.achievement-card.achievement-platinum {background:linear-gradient(145deg,#fff,#eaf0f3);border-color:#d6e0e6;}
-.achievement-card.achievement-diamond {background:linear-gradient(145deg,#f3fbff,#e9eaff);border-color:#c9d6f1;}
+.achievement-card.achievement-assessment {
+  grid-column: 1 / -1;
+  background: linear-gradient(145deg, #f7fffc, #e0f1ec);
+  border-color: #b6dcd0;
+}

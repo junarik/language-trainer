@@ -7,7 +7,7 @@ import { chatgptStatus, watchConnection, generateWithChatGPT, extractWordsWithCh
 import TrainingPresetGrid from '../components/training/TrainingPresetGrid.jsx';
 import TrainingWordSource from '../components/training/TrainingWordSource.jsx';
 import { parseManualTrainingWords, makeManualTrainingRequest } from '../services/manualTrainingWords.js';
-import { readWordImage, mergeExtractedWords } from '../services/wordImageImport.js';
+import { readWordImage, mergeExtractedWords, wordImageIssueMessage } from '../services/wordImageImport.js';
 import { readPresets, presetRequestOptions } from '../services/trainingPresets.js';
 import '../components/training/training-presets.css';
 import '../components/training/training-generation.css';
@@ -125,8 +125,15 @@ export default function AITraining() {
       const text = await extractWordsWithChatGPT(image, source.language, state.activeId);
       const result = mergeExtractedWords(manualDraft, text);
       setManualDraft(result.draft);
-      setPhotoNotice(result.added ? uiText('Added {0} words from the image. Review and edit the list before starting.', result.added)
-        : uiText(result.found ? 'All recognized words are already in your list.' : 'No readable vocabulary found in the image.'));
+      const diagnostic = wordImageIssueMessage(result.issue);
+      if (!result.found) {
+        setPhotoError(diagnostic);
+      } else {
+        const notice = result.added
+          ? uiText('Added {0} words from the image. Review and edit the list before starting.', result.added)
+          : uiText('All recognized words are already in your list.');
+        setPhotoNotice([notice, diagnostic].filter(Boolean).join(' '));
+      }
     } catch (err) {setPhotoError(err.message);}
     finally {busyRef.current = false;setPhotoBusy(false);}
   }

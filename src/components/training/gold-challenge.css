@@ -32,7 +32,7 @@
 .test-library .gold-primary,.gold-result-action,.gold-reward button {background:#2f558e;color:#fff;border-color:#2f558e;}
 .gold-loading {height:5px;overflow:hidden;border-radius:99px;background:#d9e3f3;}
 .gold-loading span {display:block;width:40%;height:100%;border-radius:99px;background:linear-gradient(90deg,#668bc6,#e2ba56,#668bc6);animation:gold-load 1.3s ease-in-out infinite;}
-.gold-question-list>summary {cursor:pointer;color:#28528e;font-weight:650;}.gold-question-list>.library-question {margin-top:10px;background:#fff;}
+.gold-question-list>summary {cursor: var(--lt-cursor-pointer, pointer);color:#28528e;font-weight:650;}.gold-question-list>.library-question {margin-top:10px;background:#fff;}
 .word-medal {position:relative;display:inline-grid;place-items:center;isolation:isolate;width:29px;height:35px;flex:none;vertical-align:middle;color:#88621c;}
 .word-medal::before {position:absolute;content:"";width:23px;height:24px;bottom:0;background:#4373b5;clip-path:polygon(15% 0,85% 0,100% 100%,70% 80%,50% 100%,30% 80%,0 100%);z-index:-1;}
 .word-medal-written::before {background:#8165b0;}
@@ -54,3 +54,7 @@
 .word-medal-platinum .word-medal-face { background:radial-gradient(circle,#fff 0 53%,#a7b9c6 56%,#e0e9ef 74%,#8c9fad 100%); border-color:#98abb9;color:#506778; }
 .word-medal-diamond::before { background:#6b73b9; }
 .word-medal-diamond .word-medal-face { background:radial-gradient(circle,#f1fbff 0 53%,#87b6d8 56%,#d1efff 74%,#789ccf 100%); border-color:#88acd0;color:#3d6baf; }
+
+/* Assessment medal uses a checkmark and an independent teal ribbon. */
+.word-medal-assessment::before { background:#18857a; }
+.word-medal-assessment .word-medal-face { background:radial-gradient(circle,#fff 0 53%,#91c7b9 56%,#e0f5ed 74%,#77aa9d 100%); border-color:#79ada0; color:#17695c; }

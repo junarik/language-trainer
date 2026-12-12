@@ -11,6 +11,7 @@ import TrainingSession from "./components/TrainingSession.jsx";
 import AITraining from "./pages/AITraining.jsx";
 import AILessons from "./pages/AILessons.jsx";
 import AIAssessments from "./pages/AIAssessments.jsx";
+import AIPrompts from "./pages/AIPrompts.jsx";
 import MyTests from "./pages/MyTests.jsx";
 import ReviewMistakes from "./pages/ReviewMistakes.jsx";
 import History from "./pages/History.jsx";
@@ -54,6 +55,7 @@ export default class App extends React.Component {
                 <Achievements />
                 <AILessons />
                 <AIAssessments />
+                <AIPrompts />
                 <AITraining />
                 <TrainingSession />
                 <MyTests />

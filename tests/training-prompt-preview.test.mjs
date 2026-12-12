@@ -80,12 +80,13 @@ test('preview controls are localized, mounted once, and only use local builders'
   const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
   const component = read('src/components/prompts/PromptExplorer.jsx');
   const settings = read('src/components/training/TrainingPresetSettings.jsx');
-  assert.equal((settings.match(/<TrainingPromptExplorer\b/g) || []).length, 1);
+  assert.doesNotMatch(settings, /PromptExplorer/);
+  assert.match(read('src/pages/AIPrompts.jsx'), /createTrainingPromptPreview\(kind, mode, studyLanguage, presets\[mode\]\)/);
   assert.match(settings, /onSave\(preset\.id, saved\)/);
   assert.match(component, /navigator\.clipboard\.writeText\(preview\.prompt\)/);
-  assert.match(component, /aria-expanded=\{expanded\}/);
+  assert.match(component, /aria-pressed=\{full\}/);
   assert.doesNotMatch(component, /generateWithChatGPT|fetch\(|localStorage|indexedDB/);
-  for (const key of ['Prompt explorer', 'View AI prompts', 'Prompt sections', 'Full prompt', 'Copy full prompt', ...TRAINING_PROMPT_KINDS.map(k => k.label)]) {
+  for (const key of ['Prompt explorer', 'AI Prompts', 'Prompt sections', 'Full prompt', 'Copy full prompt', ...TRAINING_PROMPT_KINDS.map(k => k.label)]) {
     assert.ok(Object.hasOwn(de, key), key);
     assert.ok(Object.hasOwn(uk, key), key);
   }
