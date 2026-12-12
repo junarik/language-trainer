@@ -37,7 +37,10 @@ export function summarizeStreak(histories, now = new Date()) {
     const date = dayBefore(now,29-i), key = localDay(date);
     return {date,key,tests:counts.get(key) || 0};
   });
-  return {length, completedToday, today, days, activeDays:days.filter(d=>d.tests>0).length};
+  const midnight = new Date(now);
+  midnight.setHours(24, 0, 0, 0);
+  const minutesRemaining = Math.max(0, Math.ceil((midnight - now) / 60000));
+  return {length, completedToday, today, days, minutesRemaining, activeDays:days.filter(d=>d.tests>0).length};
 }
 
 // Read both existing language databases. Opening a missing database is aborted

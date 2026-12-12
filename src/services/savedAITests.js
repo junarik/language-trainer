@@ -1,4 +1,4 @@
-import { LIBRARY_KEY, stageOf, freshGoldQueue, awardWordMedals, medalKind, medalLabel } from './goldMastery.js';
+import { LIBRARY_KEY, stageOf, freshGoldQueue, awardWordMedals, medalKind, medalLabel, retireGoldTest } from './goldMastery.js';
 
 // A test is identified independently of its attempts. Keep a complete snapshot
 // in history so replay and learning-data backups need no new IndexedDB store.
@@ -100,7 +100,11 @@ export function planSavedAttempt(history, words, record, language, library = [])
     return {...base, history:history.map(r => r.id === parent.id ? updated : r), recordToWrite:updated, reviewSaved:true};
   }
   const progress = progressGold(library,record,language);
-  const libraryToWrite = progress ? library.map(t => t.id === progress.test.id ? {...t,gold:progress.gold,change:t.change+1,updatedAt:record.finishedAt} : t) : null;
+  const libraryToWrite = progress ? library.map(t => {
+    if (t.id !== progress.test.id) return t;
+    const next = {...t,gold:progress.gold,change:t.change+1,updatedAt:record.finishedAt};
+    return progress.mastered ? retireGoldTest(next) : next;
+  }) : null;
   const merged = progress?.mastered ? {...awardWordMedals(words,progress.test,record.finishedAt),medalLabel:medalLabel(medalKind(progress.test.queue))} : {};
   return {...base, history:[...history,record], ...merged, unlocked:!!progress?.unlocked, mastered:!!progress?.mastered, libraryToWrite, recordToWrite:record};
 }
@@ -124,7 +128,7 @@ export function commitSavedAttempt(db, record, language) {
         if (libraryToWrite) dictionaryStore.put(libraryToWrite, LIBRARY_KEY);
         if (recordToWrite) historyStore.put(recordToWrite);
         if (planned.changed) dictionaryStore.put({...state, words:planned.words},'current');
-        result = {...planned, ...(libraryToWrite ? {library:libraryToWrite} : {})};
+        result = {...planned, ...((libraryToWrite || l.result) ? {library:libraryToWrite || l.result} : {})};
       } catch (error) { failure = error; tx.abort(); }
     };
     h.onsuccess = d.onsuccess = l.onsuccess = completeRead;

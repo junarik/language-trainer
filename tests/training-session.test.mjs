@@ -572,7 +572,7 @@ for (const language of ['en', 'de']) {
     const mastered = await r.run(`${bridge}.readTestLibrary()`);
     assert.equal(mastered.items.length, 1);
     assert.equal(mastered.items[0].attempts.length, 2);
-    assert.equal(mastered.items[0].mastered, false);
+    assert.equal(mastered.items[0].test.deleted, false);
     assert.ok(mastered.items[0].test.gold);
     assert.equal(r.run('words.length'),0);
     const savedTest=mastered.items[0].test;
@@ -590,9 +590,18 @@ for (const language of ['en', 'de']) {
     assert.equal(r.run('words.length'),2);
     assert.equal(r.run('testHistory.at(-1).savedTest.stage'),'gold');
     assert.equal(r.nodes.get('goldReward').hidden,false);
+    assert.equal(r.nodes.get('restartTest').hidden,true);
+    assert.equal(r.nodes.get('retryMistakes').hidden,true);
+    r.nodes.get('restartTest').click();
+    assert.equal(r.run('startedAt'),null);
     r.nodes.get('backToSetup').click();
+    assert.equal(r.run('selectedTab'),'myTests');
     const earned=await r.run(`${bridge}.readTestLibrary()`);
-    assert.equal(earned.items.length,1);assert.equal(earned.items[0].mastered,true);assert.equal(earned.items[0].attempts.length,3);
+    assert.equal(earned.items.length,0);assert.equal(r.run('testHistory.length'),3);
+    assert.equal(r.run('testLibrary[0].deleted'),true);assert.equal(r.run('testLibrary[0].queue'),undefined);
+    assert.equal(r.run('retakeSavedTest(testHistory[0].id)'),false);
+    assert.equal(r.run('retakeSavedTest(testHistory.at(-1).id)'),false);
+    await assert.rejects(r.run(`${bridge}.practiceLibraryTest(${JSON.stringify(id)}, 'gold')`),/changed/);
     assert.ok(JSON.parse(r.run('JSON.stringify(words)')).every(w=>w.medals[0].kind==='standard' && w.questions.length===0));
   });
 }
@@ -656,4 +665,25 @@ test('leaving a completed result for History or My Tests releases the session fo
   assert.equal(data.items[0].canReview,false);
   assert.equal(data.items[0].attempts.length,2);
   assert.equal(data.items.length,1);
+});
+
+test('a stale checkpoint cannot revive a Gold-completed test', async()=>{
+  const r=libraryBridgeRuntime('en'); const {request,raw}=fixture('en');
+  const bridge='window.languageTrainer';
+  await r.run(`${bridge}.startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
+  const id=r.run('aiSession.testId');
+  recordAnswer(r.run,'exact');recordAnswer(r.run,'exact');await r.run('finish()');
+  r.nodes.get('backToSetup').click();
+  const {test}= (await r.run(`${bridge}.readTestLibrary()`)).items[0];
+  const queue=test.queue.map(w=>({...w,q:{...w.q,type:'gap',prompt:'A fresh ___.'}}));
+  await r.run(`${bridge}.changeLibraryTest(${JSON.stringify(id)},${test.change},${JSON.stringify({kind:'gold-queue',queue})})`);
+  await r.run(`${bridge}.practiceLibraryTest(${JSON.stringify(id)},'gold')`);
+  recordAnswer(r.run,'exact');assert.equal(r.run('pauseAIRound()'),true);
+  const stale=JSON.parse(r.run('JSON.stringify(pausedAI)'));
+  await r.run('resumeAIRound()');recordAnswer(r.run,'exact');await r.run('finish()');
+  r.nodes.get('backToSetup').click();
+  r.run(`pausedAI=${JSON.stringify(stale)}`);
+  const result=await r.run(`${bridge}.readTestLibrary()`);
+  assert.equal(result.items.length,0);assert.equal(result.paused,null);
+  assert.equal(r.run('pausedAI'),null);
 });

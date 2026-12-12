@@ -37,7 +37,7 @@ test('a test exists before any assessment; deleting attempts does not delete the
 test('review rounds are attached, not counted as assessment attempts or mastery',()=>{
   const first=attempt('1',initial,'wrong'),review=attempt('2',initial,'exact',{fullAttempt:false,reviewParentId:'1'});
   const item=summarizeTest(initial,[review,first],null);
-  assert.equal(item.attempts.length,1);assert.equal(item.attempts[0].reviewRounds.length,1);assert.equal(item.mastered,false);assert.equal(item.best,0);
+  assert.equal(item.attempts.length,1);assert.equal(item.attempts[0].reviewRounds.length,1);assert.equal(item.best,0);
   assert.equal(latestReviewableAttempt(initial,[first,review]),null);
   assert.equal(item.canReview,false);
 });
@@ -48,18 +48,19 @@ test('rename, tags and archive are independent of content revisions',()=>{
   assert.equal(summarizeTest(archived,[],null).status,'Archived');assert.equal(archived.revision,1);
   assert.throws(()=>updateLibrary([archived],archived.id,1,{kind:'archive',value:false},null,time),/changed/);
 });
-test('content revisions reset Gold eligibility and preserve historical answers and earned medals',()=>{
+test('content revisions reset Gold eligibility before award; retired tests cannot be edited',()=>{
   const first=attempt('1',initial,'wrong'),second=attempt('2');
   const [unlocked]=migrateLibrary([initial],[first,second],'en');
-  assert.ok(unlocked.gold);assert.equal(summarizeTest(unlocked,[first,second],null).mastered,false);
+  assert.ok(unlocked.gold);
   const ready={...unlocked,gold:{...unlocked.gold,queue:queue.map(w=>({...w,q:{...w.q,type:'gap',prompt:'A fresh ___.'}}))}};
   const gold=attempt('3',goldSnapshot(ready),'exact',{testStage:'gold'});
   const earned=planSavedAttempt([first,second],[],gold,'en',[ready]);
   assert.equal(earned.mastered,true);
   const [awarded]=earned.libraryToWrite;
-  const [edited]=updateLibrary([awarded],awarded.id,awarded.change,{kind:'queue',queue:queue.slice(1)},null,time);
+  assert.throws(()=>updateLibrary([awarded],awarded.id,awarded.change,{kind:'queue',queue:queue.slice(1)},null,time),/changed/);
+  const [edited]=updateLibrary([ready],ready.id,ready.change,{kind:'queue',queue:queue.slice(1)},null,time);
   assert.equal(edited.revision,2);assert.equal(edited.gold,undefined);assert.equal(initial.queue.length,2);assert.equal(gold.savedTest.queue.length,2);
-  assert.equal(summarizeTest(edited,[first,second,gold],null).mastered,false);
+  assert.equal(summarizeTest(edited,[first,second,gold],null).status,'Needs practice');
   assert.equal(planSavedAttempt([],[],gold,'en',[edited]).mastered,false);
   assert.equal(earned.words.find(w=>w.term==='rough').medals[0].revision,1);
 });
@@ -162,5 +163,9 @@ test('Standard Gold keeps all targets, uses four options and no written answers;
   const earned=planSavedAttempt([],[],record,'en',[ready]);
   assert.equal(earned.mastered,true);assert.ok(earned.words.every(w=>w.medals[0].kind==='standard'));
   const [awarded]=earned.libraryToWrite;
-  assert.equal(summarizeTest(awarded,[],null).mastered,true);assert.equal(migrateLibrary([awarded],[],'en')[0].gold.awardedAt,record.finishedAt);
+  assert.equal(awarded.deleted,true);assert.equal(awarded.queue,undefined);assert.equal(awarded.gold.queue,undefined);assert.equal(validLibrary([awarded],'en'),true);assert.deepEqual(migrateLibrary([awarded],[record],'en'),[awarded]);
+  const oldAward={...ready,gold:{...ready.gold,awardedAt:record.finishedAt}};
+  const [retired]=migrateLibrary([oldAward],[record],'en');
+  assert.equal(retired.deleted,true);assert.equal(retired.queue,undefined);assert.equal(retired.gold.queue,undefined);assert.equal(retired.gold.awardedAt,record.finishedAt);
+  assert.deepEqual(migrateLibrary([retired],[record],'en'),[retired]);
 });

@@ -18,7 +18,6 @@
 #acceptAlternative { background: #ffe393; color: #674700; border-color: #d6a939; font-weight: 700; }
 #retryAlternative { color: var(--lt-alternative-ink); border-color: var(--lt-alternative-border); }
 #toggleAnswerMode[hidden], #acceptAlternative[hidden], #retryAlternative[hidden] { display: none !important; }
-#wordList .dictionary-question-list > .lt-extra-info { margin: 10px 0 4px; }
 @media (prefers-reduced-motion: no-preference) {
   .lt-answer-mode, #acceptAlternative, #retryAlternative { transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
 }

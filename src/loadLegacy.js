@@ -1,3 +1,4 @@
+import { MEDAL_TYPES } from "./services/goldMastery.js";
 import * as learningStreak from "./services/learningStreak.js";
 import { navigationPageIds } from "./services/navigationPages.js";
 import * as studyLanguage from "./services/studyLanguage.js";
@@ -22,6 +23,7 @@ export function loadLegacy() {
   window.languageTrainerTestLibrary = aiTestLibrary;
   window.languageTrainerMistakes = mistakeReview;
   window.languageTrainerStreak = learningStreak;
+  window.languageTrainerMedals = MEDAL_TYPES;
   window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords, questionComponents, combinedPrompt, questionParts, questionPhotos });
   if (!loading) {
     loading = (async () => {
@@ -35,7 +37,8 @@ export function loadLegacy() {
           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
           legacyUrl.searchParams.set('i18n', '1');
           legacyUrl.searchParams.set('settingsPages', '4');
-          legacyUrl.searchParams.set('testLibrary', '5');
+          legacyUrl.searchParams.set('testLibrary', '6');
+          legacyUrl.searchParams.set('streakUI', '2');
           legacyUrl.searchParams.set('mistakeReview', '1');
           script.src = legacyUrl.href;
           script.async = false;

@@ -12,7 +12,7 @@ export default function History() {
         <div className="list-head">
           <h2>{uiText("Test history")}</h2>
         </div>
-        <p className="muted">{uiText("Retake a saved AI test at any time. Newest attempts first.")}</p>
+        <p className="muted">{uiText("Your learning attempts. Newest first.")}</p>
         <div className="history-summary">
           <div className="history-stat">
             <strong id="historyCount">0</strong>

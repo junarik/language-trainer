@@ -67,7 +67,6 @@ const TYPES = window.languageTrainerQuestionTypes.getQuestionTypes(IS_EN)
 const { questionComponents, combinedPrompt, questionParts, questionPhotos } = window.languageTrainerQuestionTypes
 const hasType = (q, type) => questionComponents(q).includes(type)
 const questionLabel = q => questionComponents(q).map(type => TYPES[type].label).join(' + ')
-const isHiddenQuestion = q => questionComponents(q).some(type => hiddenQuestionTypes.has(type))
 const difficultyOf = type => TYPES[type]?.difficulty || 'easy'
 const questionMechanic = q => q.autoMechanic || 'standard'
 const questionDifficulty = q => (q.generated ? 'hard' : difficultyOf(q.type))
@@ -583,13 +582,16 @@ async function renderDaily () {
   try {
     const data = await window.languageTrainerStreak.readLearningStreak()
     if (request !== activityRequest) return
+    const countdown = $('streakCountdown')
+    countdown.hidden = data.completedToday
+    countdown.textContent = uiText('{0} h {1} min left today', Math.floor(data.minutesRemaining / 60), data.minutesRemaining % 60)
     const signature = JSON.stringify([data.today, data.length, data.days.map(d => d.tests)])
     if (signature === activitySignature) return
     const previous = Number($('streakCount').textContent)
     activitySignature = signature
     card.dataset.state = data.completedToday ? 'complete' : data.length ? 'waiting' : 'empty'
-    $('streakDate').textContent = data.days.at(-1).date.toLocaleDateString(uiLocale, {day:'numeric', month:'long'})
     $('streakCount').textContent = String(data.length)
+    $('streakPanelCount').textContent = String(data.length)
     $('streakMessage').textContent = data.completedToday ? uiText('Today completed!') : data.length ? uiText('Finish a test to keep your streak.') : uiText('Finish a test to start your streak.')
     card.classList.remove('streak-celebrate')
     if (data.completedToday && Number.isFinite(previous) && data.length > previous) {
@@ -597,16 +599,47 @@ async function renderDaily () {
       card.classList.add('streak-celebrate')
     }
     renderActivityCalendar(data)
+    renderStreakWeek(data)
   } catch (error) {
     if (request !== activityRequest) return
     activitySignature = ''
     card.dataset.state = 'error'
     card.classList.remove('streak-celebrate')
     $('streakCount').textContent = '—'
+    $('streakPanelCount').textContent = '—'
+    $('streakCountdown').hidden = true
+    $('streakWeek').replaceChildren()
     $('streakMessage').textContent = uiText('Could not load activity. Try again.')
     $('monthActivitySummary').textContent = '—'
     $('monthActivityDetail').textContent = uiText('Could not load activity. Try again.')
     $('weekChart').replaceChildren()
+  }
+}
+function renderStreakWeek ({days, today}) {
+  const week = $('streakWeek')
+  const current = days.at(-1).date
+  const monday = new Date(current)
+  monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7)
+  const completed = new Map(days.map(day => [day.key, day.tests]))
+  week.replaceChildren()
+  for (let i = 0; i < 7; i++) {
+    const date = new Date(monday)
+    date.setDate(monday.getDate() + i)
+    const key = window.languageTrainerStreak.localDay(date)
+    const active = (completed.get(key) || 0) > 0
+    const cell = element('div', '', 'streak-week-day')
+    cell.setAttribute('role', 'group')
+    cell.dataset.active = String(active)
+    cell.dataset.future = String(key > today)
+    if (key === today) cell.setAttribute('aria-current', 'date')
+    const label = date.toLocaleDateString(uiLocale, {weekday:'short'})
+    const status = key > today ? uiText('Upcoming day') : uiText(active ? 'Test completed' : 'No completed test')
+    cell.setAttribute('aria-label', date.toLocaleDateString(uiLocale, {weekday:'long', month:'long', day:'numeric'}) + ' · ' + status)
+    const marker = element('span', active ? '✓' : '', 'streak-week-marker')
+    marker.setAttribute('aria-hidden', 'true')
+    cell.append(marker)
+    cell.append(element('span', label, 'streak-week-label'))
+    week.append(cell)
   }
 }
 function renderActivityCalendar ({days, today, activeDays}) {
@@ -687,6 +720,7 @@ function renderHistory () {
       else testCell.append(element('strong', title))
       testCell.append(element('p', uiText('Version {0}', r.savedTest.revision || 1) + (r.savedTest.stage === 'gold' ? ' · ' + uiText('Gold Challenge') : ''), 'hint'))
     } else testCell.textContent = '—'
+    if (linkedTest?.deleted && linkedTest.gold?.awardedAt) testCell.append(element('p', uiText('Gold earned'), 'hint'))
     if (r.answered !== r.total) testCell.append(element('p', uiText('Ended early'), 'hint'))
     tr.append(testCell)
     for (const [text, cls] of [
@@ -706,44 +740,8 @@ function renderHistory () {
         actions.append(replay)
       }
     }
-    actions.append(
-      iconButton(
-        'trash',
-        uiText('Delete attempt') + ' · ' + dateText(r.startedAt),
-        () => deleteHistoryRecord(r.id),
-        'danger'
-      )
-    )
     tr.append(actions)
     rows.append(tr)
-  }
-}
-async function deleteHistoryRecord (id) {
-  if (writeBusy || !db) return
-  const record = testHistory.find(r => r.id === id)
-  if (!record) return
-  // A paused or active mistake review needs its original attempt to save.
-  if (pausedAI?.reviewParentId === id || (startedAt !== null && aiSession?.reviewParentId === id)) {
-    alert(uiText('Finish or discard the unfinished mistake review before deleting this attempt.'))
-    return
-  }
-  if (
-    !confirm(
-      uiText("Delete attempt from {0}? Its result will be removed from history and statistics. The saved test and dictionary will remain.", dateText(record.startedAt))
-    )
-  )
-    return
-  setWriteBusy(true)
-  try {
-    await dbOperation('testHistory', 'readwrite', store => store.delete(id))
-    testHistory = testHistory.filter(r => r.id !== id)
-    $('storageWarning').hidden = true
-    render()
-    renderHistory()
-  } catch (err) {
-    storageFailure(err)
-  } finally {
-    setWriteBusy(false)
   }
 }
 function makeButton (text, handler, className = '') {
@@ -871,37 +869,16 @@ function photoPreview (q) {
   img.loading = 'lazy'
   return img
 }
-// Read-only knowledge-base view. The persisted question stays attached to its
-// dictionary word; mastered AI context also links to the saved test.
-function renderStoredQuestion (w, q, questionIndex) {
-  const preview = element('div', '', 'question-preview' + (q.enabled === false ? ' is-disabled' : ''))
-  const content = element('div', '', 'preview-content')
-  const heading = element('div', '', 'preview-heading')
-  heading.append(
-    element('span', String(questionIndex + 1).padStart(2, '0'), 'preview-number'),
-    element('span', questionLabel(q), 'badge')
-  )
-  if (q.enabled === false) heading.append(element('span', uiText("Inactive"), 'hint'))
-  if (isHiddenQuestion(q)) heading.append(element('span', uiText("Hidden type"), 'hint'))
-  content.append(heading, element('div', combinedPrompt(q), 'preview-prompt'))
-  for (const photo of questionPhotos(q)) content.append(photoPreview({ photo }))
-  const accepted = answersFor(w, q)
-  content.append(element('div', uiText("Expected answer:") + " " + accepted[0], 'preview-answer'))
-  const formText = answerFormText(q)
-  if (formText) content.append(element('div', uiText("Answer: {0}", q?.answerFormPreset === 'custom' ? formText : uiText(formText)), 'hint'))
-  const marked = markedAlternatives(accepted, q.correctAlternatives)
-  const soft = accepted.slice(1).filter(value => !marked.includes(normalize(value)))
-  if (marked.length) content.append(element('div', uiText("Also correct:") + " " + marked.join(' / '), 'good'))
-  if (soft.length) content.append(element('div', uiText("Acceptable alternatives:") + " " + soft.join(' / '), 'lt-alternative-text'))
-  if (q.distractors?.length) content.append(element('div', uiText("Saved incorrect options:") + " " + q.distractors.join(' / '), 'muted'))
-  if (q.note) content.append(element('div', uiText("Explanation:") + " " + q.note, 'preview-note'))
-  content.append(element('div', uiText("Created:") + " " + (creationDate(q.createdAt) ? dateText(q.createdAt) : uiText("unknown")), 'hint'))
-  if (q.sourceTestId) {
-    const test = testLibrary.find(t => t.id === q.sourceTestId && !t.deleted)
-    if (test) content.append(makeButton(uiText("Open test"), () => openLibraryTest(test.id), 'history-retake'))
-  }
-  preview.append(content)
-  return preview
+// The dictionary is an achievement collection, not a second test library.
+function renderWordMedal (medal) {
+  const type = window.languageTrainerMedals.find(type => type.kind === medal.kind)
+  const label = uiText(type.label)
+  const mark = element('span', '', 'word-medal word-medal-' + medal.kind)
+  mark.setAttribute('role','img')
+  mark.setAttribute('aria-label',label)
+  mark.title = label
+  mark.append(element('span', type.symbol, 'word-medal-face'))
+  return mark
 }
 function render () {
   const openWords = new Set(
@@ -940,35 +917,23 @@ function render () {
       term.append(tags)
     }
     const details = document.createElement('details')
-    details.className = 'dictionary-questions'
+    details.className = 'dictionary-medals'
     details.dataset.wordId = w.id
     details.open = openWords.has(w.id)
     const summary = element('summary')
     const summaryStats = element('span', '', 'dictionary-word-stats')
-    summaryStats.append(element('span', uiText("Questions: {0}", w.questions.length), 'dictionary-question-count'))
-    if (Array.isArray(w.medals)) for (const medal of w.medals) {
-      const label = uiText(medal.kind === 'written' ? 'Written Gold' : 'Standard Gold')
-      const mark = element('span', '', 'word-medal word-medal-' + medal.kind)
-      mark.setAttribute('role','img')
-      mark.setAttribute('aria-label',label)
-      mark.title = label + ' · ' + dateText(medal.earnedAt)
-      mark.append(element('span', medal.kind === 'written' ? '✎' : '★', 'word-medal-face'))
-      summaryStats.append(mark)
-    }
+    const medals = Array.isArray(w.medals) ? w.medals.filter(m => window.languageTrainerMedals.some(type => type.kind === m?.kind)) : []
+    for (const medal of medals) summaryStats.append(renderWordMedal(medal))
     summary.append(term, summaryStats)
-    const questionList = element('div', '', 'dictionary-question-list')
-    details.append(summary, questionList)
-    if (Array.isArray(w.medals)) for (const medal of w.medals) {
-      const source = testLibrary.find(t => t.id === medal.testId && !t.deleted)
+    const medalList = element('div', '', 'dictionary-medal-list')
+    details.append(summary, medalList)
+    if (!medals.length) medalList.append(element('p', uiText('No medals earned yet.'), 'hint'))
+    for (const medal of medals) {
+      const type = window.languageTrainerMedals.find(type => type.kind === medal.kind)
       const detail = element('div', '', 'word-medal-detail')
-      detail.append(element('strong', uiText(medal.kind === 'written' ? 'Written Gold' : 'Standard Gold')), element('span', dateText(medal.earnedAt), 'hint'))
-      if (source) detail.append(makeButton(uiText('Open test'), () => openLibraryTest(source.id, source.revision === medal.revision && source.gold ? 'gold' : 'standard'), 'history-retake'))
-      questionList.append(detail)
+      detail.append(renderWordMedal(medal), element('strong', uiText(type.label)))
+      medalList.append(detail)
     }
-    appendExtraInfo(questionList, w.extraInfo)
-    if (!w.questions.length) questionList.append(element('p', uiText("No saved questions for this word yet."), 'hint'))
-    for (const [questionIndex, q] of w.questions.entries())
-      questionList.append(renderStoredQuestion(w, q, questionIndex))
     const actions = element('div', '', 'actions')
     actions.append(
       iconButton(
@@ -1151,6 +1116,11 @@ function pauseAIRound () {
   return true
 }
 async function resumeAIRound () {
+  if (!pausedAI || aiSession || writeBusy || switchingLanguage) return
+  if (db) {
+    try { await refreshTestLibrary() }
+    catch (error) { storageFailure(error); return }
+  }
   if (!pausedAI || aiSession || writeBusy || switchingLanguage) return
   const draft = pausedAI
   pausedAI = null
@@ -1762,14 +1732,15 @@ async function finish () {
     accuracy(correct, answered)
   const globalReview = !!aiSession.globalReview
   const remaining = globalReview ? mistakeService.pendingMistakes(testHistory, LANGUAGE).length : 0
-  $('restartTest').hidden = globalReview && !remaining
+  const retired = !globalReview && testLibrary.some(t => t.id === aiSession.testId && t.deleted)
+  $('restartTest').hidden = retired || (globalReview && !remaining)
   $('restartTest').textContent = uiText(globalReview ? 'Continue reviewing' : 'Retake test')
   $('backToSetup').textContent = uiText(globalReview ? 'Back to Review Mistakes' : aiSession.stage === 'gold' ? 'My Tests' : 'Test setup')
   $('resultSaveStatus').textContent = globalReview
     ? remaining ? uiText('{0} words still need practice.', remaining) : uiText('All mistakes cleared!')
     : !fullAttempt
     ? saved.reviewSaved ? uiText("Mistake review saved with the original attempt. No new test was created.") : uiText("Mistake review complete. No new test was created.")
-    : saved.mastered ? uiText("{0} earned! {1} new words and {2} new medals in your dictionary.", uiText(saved.medalLabel), saved.added, saved.awarded)
+    : saved.mastered ? uiText("{0} earned! {1} new words and {2} new medals in your dictionary.", uiText(saved.medalLabel), saved.added, saved.awarded) + ' ' + uiText('The completed test has been removed from My Tests.')
     : saved.unlocked ? uiText("Gold Challenge unlocked! Try new questions for the same words.")
     : uiText("Saved to test history.")
   const goldAction = $('resultGoldAction')
@@ -1790,7 +1761,7 @@ async function finish () {
   if (saved.mastered) playCelebration()
   $('score').textContent = uiText("Exact: {0} · Correct alternatives: {1} · Acceptable: {2} · Mistakes: {3}. Completed: {4} of {5}.", correct - alternativeCount - markedCount, markedCount, alternativeCount, errors.length, answered, queue.length)
   $('mistakes').replaceChildren()
-  $('retryMistakes').hidden = globalReview || !errors.length
+  $('retryMistakes').hidden = retired || globalReview || !errors.length
   if (errors.length) {
     const title = element('h3', uiText("Words to review")),
       ul = element('ul')
@@ -1815,7 +1786,7 @@ async function finish () {
   return true
 }
 $('restartTest').addEventListener('click', () => {
-  if (!aiSession || startedAt !== null || writeBusy) return
+  if (!aiSession || startedAt !== null || writeBusy || $('restartTest').hidden) return
   if (aiSession.globalReview) {
     clearAISession()
     showTab('reviewMistakes')
@@ -1824,7 +1795,7 @@ $('restartTest').addEventListener('click', () => {
   beginAIRound(aiSession.queue)
 })
 $('retryMistakes').addEventListener('click', () => {
-  if (!aiSession || aiSession.globalReview) return
+  if (!aiSession || aiSession.globalReview || $('retryMistakes').hidden) return
   const next = errors.map(({answer, ...word}) => word)
   if (next.length && startedAt === null && !writeBusy) beginAIRound(next, false)
 })
@@ -1843,7 +1814,7 @@ $('backToSetup').addEventListener('click', () => {
   const destination = aiSession?.globalReview ? 'reviewMistakes' : aiSession?.stage === 'gold' ? 'myTests' : 'aiTraining'
   const id = aiSession?.testId
   clearAISession()
-  if (destination === 'myTests' && id) openLibraryTest(id, 'gold')
+  if (destination === 'myTests' && id && testLibrary.some(t => t.id === id && !t.deleted)) openLibraryTest(id, 'gold')
   else showTab(destination)
 })
 $('answerForm').addEventListener('submit', e => {
@@ -2050,6 +2021,11 @@ async function refreshTestLibrary (transform) {
   const result = await libraryService.mutateLibrary(db, LANGUAGE, pausedAI, transform)
   testLibrary = result.library
   testHistory = result.history
+  if (pausedAI && !pausedAI.globalReview && testLibrary.some(t => t.id === (pausedAI.testId || pausedAI.id) && t.deleted)) {
+    removeRoundCheckpoint(pausedAI.id)
+    pausedAI = null
+    renderPausedAI()
+  }
   return result
 }
 async function startLibraryAI (request, raw) {

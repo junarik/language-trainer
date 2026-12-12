@@ -131,27 +131,10 @@ main.trainer-shell {
   max-width: 1540px;
   min-width: 0;
   margin: 0 auto;
-  padding: 32px var(--dashboard-gap) 40px;
+  padding: 12px var(--dashboard-gap) 40px;
 }
 .trainer-shell .dashboard-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--dashboard-gap); }
-.trainer-shell .dashboard-panels { min-width: 0; }
-.trainer-shell .daily-sidebar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  position: static;
-  inset: auto;
-  grid-row: auto;
-  width: auto;
-  padding: 0;
-  z-index: auto;
-  min-width: 0;
-}
-.trainer-shell .daily-sidebar .card { margin: 0; }
-@media (min-width: 1300px) {
-  .trainer-shell .dashboard-layout { grid-template-columns: minmax(0, 1fr) minmax(245px, 280px); }
-  .trainer-shell .daily-sidebar { grid-template-columns: minmax(0, 1fr); }
-}
+.trainer-shell .dashboard-panels { min-width: 0; width: 100%; max-width: 1180px; margin-inline: auto; }
 /* Flat cards, restrained borders, consistent form controls. */
 .trainer-shell .card {
   background: var(--surface);
@@ -182,10 +165,8 @@ main.trainer-shell {
 .trainer-shell #aiTraining .ai-link,
 .trainer-shell #aiTraining .ai-upload { border-width: 1px; }
 .trainer-shell #wordList .lt-pos-badge { background: var(--blue-soft); color: var(--accent); border: 0; }
-.trainer-shell #dictionary .dictionary-compact-row .preview-answer { background: var(--green-soft); color: var(--green-dark); }
 @media (max-width: 900px) {
   :root { --dashboard-rail: 205px; }
-  .trainer-shell .daily-sidebar { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 700px) {
   main.trainer-shell { display: block; }
@@ -207,9 +188,10 @@ main.trainer-shell {
    statistics reappear when leaving the round or viewing its results. */
 main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) { display: block; }
 .trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .app-rail,
-.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .daily-sidebar { display: none; }
+.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .workspace-topbar { display: none; }
 .trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .app-workspace { max-width: none; padding: 0; }
 .trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .dashboard-layout { display: block; }
+.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .dashboard-panels { max-width: none; }
 .trainer-shell #testRound { display: flex; flex-direction: column; max-width: none; margin: 0; padding: 0; min-height: 100vh; min-height: 100dvh; }
 .session-topbar {
   display: flex;

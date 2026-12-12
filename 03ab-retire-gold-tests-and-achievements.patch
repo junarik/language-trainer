@@ -1,0 +1,1200 @@
+diff --git a/README.md b/README.md
+index 97b393d..8d16b2b 100644
+--- a/README.md
++++ b/README.md
+@@ -229,3 +229,8 @@ Run `node --test tests/*.test.mjs` for regression coverage, then `npm run build`
+ - Completing several tests on the same day does not increase the streak again. Yesterday's streak remains until today ends; a missed day resets the streak.
+ - The 30-day calendar in History shows completed assessment counts. The streak and calendar are derived from both existing history databases without any new storage or migration. Deleting or restoring history recalculates them.
+ - History tables retain summary rows only. Attempt snapshots, answers and review rounds remain stored and accessible through the existing test library.
++
++### Gold completion and achievements (03AB)
++
++- A perfect Gold Challenge atomically awards word medals, saves the attempt and retires the parent test with both playable queues removed. Only a non-playable identity remains in the library so history and backup recovery cannot resurrect it. Previously earned Gold tests are retired on library load.
++- History, streaks and existing word data are retained. The Dictionary displays only a word’s medals in its expanded row, and Achievements explains the supported medal types.
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index 2d28d2b..71e65c4 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -67,7 +67,6 @@ const TYPES = window.languageTrainerQuestionTypes.getQuestionTypes(IS_EN)
+ const { questionComponents, combinedPrompt, questionParts, questionPhotos } = window.languageTrainerQuestionTypes
+ const hasType = (q, type) => questionComponents(q).includes(type)
+ const questionLabel = q => questionComponents(q).map(type => TYPES[type].label).join(' + ')
+-const isHiddenQuestion = q => questionComponents(q).some(type => hiddenQuestionTypes.has(type))
+ const difficultyOf = type => TYPES[type]?.difficulty || 'easy'
+ const questionMechanic = q => q.autoMechanic || 'standard'
+ const questionDifficulty = q => (q.generated ? 'hard' : difficultyOf(q.type))
+@@ -721,6 +720,7 @@ function renderHistory () {
+       else testCell.append(element('strong', title))
+       testCell.append(element('p', uiText('Version {0}', r.savedTest.revision || 1) + (r.savedTest.stage === 'gold' ? ' · ' + uiText('Gold Challenge') : ''), 'hint'))
+     } else testCell.textContent = '—'
++    if (linkedTest?.deleted && linkedTest.gold?.awardedAt) testCell.append(element('p', uiText('Gold earned'), 'hint'))
+     if (r.answered !== r.total) testCell.append(element('p', uiText('Ended early'), 'hint'))
+     tr.append(testCell)
+     for (const [text, cls] of [
+@@ -869,37 +869,16 @@ function photoPreview (q) {
+   img.loading = 'lazy'
+   return img
+ }
+-// Read-only knowledge-base view. The persisted question stays attached to its
+-// dictionary word; mastered AI context also links to the saved test.
+-function renderStoredQuestion (w, q, questionIndex) {
+-  const preview = element('div', '', 'question-preview' + (q.enabled === false ? ' is-disabled' : ''))
+-  const content = element('div', '', 'preview-content')
+-  const heading = element('div', '', 'preview-heading')
+-  heading.append(
+-    element('span', String(questionIndex + 1).padStart(2, '0'), 'preview-number'),
+-    element('span', questionLabel(q), 'badge')
+-  )
+-  if (q.enabled === false) heading.append(element('span', uiText("Inactive"), 'hint'))
+-  if (isHiddenQuestion(q)) heading.append(element('span', uiText("Hidden type"), 'hint'))
+-  content.append(heading, element('div', combinedPrompt(q), 'preview-prompt'))
+-  for (const photo of questionPhotos(q)) content.append(photoPreview({ photo }))
+-  const accepted = answersFor(w, q)
+-  content.append(element('div', uiText("Expected answer:") + " " + accepted[0], 'preview-answer'))
+-  const formText = answerFormText(q)
+-  if (formText) content.append(element('div', uiText("Answer: {0}", q?.answerFormPreset === 'custom' ? formText : uiText(formText)), 'hint'))
+-  const marked = markedAlternatives(accepted, q.correctAlternatives)
+-  const soft = accepted.slice(1).filter(value => !marked.includes(normalize(value)))
+-  if (marked.length) content.append(element('div', uiText("Also correct:") + " " + marked.join(' / '), 'good'))
+-  if (soft.length) content.append(element('div', uiText("Acceptable alternatives:") + " " + soft.join(' / '), 'lt-alternative-text'))
+-  if (q.distractors?.length) content.append(element('div', uiText("Saved incorrect options:") + " " + q.distractors.join(' / '), 'muted'))
+-  if (q.note) content.append(element('div', uiText("Explanation:") + " " + q.note, 'preview-note'))
+-  content.append(element('div', uiText("Created:") + " " + (creationDate(q.createdAt) ? dateText(q.createdAt) : uiText("unknown")), 'hint'))
+-  if (q.sourceTestId) {
+-    const test = testLibrary.find(t => t.id === q.sourceTestId && !t.deleted)
+-    if (test) content.append(makeButton(uiText("Open test"), () => openLibraryTest(test.id), 'history-retake'))
+-  }
+-  preview.append(content)
+-  return preview
++// The dictionary is an achievement collection, not a second test library.
++function renderWordMedal (medal) {
++  const type = window.languageTrainerMedals.find(type => type.kind === medal.kind)
++  const label = uiText(type.label)
++  const mark = element('span', '', 'word-medal word-medal-' + medal.kind)
++  mark.setAttribute('role','img')
++  mark.setAttribute('aria-label',label)
++  mark.title = label
++  mark.append(element('span', type.symbol, 'word-medal-face'))
++  return mark
+ }
+ function render () {
+   const openWords = new Set(
+@@ -938,35 +917,23 @@ function render () {
+       term.append(tags)
+     }
+     const details = document.createElement('details')
+-    details.className = 'dictionary-questions'
++    details.className = 'dictionary-medals'
+     details.dataset.wordId = w.id
+     details.open = openWords.has(w.id)
+     const summary = element('summary')
+     const summaryStats = element('span', '', 'dictionary-word-stats')
+-    summaryStats.append(element('span', uiText("Questions: {0}", w.questions.length), 'dictionary-question-count'))
+-    if (Array.isArray(w.medals)) for (const medal of w.medals) {
+-      const label = uiText(medal.kind === 'written' ? 'Written Gold' : 'Standard Gold')
+-      const mark = element('span', '', 'word-medal word-medal-' + medal.kind)
+-      mark.setAttribute('role','img')
+-      mark.setAttribute('aria-label',label)
+-      mark.title = label + ' · ' + dateText(medal.earnedAt)
+-      mark.append(element('span', medal.kind === 'written' ? '✎' : '★', 'word-medal-face'))
+-      summaryStats.append(mark)
+-    }
+-    summary.append(term, summaryStats)
+-    const questionList = element('div', '', 'dictionary-question-list')
+-    details.append(summary, questionList)
+-    if (Array.isArray(w.medals)) for (const medal of w.medals) {
+-      const source = testLibrary.find(t => t.id === medal.testId && !t.deleted)
++    const medals = Array.isArray(w.medals) ? w.medals.filter(m => window.languageTrainerMedals.some(type => type.kind === m?.kind)) : []
++    for (const medal of medals) summaryStats.append(renderWordMedal(medal))
++    summary.append(term, summaryStats)
++    const medalList = element('div', '', 'dictionary-medal-list')
++    details.append(summary, medalList)
++    if (!medals.length) medalList.append(element('p', uiText('No medals earned yet.'), 'hint'))
++    for (const medal of medals) {
++      const type = window.languageTrainerMedals.find(type => type.kind === medal.kind)
+       const detail = element('div', '', 'word-medal-detail')
+-      detail.append(element('strong', uiText(medal.kind === 'written' ? 'Written Gold' : 'Standard Gold')), element('span', dateText(medal.earnedAt), 'hint'))
+-      if (source) detail.append(makeButton(uiText('Open test'), () => openLibraryTest(source.id, source.revision === medal.revision && source.gold ? 'gold' : 'standard'), 'history-retake'))
+-      questionList.append(detail)
++      detail.append(renderWordMedal(medal), element('strong', uiText(type.label)))
++      medalList.append(detail)
+     }
+-    appendExtraInfo(questionList, w.extraInfo)
+-    if (!w.questions.length) questionList.append(element('p', uiText("No saved questions for this word yet."), 'hint'))
+-    for (const [questionIndex, q] of w.questions.entries())
+-      questionList.append(renderStoredQuestion(w, q, questionIndex))
+     const actions = element('div', '', 'actions')
+     actions.append(
+       iconButton(
+@@ -1149,6 +1116,11 @@ function pauseAIRound () {
+   return true
+ }
+ async function resumeAIRound () {
++  if (!pausedAI || aiSession || writeBusy || switchingLanguage) return
++  if (db) {
++    try { await refreshTestLibrary() }
++    catch (error) { storageFailure(error); return }
++  }
+   if (!pausedAI || aiSession || writeBusy || switchingLanguage) return
+   const draft = pausedAI
+   pausedAI = null
+@@ -1760,14 +1732,15 @@ async function finish () {
+     accuracy(correct, answered)
+   const globalReview = !!aiSession.globalReview
+   const remaining = globalReview ? mistakeService.pendingMistakes(testHistory, LANGUAGE).length : 0
+-  $('restartTest').hidden = globalReview && !remaining
++  const retired = !globalReview && testLibrary.some(t => t.id === aiSession.testId && t.deleted)
++  $('restartTest').hidden = retired || (globalReview && !remaining)
+   $('restartTest').textContent = uiText(globalReview ? 'Continue reviewing' : 'Retake test')
+   $('backToSetup').textContent = uiText(globalReview ? 'Back to Review Mistakes' : aiSession.stage === 'gold' ? 'My Tests' : 'Test setup')
+   $('resultSaveStatus').textContent = globalReview
+     ? remaining ? uiText('{0} words still need practice.', remaining) : uiText('All mistakes cleared!')
+     : !fullAttempt
+     ? saved.reviewSaved ? uiText("Mistake review saved with the original attempt. No new test was created.") : uiText("Mistake review complete. No new test was created.")
+-    : saved.mastered ? uiText("{0} earned! {1} new words and {2} new medals in your dictionary.", uiText(saved.medalLabel), saved.added, saved.awarded)
++    : saved.mastered ? uiText("{0} earned! {1} new words and {2} new medals in your dictionary.", uiText(saved.medalLabel), saved.added, saved.awarded) + ' ' + uiText('The completed test has been removed from My Tests.')
+     : saved.unlocked ? uiText("Gold Challenge unlocked! Try new questions for the same words.")
+     : uiText("Saved to test history.")
+   const goldAction = $('resultGoldAction')
+@@ -1788,7 +1761,7 @@ async function finish () {
+   if (saved.mastered) playCelebration()
+   $('score').textContent = uiText("Exact: {0} · Correct alternatives: {1} · Acceptable: {2} · Mistakes: {3}. Completed: {4} of {5}.", correct - alternativeCount - markedCount, markedCount, alternativeCount, errors.length, answered, queue.length)
+   $('mistakes').replaceChildren()
+-  $('retryMistakes').hidden = globalReview || !errors.length
++  $('retryMistakes').hidden = retired || globalReview || !errors.length
+   if (errors.length) {
+     const title = element('h3', uiText("Words to review")),
+       ul = element('ul')
+@@ -1813,7 +1786,7 @@ async function finish () {
+   return true
+ }
+ $('restartTest').addEventListener('click', () => {
+-  if (!aiSession || startedAt !== null || writeBusy) return
++  if (!aiSession || startedAt !== null || writeBusy || $('restartTest').hidden) return
+   if (aiSession.globalReview) {
+     clearAISession()
+     showTab('reviewMistakes')
+@@ -1822,7 +1795,7 @@ $('restartTest').addEventListener('click', () => {
+   beginAIRound(aiSession.queue)
+ })
+ $('retryMistakes').addEventListener('click', () => {
+-  if (!aiSession || aiSession.globalReview) return
++  if (!aiSession || aiSession.globalReview || $('retryMistakes').hidden) return
+   const next = errors.map(({answer, ...word}) => word)
+   if (next.length && startedAt === null && !writeBusy) beginAIRound(next, false)
+ })
+@@ -1841,7 +1814,7 @@ $('backToSetup').addEventListener('click', () => {
+   const destination = aiSession?.globalReview ? 'reviewMistakes' : aiSession?.stage === 'gold' ? 'myTests' : 'aiTraining'
+   const id = aiSession?.testId
+   clearAISession()
+-  if (destination === 'myTests' && id) openLibraryTest(id, 'gold')
++  if (destination === 'myTests' && id && testLibrary.some(t => t.id === id && !t.deleted)) openLibraryTest(id, 'gold')
+   else showTab(destination)
+ })
+ $('answerForm').addEventListener('submit', e => {
+@@ -2048,6 +2021,11 @@ async function refreshTestLibrary (transform) {
+   const result = await libraryService.mutateLibrary(db, LANGUAGE, pausedAI, transform)
+   testLibrary = result.library
+   testHistory = result.history
++  if (pausedAI && !pausedAI.globalReview && testLibrary.some(t => t.id === (pausedAI.testId || pausedAI.id) && t.deleted)) {
++    removeRoundCheckpoint(pausedAI.id)
++    pausedAI = null
++    renderPausedAI()
++  }
+   return result
+ }
+ async function startLibraryAI (request, raw) {
+diff --git a/src/App.jsx b/src/App.jsx
+index 62f455b..b52718a 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -5,6 +5,7 @@ import Navigation from "./components/Navigation.jsx";
+ import StreakPopover from "./components/StreakPopover.jsx";
+ 
+ 
++import Achievements from "./pages/Achievements.jsx";
+ import Dictionary from "./pages/Dictionary.jsx";
+ import TrainingSession from "./components/TrainingSession.jsx";
+ import AITraining from "./pages/AITraining.jsx";
+@@ -48,6 +49,7 @@ export default class App extends React.Component {
+                 </header>
+                 {navigationPages.filter(page => page.placeholder).map(page => <DevelopmentPage key={page.id} page={page} />)}
+                 <Dictionary />
++                <Achievements />
+                 <AITraining />
+                 <TrainingSession />
+                 <MyTests />
+diff --git a/src/components/training/GoldChallenge.jsx b/src/components/training/GoldChallenge.jsx
+index fc94dc1..e268d18 100644
+--- a/src/components/training/GoldChallenge.jsx
++++ b/src/components/training/GoldChallenge.jsx
+@@ -15,7 +15,7 @@ export function GoldMedal({locked=false}) {
+ export function GoldSwitch({item,onOpen,selected=false}) {
+   const unlocked=!!item.test.gold;
+   return <button type="button" className={`gold-switch ${unlocked?'unlocked':'locked'}`} onClick={onOpen} disabled={!unlocked} aria-pressed={unlocked?selected:undefined} title={uiText(unlocked?'Open Gold Challenge':'Get 100% in the original test to unlock Gold Challenge.')}>
+-    <GoldMedal locked={!unlocked}/><span><strong>{uiText('Gold Challenge')}</strong><small>{uiText(item.mastered?'Gold earned':unlocked?'Unlocked':'Locked')}</small></span>
++    <GoldMedal locked={!unlocked}/><span><strong>{uiText('Gold Challenge')}</strong><small>{uiText(unlocked?'Unlocked':'Locked')}</small></span>
+   </button>;
+ }
+ export default function GoldChallenge({item,blocked,busy,run,onPractice,onReview,mutate}) {
+@@ -50,9 +50,9 @@ export default function GoldChallenge({item,blocked,busy,run,onPractice,onReview
+   const disabled=busy||blocked||test.archived;
+   const resume=item.goldPending;
+   return <section className="gold-challenge-panel library-enter">
+-    <div className="gold-challenge-hero"><div><p className="gold-kicker">{uiText(item.mastered?'Gold earned':'Gold Challenge')}</p><h3>{uiText(item.mastered?'Your achievement':'Prove your knowledge')}</h3><p>{uiText('Same words. New questions. Earn a medal for every word with a perfect result.')}</p></div><GoldMedal/></div>
+-    <div className="gold-challenge-stats"><div><strong>{test.queue.length}</strong><span>{uiText('Questions')}</span></div><div><strong>{item.goldAttempts}</strong><span>{uiText('Full attempts')}</span></div><div><strong>{item.goldBest===null?(item.mastered?'100%':'—'):`${item.goldBest}%`}</strong><span>{uiText('Best result')}</span></div></div>
+-    <p className="gold-reward-note">{uiText('Reward: {0}',uiText(medalLabel(medalKind(test.queue))))}</p>
++    <div className="gold-challenge-hero"><div><p className="gold-kicker">{uiText('Gold Challenge')}</p><h3>{uiText('Prove your knowledge')}</h3><p>{uiText('Same words. New questions. Earn a medal for every word with a perfect result.')}</p></div><GoldMedal/></div>
++    <div className="gold-challenge-stats"><div><strong>{test.queue.length}</strong><span>{uiText('Questions')}</span></div><div><strong>{item.goldAttempts}</strong><span>{uiText('Full attempts')}</span></div><div><strong>{item.goldBest===null?'—':`${item.goldBest}%`}</strong><span>{uiText('Best result')}</span></div></div>
++    <p className="gold-reward-note">{uiText('Reward: {0}',uiText(medalLabel(medalKind(test.queue))))}<br/>{uiText('After a perfect Gold Challenge, this test is removed from My Tests. Your medals and history remain.')}</p>
+     <div className="library-actions">
+       <button type="button" className="gold-primary" disabled={busy||test.archived||(blocked&&!resume)} onClick={test.gold.queue?onPractice:()=>{generate().catch(error=>run(()=>{throw error;}));}}>{uiText(generating?'Generating new questions…':resume?'Resume Gold Challenge':test.gold.queue?'Practice Gold Challenge':'Start Gold Challenge')} →</button>
+       {generating&&<button type="button" onClick={()=>controller.current?.abort()}>{uiText('Cancel')}</button>}
+diff --git a/src/components/training/gold-challenge.css b/src/components/training/gold-challenge.css
+index 7690ac4..21a3521 100644
+--- a/src/components/training/gold-challenge.css
++++ b/src/components/training/gold-challenge.css
+@@ -39,6 +39,7 @@
+ .word-medal-face {width:26px;height:26px;margin-top:-7px;display:grid;place-items:center;border:1px solid #b78a35;border-radius:50%;background:radial-gradient(circle,#fff2bd 0 55%,#d1a342 57%,#f2d578 75%,#c1943f 100%);font-size:16px;font-weight:700;line-height:1;}
+ .word-medal-detail {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;padding:8px 10px;background:#fffbef;border:1px solid #ede1bd;border-radius:8px;}
+ .word-medal-detail strong {color:#805e22;}
++.word-medal-detail .word-medal {margin-right:4px;}
+ .gold-reward:not([hidden]) {display:grid;justify-items:center;gap:7px;padding:24px;margin:12px 0;border-radius:15px;border:1px solid #e3c67d;background:linear-gradient(130deg,#edf3ff,#fff8df);text-align:center;animation:gold-arrive .6s ease-out both;}
+ .gold-reward h3,.gold-reward p {margin:0;}.gold-reward h3 {font-size:27px;color:#805e22;}
+ .reward-medal {transform:scale(2.4);margin:26px 0;animation:gold-medal-reward .65s ease-out both;}
+diff --git a/src/dashboard.css b/src/dashboard.css
+index 1ba0689..87b54d0 100644
+--- a/src/dashboard.css
++++ b/src/dashboard.css
+@@ -165,7 +165,6 @@ main.trainer-shell {
+ .trainer-shell #aiTraining .ai-link,
+ .trainer-shell #aiTraining .ai-upload { border-width: 1px; }
+ .trainer-shell #wordList .lt-pos-badge { background: var(--blue-soft); color: var(--accent); border: 0; }
+-.trainer-shell #dictionary .dictionary-compact-row .preview-answer { background: var(--green-soft); color: var(--green-dark); }
+ @media (max-width: 900px) {
+   :root { --dashboard-rail: 205px; }
+ }
+diff --git a/src/i18n/de.js b/src/i18n/de.js
+index 1c422f0..5fba575 100644
+--- a/src/i18n/de.js
++++ b/src/i18n/de.js
+@@ -705,4 +705,14 @@ export default Object.freeze({
+   "Complete the Gold Challenge with 100% to add words and medals to your dictionary.": "Schließe die Gold-Challenge mit 100 % ab, um Wörter und Medaillen zu deinem Wörterbuch hinzuzufügen.",
+   "Complete the original test with 100% exact answers, then earn Gold with a perfect result on new questions.": "Schließe den ursprünglichen Test mit 100 % exakten Antworten ab und verdiene dann Gold mit einem perfekten Ergebnis bei neuen Fragen.",
+   "Invalid word medals.": "Ungültige Wortmedaillen.",
++  "Achievements": "Erfolge",
++  "Discover the medals you can earn for your vocabulary.": "Entdecke die Medaillen, die du für deinen Wortschatz verdienen kannst.",
++  "Complete Standard Practice with 100% exact answers, then complete its Gold Challenge with 100% on new questions.": "Schließe Standardübungen mit 100 % exakten Antworten ab und bestehe die Gold-Challenge mit 100 % bei neuen Fragen.",
++  "Complete Written Recall with 100% exact answers, then complete its Gold Challenge with 100% typed answers on new questions.": "Schließe die schriftliche Abfrage mit 100 % exakten Antworten ab und bestehe die Gold-Challenge mit 100 % korrekt eingegebenen Antworten auf neue Fragen.",
++  "Your medals stay with your words": "Deine Medaillen bleiben bei deinen Wörtern",
++  "Each word can earn one medal of each type. Completing a Gold Challenge removes the test, not your medals or learning history.": "Jedes Wort kann eine Medaille pro Typ erhalten. Nach einer bestandenen Gold-Challenge wird der Test entfernt, nicht deine Medaillen oder dein Lernverlauf.",
++  "After a perfect Gold Challenge, this test is removed from My Tests. Your medals and history remain.": "Nach einer perfekten Gold-Challenge wird dieser Test aus „Meine Tests“ entfernt. Deine Medaillen und dein Verlauf bleiben erhalten.",
++  "No medals earned yet.": "Noch keine Medaillen verdient.",
++  "Your learning attempts. Newest first.": "Deine Lernversuche. Neueste zuerst.",
++  "The completed test has been removed from My Tests.": "Der abgeschlossene Test wurde aus „Meine Tests“ entfernt.",
+ });
+diff --git a/src/i18n/uk.js b/src/i18n/uk.js
+index e8161b9..3c6260b 100644
+--- a/src/i18n/uk.js
++++ b/src/i18n/uk.js
+@@ -705,4 +705,14 @@ export default Object.freeze({
+   "Complete the Gold Challenge with 100% to add words and medals to your dictionary.": "Пройди золоте випробування на 100%, щоб додати слова й медалі до словника.",
+   "Complete the original test with 100% exact answers, then earn Gold with a perfect result on new questions.": "Пройди оригінальний тест на 100% точних відповідей, а потім здобудь золото за ідеальний результат на нових запитаннях.",
+   "Invalid word medals.": "Некоректні медалі слів.",
++  "Achievements": "Досягнення",
++  "Discover the medals you can earn for your vocabulary.": "Дізнайся, які медалі можна отримати за вивчення слів.",
++  "Complete Standard Practice with 100% exact answers, then complete its Gold Challenge with 100% on new questions.": "Пройди стандартний тест на 100% точних відповідей, а потім золоте випробування з новими запитаннями на 100%.",
++  "Complete Written Recall with 100% exact answers, then complete its Gold Challenge with 100% typed answers on new questions.": "Пройди письмове пригадування на 100% точних відповідей, а потім дай 100% правильних письмових відповідей на нові запитання золотого випробування.",
++  "Your medals stay with your words": "Твої медалі залишаються зі словами",
++  "Each word can earn one medal of each type. Completing a Gold Challenge removes the test, not your medals or learning history.": "Кожне слово може отримати одну медаль кожного типу. Після успішного золотого випробування тест видаляється, а медалі та історія навчання зберігаються.",
++  "After a perfect Gold Challenge, this test is removed from My Tests. Your medals and history remain.": "Після золотого випробування на 100% цей тест зникне з «Моїх тестів». Медалі та історія залишаться.",
++  "No medals earned yet.": "Медалей ще немає.",
++  "Your learning attempts. Newest first.": "Твої спроби навчання. Найновіші — першими.",
++  "The completed test has been removed from My Tests.": "Завершений тест видалено з «Моїх тестів».",
+ });
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+index 01b2452..73c9865 100644
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -1,3 +1,4 @@
++import { MEDAL_TYPES } from "./services/goldMastery.js";
+ import * as learningStreak from "./services/learningStreak.js";
+ import { navigationPageIds } from "./services/navigationPages.js";
+ import * as studyLanguage from "./services/studyLanguage.js";
+@@ -22,6 +23,7 @@ export function loadLegacy() {
+   window.languageTrainerTestLibrary = aiTestLibrary;
+   window.languageTrainerMistakes = mistakeReview;
+   window.languageTrainerStreak = learningStreak;
++  window.languageTrainerMedals = MEDAL_TYPES;
+   window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords, questionComponents, combinedPrompt, questionParts, questionPhotos });
+   if (!loading) {
+     loading = (async () => {
+@@ -35,7 +37,7 @@ export function loadLegacy() {
+           legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
+           legacyUrl.searchParams.set('i18n', '1');
+           legacyUrl.searchParams.set('settingsPages', '4');
+-          legacyUrl.searchParams.set('testLibrary', '5');
++          legacyUrl.searchParams.set('testLibrary', '6');
+           legacyUrl.searchParams.set('streakUI', '2');
+           legacyUrl.searchParams.set('mistakeReview', '1');
+           script.src = legacyUrl.href;
+diff --git a/src/pages/Achievements.jsx b/src/pages/Achievements.jsx
+new file mode 100644
+index 0000000..8349d3b
+--- /dev/null
++++ b/src/pages/Achievements.jsx
+@@ -0,0 +1,26 @@
++import React from 'react';
++import { uiText } from '../i18n/index.js';
++import { MEDAL_TYPES } from '../services/goldMastery.js';
++import './achievements.css';
++
++export default function Achievements() {
++  return <section id="achievements" role="tabpanel" aria-labelledby="achievementsTab" hidden>
++    <header className="achievements-hero">
++      <div><h2 className="workspace-page-title">{uiText('Achievements')}</h2><p>{uiText('Discover the medals you can earn for your vocabulary.')}</p></div>
++      <svg viewBox="0 0 128 100" className="achievements-art" aria-hidden="true">
++        <ellipse cx="65" cy="90" rx="41" ry="6" fill="#dbe8ed"/>
++        <path d="M38 43L24 86l19-9 10 11 15-42M61 43l12 45 12-11 20 9-16-43" fill="#527bb9"/>
++        <circle cx="64" cy="36" r="29" fill="#e2b64f"/><circle cx="64" cy="36" r="23" fill="#fff1c4" stroke="#c69b42" strokeWidth="2"/>
++        <path d="M64 17l6 12 13 2-10 9 2 13-11-6-12 6 2-13-9-9 13-2z" fill="#c79a39"/>
++        <path d="M15 19v12m-6-6h12M111 48v12m-6-6h12" stroke="#159889" strokeWidth="2.5" strokeLinecap="round"/>
++      </svg>
++    </header>
++    <div className="achievement-grid">
++      {MEDAL_TYPES.map(type => <article key={type.kind} className={`achievement-card achievement-${type.kind}`}>
++        <span className={`word-medal word-medal-${type.kind} achievement-medal`} aria-hidden="true"><span className="word-medal-face">{type.symbol}</span></span>
++        <div><p className="achievement-mode">{uiText(type.mode)}</p><h3>{uiText(type.label)}</h3><p>{uiText(type.description)}</p></div>
++      </article>)}
++    </div>
++    <div className="card achievement-info"><h3>{uiText('Your medals stay with your words')}</h3><p>{uiText('Each word can earn one medal of each type. Completing a Gold Challenge removes the test, not your medals or learning history.')}</p><button type="button" className="primary" onClick={()=>window.languageTrainer?.showTab('dictionary')}>{uiText('View my dictionary')} →</button></div>
++  </section>;
++}
+diff --git a/src/pages/History.jsx b/src/pages/History.jsx
+index 490cb24..c802425 100644
+--- a/src/pages/History.jsx
++++ b/src/pages/History.jsx
+@@ -12,7 +12,7 @@ export default function History() {
+         <div className="list-head">
+           <h2>{uiText("Test history")}</h2>
+         </div>
+-        <p className="muted">{uiText("Retake a saved AI test at any time. Newest attempts first.")}</p>
++        <p className="muted">{uiText("Your learning attempts. Newest first.")}</p>
+         <div className="history-summary">
+           <div className="history-stat">
+             <strong id="historyCount">0</strong>
+diff --git a/src/pages/MyTests.jsx b/src/pages/MyTests.jsx
+index b5197f0..b1a1243 100644
+--- a/src/pages/MyTests.jsx
++++ b/src/pages/MyTests.jsx
+@@ -9,7 +9,7 @@ import './my-tests.css';
+ 
+ const date = value => new Date(value).toLocaleDateString(uiLocale,{day:'numeric',month:'short',year:'numeric'});
+ const lines = value => value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+-const statusClass = status => ({'Mastered':'mastered','In progress':'progress','Archived':'archived','Needs practice':'practice','New':'new'}[status]);
++const statusClass = status => ({'In progress':'progress','Archived':'archived','Needs practice':'practice','New':'new'}[status]);
+ const modes = test => [...new Set(test.queue.map(w=>w.q.autoMechanic))];
+ const testType = test => modes(test).length>1 ? uiText('Multiple choice + answer tiles') : AI_MODES[modes(test)[0]];
+ function LibraryArt({empty=false}) {
+@@ -130,7 +130,7 @@ export default function MyTests() {
+     {error&&<div role="alert" className="library-error">{error}<button type="button" onClick={()=>{setError('');refresh();}}>{uiText('Try again')}</button></div>}
+     {selectedItem?<TestDetail key={selectedItem.test.id} item={selectedItem} mode={mode} onMode={setMode} back={()=>{setSelected(null);setMode('standard');setError('');}} onPractice={()=>practice(selectedItem)} onReview={()=>run(()=>window.languageTrainer.reviewLibraryMistakes(selectedItem.test.id))} onGoldPractice={()=>practice(selectedItem,'gold')} onGoldReview={()=>run(()=>window.languageTrainer.reviewLibraryMistakes(selectedItem.test.id,'gold'))} mutate={mutate} run={run} busy={busy} blocked={blocked}/>:<>
+       <header className="library-hero"><div><h2 className="workspace-page-title">{uiText('My Tests')}</h2><p>{uiText('Manage and practice your saved tests.')}</p><button className="primary" type="button" disabled={busy} onClick={()=>window.languageTrainer.showTab('aiTraining')}>+ {uiText('Create AI test')}</button></div><LibraryArt/></header>
+-      <div className="library-filters"><input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={uiText('Search tests…')} aria-label={uiText('Search tests…')}/><select value={type} onChange={e=>setType(e.target.value)} aria-label={uiText('Test type')}>{[['all',uiText('All types')],['standard',AI_MODES.standard],['tiles',AI_MODES.tiles],['typed',AI_MODES.typed],['mixed',uiText('Multiple choice + answer tiles')]].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select><select value={status} onChange={e=>setStatus(e.target.value)} aria-label={uiText('Test status')}>{[['active',uiText('Active tests')],['all',uiText('All statuses')],...['New','In progress','Needs practice','Mastered','Archived'].map(s=>[s,uiText(s)])].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></div>
++      <div className="library-filters"><input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={uiText('Search tests…')} aria-label={uiText('Search tests…')}/><select value={type} onChange={e=>setType(e.target.value)} aria-label={uiText('Test type')}>{[['all',uiText('All types')],['standard',AI_MODES.standard],['tiles',AI_MODES.tiles],['typed',AI_MODES.typed],['mixed',uiText('Multiple choice + answer tiles')]].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select><select value={status} onChange={e=>setStatus(e.target.value)} aria-label={uiText('Test status')}>{[['active',uiText('Active tests')],['all',uiText('All statuses')],...['New','In progress','Needs practice','Archived'].map(s=>[s,uiText(s)])].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></div>
+       {!data?(!error&&<p role="status" className="muted">{uiText('Loading tests…')}</p>):items.length?<div className="library-grid">{items.map(item=><TestCard key={item.test.id} item={item} onOpen={()=>{setSelected(item.test.id);setMode('standard');}} onGold={()=>{setSelected(item.test.id);setMode('gold');}} onPractice={()=>practice(item,item.goldPending?'gold':'standard')} disabled={blocked} busy={busy}/>)}</div>:<div className="card library-empty"><LibraryArt empty/><h2>{uiText(data.items.length?'No matching tests.':'Your test library is empty.')}</h2><p className="muted">{uiText(data.items.length?'Try changing your search or filters.':'Create an AI test to start building your library.')}</p><button type="button" onClick={()=>{if(data.items.length){setSearch('');setStatus('all');setType('all');}else window.languageTrainer.showTab('aiTraining');}}>{uiText(data.items.length?'Clear filters':'Create AI test')} →</button></div>}
+     </>}
+   </section>;
+diff --git a/src/pages/achievements.css b/src/pages/achievements.css
+new file mode 100644
+index 0000000..62becc1
+--- /dev/null
++++ b/src/pages/achievements.css
+@@ -0,0 +1,17 @@
++#achievementsTab { --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='6'/%3E%3Cpath d='M8 13l-2 9 6-4 6 4-2-9M12 5l1 2 2 .3-1.5 1.5.4 2.2-1.9-1-2 1 .4-2.2L9 7.3l2-.3z'/%3E%3C/svg%3E"); }
++.achievements-hero {display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:20px;}
++.achievements-hero p {color:var(--muted);margin:8px 0;}
++.achievements-art {width:112px;flex:none;}
++.achievement-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;}
++.achievement-card {display:flex;gap:20px;align-items:center;padding:24px;border:1px solid #e8d8ae;border-radius:16px;background:linear-gradient(145deg,#fffdf5,#fff4d6);animation:achievement-enter .35s ease-out both;transition:box-shadow .2s,transform .2s;}
++.achievement-card.achievement-written {background:linear-gradient(145deg,#fbfaff,#eee9fa);border-color:#e2d9f1;animation-delay:.06s;}
++.achievement-card:hover {transform:translateY(-2px);box-shadow:0 6px 20px #3341550c;}
++.achievement-card .achievement-medal {transform:scale(1.65);margin:14px;}
++.achievement-card h3 {margin:4px 0 8px;font-size:20px;color:var(--ink);}
++.achievement-card p {margin:0;line-height:1.55;}
++.achievement-mode {font-size:12px;font-weight:700;color:var(--muted);}
++.achievement-info {margin-top:16px;animation:achievement-enter .4s ease-out both;}
++.achievement-info p {color:var(--muted);line-height:1.55;}
++@keyframes achievement-enter {from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:translateY(0);}}
++@media(max-width:720px){.achievement-grid{grid-template-columns:1fr;}.achievement-card{padding:18px;}.achievements-art{width:80px;}}
++@media(prefers-reduced-motion:reduce){.achievement-card,.achievement-info{animation:none;transition:none;}.achievement-card:hover{transform:none;}}
+diff --git a/src/pages/my-tests.css b/src/pages/my-tests.css
+index f3e8ccd..3b6c2a8 100644
+--- a/src/pages/my-tests.css
++++ b/src/pages/my-tests.css
+@@ -13,7 +13,7 @@
+ .library-card:hover { border-color:#b9d8d1; box-shadow:0 5px 16px #173d3610; transform:translateY(-2px); }
+ .library-card-top { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+ .library-status { display:inline-flex; align-items:center; font-size:11px; font-weight:700; padding:5px 10px; border-radius:99px; background:#e9f2f7; color:#35617a; }
+-.library-status.mastered { background:#dff4e7;color:#216b46; }.library-status.progress { background:#e0f2ee;color:#086b61; }.library-status.practice { background:#fff0d6;color:#815b13; }.library-status.archived { background:#eceff1;color:#58646b; }
++.library-status.progress { background:#e0f2ee;color:#086b61; }.library-status.practice { background:#fff0d6;color:#815b13; }.library-status.archived { background:#eceff1;color:#58646b; }
+ .library-date { font-size:11px; color:#68747b; }
+ .test-library .library-title { padding:0; border:0; background:transparent; min-height:0; font-size:19px; font-weight:750; line-height:1.35; text-align:left; color:#16232b; overflow-wrap:anywhere; box-shadow:none; }
+ .library-title:hover { color:#087e72; }.library-caption { margin:0; font-size:13px; }
+diff --git a/src/services/aiTestLibrary.js b/src/services/aiTestLibrary.js
+index 8924c97..4ff19f2 100644
+--- a/src/services/aiTestLibrary.js
++++ b/src/services/aiTestLibrary.js
+@@ -4,7 +4,7 @@ import { uiText } from '../i18n/index.js';
+ 
+ // A separate key in the existing dictionary object store. Attempts are immutable
+ // snapshots, not the source of truth for editable tests. No DB version upgrade.
+-import { LIBRARY_KEY, stageOf, freshGoldQueue, medalKind } from './goldMastery.js';
++import { LIBRARY_KEY, stageOf, freshGoldQueue, medalKind, retireGoldTest } from './goldMastery.js';
+ export { LIBRARY_KEY };
+ const fail = message => { throw new Error(uiText(message)); };
+ const clone = value => JSON.parse(JSON.stringify(value));
+@@ -24,7 +24,11 @@ function validGold(test) {
+ export function validLibrary(library, language) {
+   const ids = new Set();
+   return Array.isArray(library) && library.every(test => {
+-    if (!validSavedTest(test,language) || stageOf(test) !== 'standard' || !validGold(test) || ids.has(test.id) || !text(test.title,120) || !date(test.createdAt) || !date(test.updatedAt) ||
++    // Completed tests have no playable queues; older full tombstones remain valid.
++    const retired = test?.deleted === true && test.queue === undefined && test.gold && test.gold.queue === undefined &&
++      test.version === 1 && test.stage === undefined && ['en','de'].includes(language) && test.language === language && text(test.id, Number.MAX_SAFE_INTEGER) &&
++      date(test.gold.unlockedAt) && date(test.gold.awardedAt) && Date.parse(test.gold.awardedAt) >= Date.parse(test.gold.unlockedAt);
++    if ((!retired && (!validSavedTest(test,language) || !validGold(test))) || stageOf(test) !== 'standard' || ids.has(test.id) || !text(test.title,120) || !date(test.createdAt) || !date(test.updatedAt) ||
+         !Number.isSafeInteger(test.revision) || test.revision < 1 || !Number.isSafeInteger(test.change) || test.change < 1 ||
+         !Array.isArray(test.tags) || test.tags.length > 20 || !test.tags.every(tag=>text(tag,50)) || typeof test.archived !== 'boolean' || typeof test.deleted !== 'boolean') return false;
+     ids.add(test.id); return true;
+@@ -59,6 +63,10 @@ export function migrateLibrary(library, history, language, paused = null) {
+   // Older full perfect attempts unlock the current revision, but do not grant
+   // retroactive medals or invent a new challenge. Keep deletion tombstones.
+   return next.map(test => {
++    if (test.gold?.awardedAt) {
++      if (test.deleted && test.queue === undefined) return test;
++      return retireGoldTest({...test,change:test.change+1,updatedAt:test.gold.awardedAt});
++    }
+     if (test.deleted || test.gold) return test;
+     const perfect = history.filter(r => replayable(r,language) && stageOf(r.savedTest)==='standard' &&
+       r.savedTest.id===test.id && revision(r.savedTest)===test.revision && sameTestQueue(r.savedTest.queue,test.queue) && perfectFullAttempt(r))
+@@ -101,9 +109,8 @@ export function summarizeTest(test, history, paused) {
+   const completed = current.filter(fullCompletion);
+   const best = completed.length ? Math.max(...completed.map(r=>Math.round(r.correct/r.total*100))) : null;
+   const goldCompleted = attempts.filter(r=>stageOf(r.savedTest)==='gold' && revision(r.savedTest)===test.revision && sameTestQueue(r.savedTest.queue,test.gold?.queue) && fullCompletion(r));
+-  const mastered = !!test.gold?.awardedAt;
+   const pending = paused && (paused.testId || paused.id)===test.id;
+-  return {test,attempts:attempts.map(r=>({...r,reviewRounds:reviewRoundsFor(r,history,test.language)})),completed:completed.length,best,mastered,pending:!!pending,goldPending:!!pending && paused.testStage==='gold',goldBest:goldCompleted.length ? Math.max(...goldCompleted.map(r=>Math.round(r.correct/r.total*100))) : null,goldAttempts:goldCompleted.length,canReviewGold:!!latestReviewableAttempt(test,history,'gold'),canReview:!!latestReviewableAttempt(test,history),status:test.archived?'Archived':pending?'In progress':mastered?'Mastered':attempts.length?'Needs practice':'New'};
++  return {test,attempts:attempts.map(r=>({...r,reviewRounds:reviewRoundsFor(r,history,test.language)})),completed:completed.length,best,pending:!!pending,goldPending:!!pending && paused.testStage==='gold',goldBest:goldCompleted.length ? Math.max(...goldCompleted.map(r=>Math.round(r.correct/r.total*100))) : null,goldAttempts:goldCompleted.length,canReviewGold:!!latestReviewableAttempt(test,history,'gold'),canReview:!!latestReviewableAttempt(test,history),status:test.archived?'Archived':pending?'In progress':attempts.length?'Needs practice':'New'};
+ }
+ export function updateLibrary(library, id, change, action, paused, now = new Date().toISOString()) {
+   const index = library.findIndex(t=>t.id===id && !t.deleted), test = library[index];
+diff --git a/src/services/goldMastery.js b/src/services/goldMastery.js
+index cec76ff..259b054 100644
+--- a/src/services/goldMastery.js
++++ b/src/services/goldMastery.js
+@@ -2,7 +2,17 @@
+ export const LIBRARY_KEY = 'ai-test-library-v1';
+ export const stageOf = snapshot => snapshot?.stage === 'gold' ? 'gold' : 'standard';
+ export const medalKind = queue => queue.every(w => w.q.autoMechanic === 'typed') ? 'written' : 'standard';
+-export const medalLabel = kind => kind === 'written' ? 'Written Gold' : 'Standard Gold';
++export const MEDAL_TYPES = Object.freeze([
++  Object.freeze({kind:'standard', label:'Standard Gold', symbol:'★', mode:'Standard Practice', description:'Complete Standard Practice with 100% exact answers, then complete its Gold Challenge with 100% on new questions.'}),
++  Object.freeze({kind:'written', label:'Written Gold', symbol:'✎', mode:'Written Recall', description:'Complete Written Recall with 100% exact answers, then complete its Gold Challenge with 100% typed answers on new questions.'}),
++]);
++export const medalLabel = kind => MEDAL_TYPES.find(m => m.kind === kind)?.label;
++// Keep only a non-playable identity for history and backup recovery. The
++// historical attempts retain their own immutable snapshots.
++export function retireGoldTest(test) {
++  const {queue, gold, ...metadata} = test;
++  return {...metadata, deleted:true, gold:{unlockedAt:gold.unlockedAt, awardedAt:gold.awardedAt}};
++}
+ const termKey = value => value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+ const date = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
+ const promptKey = value => termKey(value).replace(/[\p{P}\p{S}]/gu, '').replace(/\s+/gu, ' ').trim();
+@@ -16,9 +26,9 @@ export function freshGoldQueue(original, gold) {
+   });
+ }
+ export function validMedals(medals) {
+-  return medals === undefined || (Array.isArray(medals) && medals.length <= 2 &&
++  return medals === undefined || (Array.isArray(medals) && medals.length <= MEDAL_TYPES.length &&
+     new Set(medals.map(m => m?.kind)).size === medals.length && medals.every(m => m &&
+-      ['standard','written'].includes(m.kind) && date(m.earnedAt) && typeof m.testId === 'string' && !!m.testId &&
++      MEDAL_TYPES.some(type => type.kind === m.kind) && date(m.earnedAt) && typeof m.testId === 'string' && !!m.testId &&
+       Number.isSafeInteger(m.revision) && m.revision > 0));
+ }
+ const parts = ['verb','noun','adjective','adverb','pronoun','preposition','conjunction','determiner','numeral','interjection','phrase','other'];
+diff --git a/src/services/navigationPages.js b/src/services/navigationPages.js
+index d90507a..76988fb 100644
+--- a/src/services/navigationPages.js
++++ b/src/services/navigationPages.js
+@@ -1,6 +1,6 @@
+ // Shared page registry: labels are English translation keys, IDs are stable.
+ export const navigationGroups = [
+-  { label: 'Overview', pages: [{ id: 'dashboard', label: 'Dashboard', placeholder: true }] },
++  { label: 'Overview', pages: [{ id: 'dashboard', label: 'Dashboard', placeholder: true }, { id: 'achievements', label: 'Achievements' }] },
+   { label: 'Learn', pages: [
+     { id: 'aiLessons', label: 'AI Lessons', placeholder: true },
+     { id: 'aiTraining', label: 'AI Training' },
+diff --git a/src/services/savedAITests.js b/src/services/savedAITests.js
+index d84865f..d5db72d 100644
+--- a/src/services/savedAITests.js
++++ b/src/services/savedAITests.js
+@@ -1,4 +1,4 @@
+-import { LIBRARY_KEY, stageOf, freshGoldQueue, awardWordMedals, medalKind, medalLabel } from './goldMastery.js';
++import { LIBRARY_KEY, stageOf, freshGoldQueue, awardWordMedals, medalKind, medalLabel, retireGoldTest } from './goldMastery.js';
+ 
+ // A test is identified independently of its attempts. Keep a complete snapshot
+ // in history so replay and learning-data backups need no new IndexedDB store.
+@@ -100,7 +100,11 @@ export function planSavedAttempt(history, words, record, language, library = [])
+     return {...base, history:history.map(r => r.id === parent.id ? updated : r), recordToWrite:updated, reviewSaved:true};
+   }
+   const progress = progressGold(library,record,language);
+-  const libraryToWrite = progress ? library.map(t => t.id === progress.test.id ? {...t,gold:progress.gold,change:t.change+1,updatedAt:record.finishedAt} : t) : null;
++  const libraryToWrite = progress ? library.map(t => {
++    if (t.id !== progress.test.id) return t;
++    const next = {...t,gold:progress.gold,change:t.change+1,updatedAt:record.finishedAt};
++    return progress.mastered ? retireGoldTest(next) : next;
++  }) : null;
+   const merged = progress?.mastered ? {...awardWordMedals(words,progress.test,record.finishedAt),medalLabel:medalLabel(medalKind(progress.test.queue))} : {};
+   return {...base, history:[...history,record], ...merged, unlocked:!!progress?.unlocked, mastered:!!progress?.mastered, libraryToWrite, recordToWrite:record};
+ }
+@@ -124,7 +128,7 @@ export function commitSavedAttempt(db, record, language) {
+         if (libraryToWrite) dictionaryStore.put(libraryToWrite, LIBRARY_KEY);
+         if (recordToWrite) historyStore.put(recordToWrite);
+         if (planned.changed) dictionaryStore.put({...state, words:planned.words},'current');
+-        result = {...planned, ...(libraryToWrite ? {library:libraryToWrite} : {})};
++        result = {...planned, ...((libraryToWrite || l.result) ? {library:libraryToWrite || l.result} : {})};
+       } catch (error) { failure = error; tx.abort(); }
+     };
+     h.onsuccess = d.onsuccess = l.onsuccess = completeRead;
+diff --git a/src/styles.css b/src/styles.css
+index 4dc1842..7a8dadd 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -184,11 +184,6 @@ textarea {
+ #questionType {
+   margin-bottom: 8px;
+ }
+-.question-preview {
+-  margin: 7px 0;
+-  font-size: 14px;
+-  white-space: pre-wrap;
+-}
+ .word details {
+   min-width: 0;
+ }
+@@ -430,29 +425,6 @@ nav {
+   font-size: 12px;
+   margin: 0 0 12px;
+ }
+-.question-preview {
+-  display: grid;
+-  grid-template-columns: minmax(0, 1fr);
+-  gap: 9px;
+-  align-items: start;
+-  border-bottom: 1px solid #e8edf3;
+-  padding: 7px 0;
+-  margin: 0;
+-}
+-.question-preview:last-child {
+-  border-bottom: 0;
+-}
+-.question-preview .preview-content {
+-  min-width: 0;
+-  overflow-wrap: anywhere;
+-}
+-.question-preview.is-disabled .preview-content {
+-  color: var(--muted);
+-}
+-.question-preview.is-disabled .badge {
+-  background: #f0f2f5;
+-  color: #64748b;
+-}
+ .word details[open] {
+   align-self: start;
+ }
+@@ -787,13 +759,6 @@ summary {
+   border-radius: 7px;
+   color: var(--accent);
+ }
+-.question-preview {
+-  border-color: var(--line);
+-}
+-.question-preview.is-disabled .badge {
+-  background: #e9ece8;
+-  color: var(--muted);
+-}
+ .danger,
+ .bad {
+   color: var(--red);
+@@ -1615,8 +1580,8 @@ nav {
+ #dictionary #wordList > .word > :first-child { min-width: 0; padding-top: 5px; }
+ #dictionary #wordList > .word > :first-child > strong { font-size: 15px; line-height: 1.4; }
+ #dictionary #wordList > .word > .actions { padding-top: 4px; flex-wrap: nowrap; }
+-#dictionary .word .dictionary-questions,
+-#dictionary .word .dictionary-questions[open] {
++#dictionary .word .dictionary-medals,
++#dictionary .word .dictionary-medals[open] {
+   min-width: 0;
+   width: 100%;
+   align-self: start;
+@@ -1626,8 +1591,8 @@ nav {
+   background: #f8faf6;
+   transition: background-color 200ms ease, border-color 200ms ease;
+ }
+-#dictionary .word .dictionary-questions[open] { background: #f1f6ee; border-color: #c9dbc1; }
+-#dictionary .dictionary-questions > summary {
++#dictionary .word .dictionary-medals[open] { background: #f1f6ee; border-color: #c9dbc1; }
++#dictionary .dictionary-medals > summary {
+   display: flex;
+   align-items: center;
+   flex-wrap: wrap;
+@@ -1642,10 +1607,10 @@ nav {
+   cursor: pointer;
+   transition: background-color 180ms ease;
+ }
+-#dictionary .dictionary-questions > summary::-webkit-details-marker { display: none; }
+-#dictionary .dictionary-questions > summary::marker { content: ''; }
+-#dictionary .dictionary-questions > summary:hover { background: #eaf3e4; }
+-#dictionary .dictionary-questions > summary::after {
++#dictionary .dictionary-medals > summary::-webkit-details-marker { display: none; }
++#dictionary .dictionary-medals > summary::marker { content: ''; }
++#dictionary .dictionary-medals > summary:hover { background: #eaf3e4; }
++#dictionary .dictionary-medals > summary::after {
+   content: '';
+   width: 8px;
+   height: 8px;
+@@ -1657,80 +1622,31 @@ nav {
+   transform: rotate(45deg);
+   transition: transform 230ms ease;
+ }
+-#dictionary .dictionary-questions[open] > summary::after { transform: rotate(225deg); }
+-#dictionary .dictionary-question-list {
++#dictionary .dictionary-medals[open] > summary::after { transform: rotate(225deg); }
++#dictionary .dictionary-medal-list {
+   display: grid;
+   gap: 8px;
+   padding: 0 8px 8px;
+   min-width: 0;
+-  counter-reset: dictionary-preview;
+-}
+-#dictionary .dictionary-questions .question-preview {
+-  display: grid;
+-  grid-template-columns: minmax(0, 1fr);
+-  align-items: start;
+-  gap: 8px;
+-  min-width: 0;
+-  margin: 0;
+-  padding: 10px 11px;
+-  border: 1px solid var(--line);
+-  border-radius: 10px;
+-  background: var(--surface, #fff);
+-  white-space: normal;
+-  transition: background-color 180ms ease, border-color 180ms ease;
+-}
+-#dictionary .dictionary-questions .question-preview.is-disabled { background: #f6f7f5; }
+-#dictionary .dictionary-questions .preview-content { display: grid; gap: 5px; min-width: 0; }
+-#dictionary .dictionary-questions .preview-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+-#dictionary .dictionary-questions .preview-number {
+-  display: inline-grid;
+-  place-items: center;
+-  min-width: 23px;
+-  min-height: 23px;
+-  padding: 2px 4px;
+-  border-radius: 7px;
+-  background: #eef2ed;
+-  color: var(--muted);
+-  font-size: 11px;
+-  font-weight: 800;
+-  font-variant-numeric: tabular-nums;
+ }
+-#dictionary .dictionary-questions .preview-heading .badge { font-size: 11px; padding: 3px 7px; }
+-#dictionary .dictionary-questions .preview-prompt { font-size: 14px; line-height: 1.55; white-space: pre-wrap; }
+-#dictionary .dictionary-questions .preview-prompt:empty { display: none; }
+-#dictionary .dictionary-questions .preview-answer {
+-  display: block;
+-  border-radius: 7px;
+-  padding: 6px 8px;
+-  background: #f0f7e9;
+-  color: #386026;
+-  font-size: 12px;
+-  font-weight: 700;
+-  white-space: pre-wrap;
+-}
+-#dictionary .dictionary-questions .is-disabled .preview-answer { color: var(--muted); background: #ecefec; }
+-#dictionary .dictionary-questions .preview-note { font-size: 12px; color: var(--muted); white-space: pre-wrap; }
+-#dictionary .dictionary-questions .preview-content > .muted { font-size: 12px; white-space: pre-wrap; }
+-#dictionary .dictionary-questions .preview-content > .hint { margin: 1px 0 0; font-size: 11px; }
+-#dictionary .dictionary-questions .photo-small { max-width: min(100%, 220px); max-height: 150px; height: auto; margin: 2px 0; }
+ /* Native details retain keyboard navigation and the open state used by render(). */
+ @supports (interpolate-size: allow-keywords) and selector(details::details-content) and (transition-behavior: allow-discrete) {
+-  #dictionary .dictionary-questions { interpolate-size: allow-keywords; }
+-  #dictionary .dictionary-questions::details-content {
++  #dictionary .dictionary-medals { interpolate-size: allow-keywords; }
++  #dictionary .dictionary-medals::details-content {
+     block-size: 0;
+     overflow: clip;
+     opacity: 0;
+     transition: block-size 240ms cubic-bezier(.2,.7,.2,1), opacity 180ms ease, content-visibility 240ms allow-discrete;
+   }
+-  #dictionary .dictionary-questions[open]::details-content { block-size: auto; opacity: 1; }
++  #dictionary .dictionary-medals[open]::details-content { block-size: auto; opacity: 1; }
+ }
+ @supports not ((interpolate-size: allow-keywords) and selector(details::details-content) and (transition-behavior: allow-discrete)) {
+-  #dictionary .dictionary-questions[open] > .dictionary-question-list { animation: dictionary-appear 180ms ease-out both; }
++  #dictionary .dictionary-medals[open] > .dictionary-medal-list { animation: dictionary-appear 180ms ease-out both; }
+   @keyframes dictionary-appear { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+ }
+ @media (max-width: 760px) {
+   #dictionary #wordList > .word { grid-template-columns: minmax(0,1fr) auto; gap: 8px 10px; }
+-  #dictionary #wordList > .word > .dictionary-questions { grid-column: 1 / -1; grid-row: 2; }
++  #dictionary #wordList > .word > .dictionary-medals { grid-column: 1 / -1; grid-row: 2; }
+   #dictionary #wordList > .word > .actions { grid-column: 2; grid-row: 1; }
+ }
+ @media (max-width: 540px) {
+@@ -1738,12 +1654,11 @@ nav {
+   #dictionary .dictionary-head h2 { flex-basis: 100%; }
+ }
+ @media (prefers-reduced-motion: reduce) {
+-  #dictionary .dictionary-questions,
+-  #dictionary .dictionary-questions > summary,
+-  #dictionary .dictionary-questions > summary::after,
+-  #dictionary .dictionary-questions::details-content,
+-  #dictionary .dictionary-questions .question-preview { transition: none; }
+-  #dictionary .dictionary-question-list { animation: none !important; }
++  #dictionary .dictionary-medals,
++  #dictionary .dictionary-medals > summary,
++  #dictionary .dictionary-medals > summary::after,
++  #dictionary .dictionary-medals::details-content { transition: none; }
++  #dictionary .dictionary-medal-list { animation: none !important; }
+ }
+ 
+ /* Dictionary compact rows v3 */
+@@ -1754,23 +1669,23 @@ nav {
+   --dict-action-space:96px;
+ }
+ #dictionary #wordList > .word.dictionary-compact-row:first-child {margin:0;}
+-#dictionary #wordList > .word.dictionary-compact-row > .dictionary-questions,
+-#dictionary #wordList > .word.dictionary-compact-row > .dictionary-questions[open] {
++#dictionary #wordList > .word.dictionary-compact-row > .dictionary-medals,
++#dictionary #wordList > .word.dictionary-compact-row > .dictionary-medals[open] {
+   display:block; width:100%; min-width:0; padding:0; margin:0; border:0;
+   border-radius:0; background:transparent; box-shadow:none;
+ }
+-#dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary {
++#dictionary #wordList > .dictionary-compact-row > .dictionary-medals > summary {
+   display:grid; grid-template-columns:minmax(0,1fr) auto 28px;
+   align-items:center; gap:12px; min-height:78px;
+   padding:12px var(--dict-action-space) 12px 12px;
+   color:var(--ink); background:transparent; border:0; border-radius:9px;
+   outline-offset:-2px; cursor:pointer;
+ }
+-#dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary:hover,
+-#dictionary #wordList > .dictionary-compact-row > .dictionary-questions[open] > summary {background:#f5f8f2;}
+-#dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary:focus:not(:focus-visible) {outline:none;}
+-#dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary:focus-visible {outline:2px solid var(--accent);}
+-#dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary::after {
++#dictionary #wordList > .dictionary-compact-row > .dictionary-medals > summary:hover,
++#dictionary #wordList > .dictionary-compact-row > .dictionary-medals[open] > summary {background:#f5f8f2;}
++#dictionary #wordList > .dictionary-compact-row > .dictionary-medals > summary:focus:not(:focus-visible) {outline:none;}
++#dictionary #wordList > .dictionary-compact-row > .dictionary-medals > summary:focus-visible {outline:2px solid var(--accent);}
++#dictionary #wordList > .dictionary-compact-row > .dictionary-medals > summary::after {
+   justify-self:center; width:9px; height:9px; margin:0; color:var(--muted); border-width:0 2px 2px 0;
+ }
+ #dictionary .dictionary-compact-row .dictionary-word-identity {display:grid; gap:3px; min-width:0; text-align:left;}
+@@ -1778,47 +1693,28 @@ nav {
+ #dictionary .dictionary-compact-row .dictionary-word-identity > .hint {font-size:11px; font-weight:400; margin:0; color:var(--muted);}
+ #dictionary .dictionary-compact-row .dictionary-word-identity > .tag-list {display:flex; flex-wrap:wrap; gap:4px; margin:1px 0 0;}
+ #dictionary .dictionary-compact-row .dictionary-word-stats {display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end;}
+-#dictionary .dictionary-compact-row .dictionary-question-count {font-size:12px; color:var(--muted); font-weight:650; white-space:nowrap;}
+ #dictionary #wordList > .dictionary-compact-row > .actions {
+   position:absolute; top:21px; right:10px; padding:0; margin:0; display:flex; align-items:center; gap:6px; flex-wrap:nowrap; z-index:1;
+ }
+ #dictionary #wordList > .dictionary-compact-row > .actions > button {width:34px; min-width:34px; height:34px; padding:0; border-radius:9px;}
+-#dictionary .dictionary-compact-row .dictionary-question-list {
++#dictionary .dictionary-compact-row .dictionary-medal-list {
+   display:grid; grid-template-columns:minmax(0,1fr); gap:0; margin:4px 12px 13px;
+   padding:0 14px; border:1px solid #dfe7da; border-radius:12px; background:#fafcf8;
+ }
+-#dictionary .dictionary-compact-row .dictionary-questions .question-preview,
+-#dictionary .dictionary-compact-row .dictionary-questions .question-preview:last-child {
+-  display:grid; grid-template-columns:minmax(0, 1fr); align-items:start; gap:14px;
+-  padding:14px 0; margin:0; border:0; border-bottom:1px solid #e1e7de;
+-  border-radius:0; background:transparent; box-shadow:none;
+-}
+-#dictionary .dictionary-compact-row .dictionary-questions .question-preview:last-child {border-bottom:0;}
+-#dictionary .dictionary-compact-row .dictionary-questions .question-preview.is-disabled {background:transparent;}
+-#dictionary .dictionary-compact-row .preview-content {gap:6px;}
+-#dictionary .dictionary-compact-row .preview-heading {gap:8px;}
+-#dictionary .dictionary-compact-row .preview-number {color:var(--muted); background:#e9eee5; border-radius:6px; min-width:25px; min-height:25px; padding:2px 4px; font-size:11px;}
+-#dictionary .dictionary-compact-row .preview-heading .badge {padding:0; color:var(--accent); background:transparent; font-size:12px; font-weight:700;}
+-#dictionary .dictionary-compact-row .preview-prompt {font-size:15px; line-height:1.5; font-weight:550;}
+-#dictionary .dictionary-compact-row .preview-answer {justify-self:start; max-width:100%; font-size:13px; padding:5px 8px; background:#edf5e7; color:#375b2c; border-radius:6px;}
+-#dictionary .dictionary-compact-row .is-disabled .preview-answer {background:#ecefec; color:var(--muted);}
+-#dictionary .dictionary-compact-row .preview-note {font-size:13px; line-height:1.5;}
+-#dictionary .dictionary-compact-row .preview-content > .hint {font-size:11px;}
+ @media (max-width:660px) {
+-  #dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary {grid-template-columns:minmax(0,1fr) 28px; gap:6px 10px; padding:10px 10px; min-height:0;}
++  #dictionary #wordList > .dictionary-compact-row > .dictionary-medals > summary {grid-template-columns:minmax(0,1fr) 28px; gap:6px 10px; padding:10px 10px; min-height:0;}
+   #dictionary .dictionary-compact-row .dictionary-word-identity {grid-column:1/-1; padding-right:var(--dict-action-space); min-height:42px;}
+   #dictionary .dictionary-compact-row .dictionary-word-stats {grid-column:1; grid-row:2; justify-content:flex-start; gap:6px;}
+-  #dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary::after {grid-column:2;grid-row:2;}
++  #dictionary #wordList > .dictionary-compact-row > .dictionary-medals > summary::after {grid-column:2;grid-row:2;}
+   #dictionary #wordList > .dictionary-compact-row > .actions {top:11px;right:10px;}
+-  #dictionary .dictionary-compact-row .dictionary-question-list {margin:3px 4px 10px; padding:0 10px;}
+-  #dictionary .dictionary-compact-row .dictionary-questions .question-preview {gap:8px; padding:12px 0;}
++  #dictionary .dictionary-compact-row .dictionary-medal-list {margin:3px 4px 10px; padding:0 10px;}
+ }
+ 
+ /* Dictionary header alignment v4 */
+ #dictionary #wordList > .word.dictionary-compact-row {
+   --dict-action-space: 96px;
+ }
+-#dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary {
++#dictionary #wordList > .dictionary-compact-row > .dictionary-medals > summary {
+   align-items: center;
+   column-gap: 12px;
+ }
+@@ -1829,13 +1725,8 @@ nav {
+   font-variant-numeric: tabular-nums;
+   gap: 8px;
+ }
+-#dictionary .dictionary-compact-row .dictionary-question-count {
+-  min-inline-size: 88px;
+-  text-align: end;
+-  line-height: 1.4;
+-}
+ /* A symmetric chevron, centered on its grid cell in either state. */
+-#dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary::after {
++#dictionary #wordList > .dictionary-compact-row > .dictionary-medals > summary::after {
+   display: block;
+   align-self: center;
+   justify-self: center;
+@@ -1848,7 +1739,7 @@ nav {
+   transform: rotate(0deg);
+   transition: transform 230ms ease;
+ }
+-#dictionary #wordList > .dictionary-compact-row > .dictionary-questions[open] > summary::after {
++#dictionary #wordList > .dictionary-compact-row > .dictionary-medals[open] > summary::after {
+   transform: rotate(180deg);
+ }
+ #dictionary #wordList > .dictionary-compact-row > .actions {
+@@ -1885,11 +1776,7 @@ nav {
+     flex-wrap: wrap;
+     gap: 4px 8px;
+   }
+-  #dictionary .dictionary-compact-row .dictionary-question-count {
+-    min-inline-size: 0;
+-    text-align: start;
+-  }
+-  #dictionary #wordList > .dictionary-compact-row > .actions { top: 30px; }
++    #dictionary #wordList > .dictionary-compact-row > .actions { top: 30px; }
+ }
+ /* Scope the anchor to each word, rather than centering on the open panel.
+    This follows the actual stats position even when tags or long terms wrap. */
+@@ -1905,7 +1792,7 @@ nav {
+     top: anchor(center);
+   }
+   @media (max-width:660px) {
+-    #dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary {
++    #dictionary #wordList > .dictionary-compact-row > .dictionary-medals > summary {
+       grid-template-columns: minmax(0,1fr) 24px 74px;
+       gap: 8px;
+       padding: 10px;
+@@ -1920,14 +1807,14 @@ nav {
+       grid-row: 2;
+       min-height: 34px;
+     }
+-    #dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary::after {
++    #dictionary #wordList > .dictionary-compact-row > .dictionary-medals > summary::after {
+       grid-column: 2;
+       grid-row: 2;
+     }
+   }
+ }
+ @media (prefers-reduced-motion: reduce) {
+-  #dictionary #wordList > .dictionary-compact-row > .dictionary-questions > summary::after { transition: none; }
++  #dictionary #wordList > .dictionary-compact-row > .dictionary-medals > summary::after { transition: none; }
+ }
+ 
+ 
+diff --git a/src/typed-answer.css b/src/typed-answer.css
+index f97707a..1287620 100644
+--- a/src/typed-answer.css
++++ b/src/typed-answer.css
+@@ -18,7 +18,6 @@
+ #acceptAlternative { background: #ffe393; color: #674700; border-color: #d6a939; font-weight: 700; }
+ #retryAlternative { color: var(--lt-alternative-ink); border-color: var(--lt-alternative-border); }
+ #toggleAnswerMode[hidden], #acceptAlternative[hidden], #retryAlternative[hidden] { display: none !important; }
+-#wordList .dictionary-question-list > .lt-extra-info { margin: 10px 0 4px; }
+ @media (prefers-reduced-motion: no-preference) {
+   .lt-answer-mode, #acceptAlternative, #retryAlternative { transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
+ }
+diff --git a/tests/ai-test-library.test.mjs b/tests/ai-test-library.test.mjs
+index 1ec7173..d95b2ac 100644
+--- a/tests/ai-test-library.test.mjs
++++ b/tests/ai-test-library.test.mjs
+@@ -37,7 +37,7 @@ test('a test exists before any assessment; deleting attempts does not delete the
+ test('review rounds are attached, not counted as assessment attempts or mastery',()=>{
+   const first=attempt('1',initial,'wrong'),review=attempt('2',initial,'exact',{fullAttempt:false,reviewParentId:'1'});
+   const item=summarizeTest(initial,[review,first],null);
+-  assert.equal(item.attempts.length,1);assert.equal(item.attempts[0].reviewRounds.length,1);assert.equal(item.mastered,false);assert.equal(item.best,0);
++  assert.equal(item.attempts.length,1);assert.equal(item.attempts[0].reviewRounds.length,1);assert.equal(item.best,0);
+   assert.equal(latestReviewableAttempt(initial,[first,review]),null);
+   assert.equal(item.canReview,false);
+ });
+@@ -48,18 +48,19 @@ test('rename, tags and archive are independent of content revisions',()=>{
+   assert.equal(summarizeTest(archived,[],null).status,'Archived');assert.equal(archived.revision,1);
+   assert.throws(()=>updateLibrary([archived],archived.id,1,{kind:'archive',value:false},null,time),/changed/);
+ });
+-test('content revisions reset Gold eligibility and preserve historical answers and earned medals',()=>{
++test('content revisions reset Gold eligibility before award; retired tests cannot be edited',()=>{
+   const first=attempt('1',initial,'wrong'),second=attempt('2');
+   const [unlocked]=migrateLibrary([initial],[first,second],'en');
+-  assert.ok(unlocked.gold);assert.equal(summarizeTest(unlocked,[first,second],null).mastered,false);
++  assert.ok(unlocked.gold);
+   const ready={...unlocked,gold:{...unlocked.gold,queue:queue.map(w=>({...w,q:{...w.q,type:'gap',prompt:'A fresh ___.'}}))}};
+   const gold=attempt('3',goldSnapshot(ready),'exact',{testStage:'gold'});
+   const earned=planSavedAttempt([first,second],[],gold,'en',[ready]);
+   assert.equal(earned.mastered,true);
+   const [awarded]=earned.libraryToWrite;
+-  const [edited]=updateLibrary([awarded],awarded.id,awarded.change,{kind:'queue',queue:queue.slice(1)},null,time);
++  assert.throws(()=>updateLibrary([awarded],awarded.id,awarded.change,{kind:'queue',queue:queue.slice(1)},null,time),/changed/);
++  const [edited]=updateLibrary([ready],ready.id,ready.change,{kind:'queue',queue:queue.slice(1)},null,time);
+   assert.equal(edited.revision,2);assert.equal(edited.gold,undefined);assert.equal(initial.queue.length,2);assert.equal(gold.savedTest.queue.length,2);
+-  assert.equal(summarizeTest(edited,[first,second,gold],null).mastered,false);
++  assert.equal(summarizeTest(edited,[first,second,gold],null).status,'Needs practice');
+   assert.equal(planSavedAttempt([],[],gold,'en',[edited]).mastered,false);
+   assert.equal(earned.words.find(w=>w.term==='rough').medals[0].revision,1);
+ });
+@@ -162,5 +163,9 @@ test('Standard Gold keeps all targets, uses four options and no written answers;
+   const earned=planSavedAttempt([],[],record,'en',[ready]);
+   assert.equal(earned.mastered,true);assert.ok(earned.words.every(w=>w.medals[0].kind==='standard'));
+   const [awarded]=earned.libraryToWrite;
+-  assert.equal(summarizeTest(awarded,[],null).mastered,true);assert.equal(migrateLibrary([awarded],[],'en')[0].gold.awardedAt,record.finishedAt);
++  assert.equal(awarded.deleted,true);assert.equal(awarded.queue,undefined);assert.equal(awarded.gold.queue,undefined);assert.equal(validLibrary([awarded],'en'),true);assert.deepEqual(migrateLibrary([awarded],[record],'en'),[awarded]);
++  const oldAward={...ready,gold:{...ready.gold,awardedAt:record.finishedAt}};
++  const [retired]=migrateLibrary([oldAward],[record],'en');
++  assert.equal(retired.deleted,true);assert.equal(retired.queue,undefined);assert.equal(retired.gold.queue,undefined);assert.equal(retired.gold.awardedAt,record.finishedAt);
++  assert.deepEqual(migrateLibrary([retired],[record],'en'),[retired]);
+ });
+diff --git a/tests/dashboard-layout.test.mjs b/tests/dashboard-layout.test.mjs
+index 7183b8e..cdc9d5a 100644
+--- a/tests/dashboard-layout.test.mjs
++++ b/tests/dashboard-layout.test.mjs
+@@ -11,16 +11,17 @@ const legacy = read('public/legacy/script.js').replace(/\r\n/g, '\n');
+ const session = read('src/components/TrainingSession.jsx');
+ const css = read('src/dashboard.css');
+ 
+-test('dashboard keeps all ten tabs in the sidebar and mounts a single round', () => {
++test('dashboard keeps all eleven tabs in the sidebar and mounts a single round', () => {
+   const app = read('src/App.jsx');
+   const nav = read('src/components/Navigation.jsx');
+   assert.match(app, /<aside className="app-rail"[^>]*>\s*<Header \/>\s*<Navigation \/>\s*<\/aside>/);
+-  assert.deepEqual(navigationPageIds, ['dashboard','aiLessons','aiTraining','myTests','reviewMistakes','dictionary','history','trainingSettings','lessonSettings','settings']);
++  assert.deepEqual(navigationPageIds, ['dashboard','achievements','aiLessons','aiTraining','myTests','reviewMistakes','dictionary','history','trainingSettings','lessonSettings','settings']);
+   assert.deepEqual(navigationGroups.map(g => g.label), ['Overview','Learn','Review','Analytics','Preferences']);
+   assert.match(nav, /navigationGroups.map/);
+   assert.match(app, /navigationPages.filter\(page => page.placeholder\)/);
+   assert.deepEqual(navigationPages.filter(p=>p.placeholder).map(p=>p.id), ['dashboard','aiLessons','lessonSettings']);
+   assert.match(app, /<MyTests \/>/);
++  assert.match(app, /<Achievements \/>/);
+   assert.match(read('src/components/DevelopmentPage.jsx'), /uiText\("Under development"\)/);
+   assert.equal((app.match(/<TrainingSession\s*\/>/g) || []).length, 1);
+   assert.match(css, /:has\(#trainingSession:not\(\[hidden\]\) #testRound:not\(\[hidden\]\)\)/);
+diff --git a/tests/dictionary-simplification.test.mjs b/tests/dictionary-simplification.test.mjs
+index 824a605..772198c 100644
+--- a/tests/dictionary-simplification.test.mjs
++++ b/tests/dictionary-simplification.test.mjs
+@@ -6,6 +6,7 @@ import vm from 'node:vm';
+ import { makeAIRequest, makeAIQueue } from '../src/services/aiTraining.js';
+ import { validateBackup } from '../src/services/backup.js';
+ import * as types from '../src/services/questionTypes.js';
++import { MEDAL_TYPES } from '../src/services/goldMastery.js';
+ 
+ const date = '2026-12-10T12:00:00.000Z';
+ const photo = 'data:image/png;base64,iVBORw0KGgo=';
+@@ -44,18 +45,10 @@ test('backup validation retains questionless words and all existing context', ()
+   const backup = { format: 'language-trainer-data', version: 1, exportedAt: date, languages: { de: { words, testHistory: [] }, en: { words: [], testHistory: [] } } };
+   assert.deepEqual(validateBackup(backup).languages.de.words, words);
+ });
+-test('stored question renders as read-only, with photos, existing answers and no fake test link', () => {
+-  const element = (tag, text = '', cls = '') => ({ tag, text, cls, children: [], append(...children) { this.children.push(...children); } });
+-  const ctx = vm.createContext({ uiText, uiLocale,  element, questionLabel: q => types.questionComponents(q).join(' + '), isHiddenQuestion: () => false,
+-    combinedPrompt: types.combinedPrompt, questionPhotos: types.questionPhotos, photoPreview: q => ({ tag: 'img', photo: q.photo, children: [] }), answersFor: (w,q) => q.answers.length ? q.answers : [w.term], answerFormText: q => q.answerHint, markedAlternatives: (_, values) => values, normalize: s => s, creationDate: () => null, dateText: String });
+-  vm.runInContext(section('function renderStoredQuestion (', 'function render ()'), ctx);
+-  const view = ctx.renderStoredQuestion(legacyWord, legacyWord.questions[0], 0);
+-  const all = n => [n, ...(n.children || []).flatMap(all)];
+-  const nodes = all(view);
+-  assert.ok(nodes.some(n => n.photo === photo));
+-  assert.ok(nodes.some(n => n.text?.includes('verringern')));
+-  assert.ok(nodes.some(n => n.text?.includes('Inactive')));
+-  assert.ok(nodes.every(n => !['button', 'input', 'textarea', 'select', 'a'].includes(n.tag)));
++test('dictionary no longer renders saved exercise context or links to removed tests', () => {
++  assert.doesNotMatch(source, /function renderStoredQuestion/);
++  const render = section('function render ()', 'function clearWordSearch ()');
++  assert.doesNotMatch(render, /Questions:|Open test|renderStoredQuestion|appendExtraInfo/);
+ });
+ test('deleted editor controls and handlers are absent from the active code', () => {
+   const page = readFileSync(new URL('../src/pages/Dictionary.jsx', import.meta.url), 'utf8');
+@@ -65,13 +58,13 @@ test('deleted editor controls and handlers are absent from the active code', ()
+   for (const id of ['dictionarySearch', 'dictionaryTag', 'wordList']) assert.match(page, new RegExp(`id='${id}'`));
+ });
+ 
+-test('real dictionary render supports term search, tag filtering, empty context and retained open cards', () => {
+-  const node = (tag, text = '', cls = '') => ({ tag, text, cls, value: '', dataset: {}, children: [], classList: { add() {} }, append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; }, querySelectorAll() { return this.children.flatMap(n => n.children).filter(n => n.tag === 'details' && n.open); } });
++test('real dictionary render supports term search, tag filtering, medal-only details and retained open cards', () => {
++  const node = (tag, text = '', cls = '') => ({ tag, text, cls, value: '', dataset: {}, children: [], classList: { add() {} }, setAttribute(key,value) { this[key]=value; }, append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; }, querySelectorAll() { return this.children.flatMap(n => n.children).filter(n => n.tag === 'details' && n.open); } });
+   const nodes = new Map(['wordList', 'dictionaryTag', 'dictionarySearch', 'clearDictionarySearch', 'count', 'empty'].map(id => [id, node('div')]));
+-  const context = vm.createContext({ uiText, uiLocale,  $: id => nodes.get(id), words: [legacyWord, newWord()], element: node, document: { createElement: node },
++  const context = vm.createContext({ uiText, uiLocale,  $: id => nodes.get(id), words: [legacyWord, {...newWord(),medals:[{kind:'standard',earnedAt:date,testId:'retired',revision:1},{kind:'written',earnedAt:date,testId:'another',revision:1}]}], window:{languageTrainerMedals:MEDAL_TYPES}, element: node, document: { createElement: node },
+     renderDictionaryTags() {}, cleanPartOfSpeech: v => v, partOfSpeechOptions: () => [['verb','Verb'], ['noun','Nomen']], creationDate: v => v, dateText: String,
+-    appendExtraInfo() {}, renderStoredQuestion: () => node('div'), iconButton: (name) => node('button', name) });
+-  vm.runInContext(section('function render ()', 'function clearWordSearch ()'), context);
++    iconButton: (name) => node('button', name) });
++  vm.runInContext(section('function renderWordMedal (', 'function clearWordSearch ()'), context);
+   context.render(); assert.equal(nodes.get('count').textContent, '(2)');
+   assert.deepEqual(nodes.get('wordList').children[0].children[1].children.map(n => n.text), ['trash']);
+   nodes.get('wordList').children[0].children[0].open = true;
+@@ -80,7 +73,10 @@ test('real dictionary render supports term search, tag filtering, empty context
+   assert.equal(nodes.get('wordList').children[0].children[0].open, true);
+   nodes.get('dictionaryTag').value = ''; nodes.get('dictionarySearch').value = 'HAUS'; context.render();
+   assert.equal(nodes.get('wordList').children[0].children[0].dataset.wordId, 'new-word');
+-  assert.match(nodes.get('wordList').children[0].children[0].children[1].children[0].text, /No saved questions/);
++  const medals = nodes.get('wordList').children[0].children[0].children[1].children;
++  assert.deepEqual(medals.map(n=>n.children[1].text), ['Standard Gold','Written Gold']);
++  assert.ok(medals.every(n=>n.children[0].cls.includes('word-medal')));
++  assert.ok(medals.every(n=>n.children.length===2));
+   nodes.get('dictionarySearch').value = 'missing'; context.render(); assert.equal(nodes.get('empty').hidden, false);
+ });
+ 
+diff --git a/tests/saved-ai-tests.test.mjs b/tests/saved-ai-tests.test.mjs
+index 0aeae34..63d735c 100644
+--- a/tests/saved-ai-tests.test.mjs
++++ b/tests/saved-ai-tests.test.mjs
+@@ -1,10 +1,11 @@
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+ import { validSavedTest, replayable, perfectFullAttempt, planSavedAttempt, commitSavedAttempt, historyHasRound, reviewRoundsFor } from '../src/services/savedAITests.js';
+-import { awardWordMedals, LIBRARY_KEY } from '../src/services/goldMastery.js';
+-import { newLibraryTest, updateLibrary, goldSnapshot } from '../src/services/aiTestLibrary.js';
++import { awardWordMedals, LIBRARY_KEY, MEDAL_TYPES } from '../src/services/goldMastery.js';
++import { newLibraryTest, updateLibrary, goldSnapshot, migrateLibrary, validLibrary } from '../src/services/aiTestLibrary.js';
+ import { makeHistoryRecord } from '../src/services/aiSessionProgress.js';
+ import { validateBackup } from '../src/services/backup.js';
++import { translate } from '../src/i18n/index.js';
+ const date='2026-12-10T12:00:00.000Z';
+ const queue=[{id:'manual-1',term:'in Betracht ziehen',tags:[],partOfSpeech:'phrase',q:{type:'definition',prompt:'etwas erwägen',answers:['in Betracht ziehen'],distractors:[],note:'',autoMechanic:'typed'}}];
+ function record(id, verdict='exact', props={}) {
+@@ -42,6 +43,7 @@ test('Gold requires the saved new questions and perfect full result; wrong, yell
+   const earned=planSavedAttempt([record('1')],[],goldRecord('2'),'de',[ready]);
+   assert.equal(earned.mastered,true);assert.equal(earned.words.length,1);assert.equal(earned.words[0].medals[0].kind,'written');
+   assert.equal(earned.libraryToWrite[0].gold.awardedAt,date);
++  assert.equal(earned.libraryToWrite[0].deleted,true);assert.equal(earned.libraryToWrite[0].queue,undefined);assert.equal(earned.libraryToWrite[0].gold.queue,undefined);
+   assert.equal(planSavedAttempt(earned.history,earned.words,goldRecord('3'),'de',earned.libraryToWrite).mastered,false);
+ });
+ test('medals preserve existing metadata and context, with no duplicate words or medals',()=>{
+@@ -88,12 +90,16 @@ test('history and promoted dictionary words commit together and duplicate attemp
+   const db=database([record('1')],[],false,[preparedTest()]); const r=goldRecord('2');
+   const result=await commitSavedAttempt(db,r,'de');
+   assert.equal(result.mastered,true); assert.equal(db.state.history.length,2); assert.equal(db.state.dictionary.words.length,1);assert.equal(db.state.library[0].gold.awardedAt,date);
++  assert.equal(db.state.library[0].deleted,true);assert.equal(db.state.library[0].queue,undefined);
++  const backup={format:'language-trainer-data',version:1,exportedAt:date,languages:{de:{words:db.state.dictionary.words,testHistory:db.state.history,testLibrary:db.state.library},en:{words:[],testHistory:[]}}};
++  assert.deepEqual(validateBackup(backup).languages.de.testLibrary,db.state.library);
+   const duplicate=await commitSavedAttempt(db,r,'de'); assert.equal(duplicate.changed,false); assert.equal(db.state.history.length,2);
+ });
+ test('dictionary write failure does not leave a committed attempt or partial vocabulary',async()=>{
+   const db=database([record('1')],[],true,[preparedTest()]);
+   await assert.rejects(commitSavedAttempt(db,goldRecord('2'),'de'),/quota/);
+   assert.equal(db.state.library[0].gold.awardedAt,undefined);
++  assert.equal(db.state.library[0].deleted,false);assert.ok(db.state.library[0].queue.length);
+   assert.equal(db.state.history.length,1); assert.equal(db.state.dictionary.words.length,0);
+ });
+ 
+@@ -123,3 +129,27 @@ test('orphaned review cannot create a test or promote vocabulary',async()=>{
+   assert.equal(result.reviewSaved,false); assert.equal(result.mastered,false);
+   assert.equal(db.state.history.length,1); assert.equal(db.state.dictionary.words.length,0);
+ });
++
++test('already-owned medals still retire a perfect Gold test; history and backup cannot revive it',()=>{
++  const existing=awardWordMedals([],testBase,date).words;
++  const ready=preparedTest(), result=planSavedAttempt([record('1')],existing,goldRecord('2'),'de',[ready]);
++  assert.equal(result.mastered,true);
++  assert.equal(result.changed,false);
++  assert.equal(result.added,0);assert.equal(result.awarded,0);
++  assert.deepEqual(result.words,existing);
++  assert.equal(result.libraryToWrite[0].deleted,true);
++  const backup={format:'language-trainer-data',version:1,exportedAt:date,languages:{de:{words:result.words,testHistory:result.history,testLibrary:result.libraryToWrite},en:{words:[],testHistory:[]}}};
++  const restored=validateBackup(backup).languages.de;
++  assert.deepEqual(migrateLibrary(restored.testLibrary,restored.testHistory,'de'),result.libraryToWrite);
++  const malformed=structuredClone(result.libraryToWrite);delete malformed[0].gold.awardedAt;
++  assert.equal(validLibrary(malformed,'de'),false);
++  const playable=structuredClone(result.libraryToWrite);playable[0].deleted=false;
++  assert.equal(validLibrary(playable,'de'),false);
++});
++test('the achievements catalog explains every supported medal in all three locales',()=>{
++  assert.deepEqual(MEDAL_TYPES.map(m=>m.kind),['standard','written']);
++  for(const medal of MEDAL_TYPES)for(const locale of ['de','uk']) {
++    assert.notEqual(translate(locale,medal.label),medal.label);
++    assert.notEqual(translate(locale,medal.description),medal.description);
++  }
++});
+diff --git a/tests/training-session.test.mjs b/tests/training-session.test.mjs
+index 3cfdf62..610118a 100644
+--- a/tests/training-session.test.mjs
++++ b/tests/training-session.test.mjs
+@@ -572,7 +572,7 @@ for (const language of ['en', 'de']) {
+     const mastered = await r.run(`${bridge}.readTestLibrary()`);
+     assert.equal(mastered.items.length, 1);
+     assert.equal(mastered.items[0].attempts.length, 2);
+-    assert.equal(mastered.items[0].mastered, false);
++    assert.equal(mastered.items[0].test.deleted, false);
+     assert.ok(mastered.items[0].test.gold);
+     assert.equal(r.run('words.length'),0);
+     const savedTest=mastered.items[0].test;
+@@ -590,9 +590,18 @@ for (const language of ['en', 'de']) {
+     assert.equal(r.run('words.length'),2);
+     assert.equal(r.run('testHistory.at(-1).savedTest.stage'),'gold');
+     assert.equal(r.nodes.get('goldReward').hidden,false);
++    assert.equal(r.nodes.get('restartTest').hidden,true);
++    assert.equal(r.nodes.get('retryMistakes').hidden,true);
++    r.nodes.get('restartTest').click();
++    assert.equal(r.run('startedAt'),null);
+     r.nodes.get('backToSetup').click();
++    assert.equal(r.run('selectedTab'),'myTests');
+     const earned=await r.run(`${bridge}.readTestLibrary()`);
+-    assert.equal(earned.items.length,1);assert.equal(earned.items[0].mastered,true);assert.equal(earned.items[0].attempts.length,3);
++    assert.equal(earned.items.length,0);assert.equal(r.run('testHistory.length'),3);
++    assert.equal(r.run('testLibrary[0].deleted'),true);assert.equal(r.run('testLibrary[0].queue'),undefined);
++    assert.equal(r.run('retakeSavedTest(testHistory[0].id)'),false);
++    assert.equal(r.run('retakeSavedTest(testHistory.at(-1).id)'),false);
++    await assert.rejects(r.run(`${bridge}.practiceLibraryTest(${JSON.stringify(id)}, 'gold')`),/changed/);
+     assert.ok(JSON.parse(r.run('JSON.stringify(words)')).every(w=>w.medals[0].kind==='standard' && w.questions.length===0));
+   });
+ }
+@@ -657,3 +666,24 @@ test('leaving a completed result for History or My Tests releases the session fo
+   assert.equal(data.items[0].attempts.length,2);
+   assert.equal(data.items.length,1);
+ });
++
++test('a stale checkpoint cannot revive a Gold-completed test', async()=>{
++  const r=libraryBridgeRuntime('en'); const {request,raw}=fixture('en');
++  const bridge='window.languageTrainer';
++  await r.run(`${bridge}.startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
++  const id=r.run('aiSession.testId');
++  recordAnswer(r.run,'exact');recordAnswer(r.run,'exact');await r.run('finish()');
++  r.nodes.get('backToSetup').click();
++  const {test}= (await r.run(`${bridge}.readTestLibrary()`)).items[0];
++  const queue=test.queue.map(w=>({...w,q:{...w.q,type:'gap',prompt:'A fresh ___.'}}));
++  await r.run(`${bridge}.changeLibraryTest(${JSON.stringify(id)},${test.change},${JSON.stringify({kind:'gold-queue',queue})})`);
++  await r.run(`${bridge}.practiceLibraryTest(${JSON.stringify(id)},'gold')`);
++  recordAnswer(r.run,'exact');assert.equal(r.run('pauseAIRound()'),true);
++  const stale=JSON.parse(r.run('JSON.stringify(pausedAI)'));
++  await r.run('resumeAIRound()');recordAnswer(r.run,'exact');await r.run('finish()');
++  r.nodes.get('backToSetup').click();
++  r.run(`pausedAI=${JSON.stringify(stale)}`);
++  const result=await r.run(`${bridge}.readTestLibrary()`);
++  assert.equal(result.items.length,0);assert.equal(result.paused,null);
++  assert.equal(r.run('pausedAI'),null);
++});

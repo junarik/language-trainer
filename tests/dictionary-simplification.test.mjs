@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import { makeAIRequest, makeAIQueue } from '../src/services/aiTraining.js';
 import { validateBackup } from '../src/services/backup.js';
 import * as types from '../src/services/questionTypes.js';
+import { MEDAL_TYPES } from '../src/services/goldMastery.js';
 
 const date = '2026-12-10T12:00:00.000Z';
 const photo = 'data:image/png;base64,iVBORw0KGgo=';
@@ -44,18 +45,10 @@ test('backup validation retains questionless words and all existing context', ()
   const backup = { format: 'language-trainer-data', version: 1, exportedAt: date, languages: { de: { words, testHistory: [] }, en: { words: [], testHistory: [] } } };
   assert.deepEqual(validateBackup(backup).languages.de.words, words);
 });
-test('stored question renders as read-only, with photos, existing answers and no fake test link', () => {
-  const element = (tag, text = '', cls = '') => ({ tag, text, cls, children: [], append(...children) { this.children.push(...children); } });
-  const ctx = vm.createContext({ uiText, uiLocale,  element, questionLabel: q => types.questionComponents(q).join(' + '), isHiddenQuestion: () => false,
-    combinedPrompt: types.combinedPrompt, questionPhotos: types.questionPhotos, photoPreview: q => ({ tag: 'img', photo: q.photo, children: [] }), answersFor: (w,q) => q.answers.length ? q.answers : [w.term], answerFormText: q => q.answerHint, markedAlternatives: (_, values) => values, normalize: s => s, creationDate: () => null, dateText: String });
-  vm.runInContext(section('function renderStoredQuestion (', 'function render ()'), ctx);
-  const view = ctx.renderStoredQuestion(legacyWord, legacyWord.questions[0], 0);
-  const all = n => [n, ...(n.children || []).flatMap(all)];
-  const nodes = all(view);
-  assert.ok(nodes.some(n => n.photo === photo));
-  assert.ok(nodes.some(n => n.text?.includes('verringern')));
-  assert.ok(nodes.some(n => n.text?.includes('Inactive')));
-  assert.ok(nodes.every(n => !['button', 'input', 'textarea', 'select', 'a'].includes(n.tag)));
+test('dictionary no longer renders saved exercise context or links to removed tests', () => {
+  assert.doesNotMatch(source, /function renderStoredQuestion/);
+  const render = section('function render ()', 'function clearWordSearch ()');
+  assert.doesNotMatch(render, /Questions:|Open test|renderStoredQuestion|appendExtraInfo/);
 });
 test('deleted editor controls and handlers are absent from the active code', () => {
   const page = readFileSync(new URL('../src/pages/Dictionary.jsx', import.meta.url), 'utf8');
@@ -65,13 +58,13 @@ test('deleted editor controls and handlers are absent from the active code', () 
   for (const id of ['dictionarySearch', 'dictionaryTag', 'wordList']) assert.match(page, new RegExp(`id='${id}'`));
 });
 
-test('real dictionary render supports term search, tag filtering, empty context and retained open cards', () => {
-  const node = (tag, text = '', cls = '') => ({ tag, text, cls, value: '', dataset: {}, children: [], classList: { add() {} }, append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; }, querySelectorAll() { return this.children.flatMap(n => n.children).filter(n => n.tag === 'details' && n.open); } });
+test('real dictionary render supports term search, tag filtering, medal-only details and retained open cards', () => {
+  const node = (tag, text = '', cls = '') => ({ tag, text, cls, value: '', dataset: {}, children: [], classList: { add() {} }, setAttribute(key,value) { this[key]=value; }, append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; }, querySelectorAll() { return this.children.flatMap(n => n.children).filter(n => n.tag === 'details' && n.open); } });
   const nodes = new Map(['wordList', 'dictionaryTag', 'dictionarySearch', 'clearDictionarySearch', 'count', 'empty'].map(id => [id, node('div')]));
-  const context = vm.createContext({ uiText, uiLocale,  $: id => nodes.get(id), words: [legacyWord, newWord()], element: node, document: { createElement: node },
+  const context = vm.createContext({ uiText, uiLocale,  $: id => nodes.get(id), words: [legacyWord, {...newWord(),medals:[{kind:'standard',earnedAt:date,testId:'retired',revision:1},{kind:'written',earnedAt:date,testId:'another',revision:1}]}], window:{languageTrainerMedals:MEDAL_TYPES}, element: node, document: { createElement: node },
     renderDictionaryTags() {}, cleanPartOfSpeech: v => v, partOfSpeechOptions: () => [['verb','Verb'], ['noun','Nomen']], creationDate: v => v, dateText: String,
-    appendExtraInfo() {}, renderStoredQuestion: () => node('div'), iconButton: (name) => node('button', name) });
-  vm.runInContext(section('function render ()', 'function clearWordSearch ()'), context);
+    iconButton: (name) => node('button', name) });
+  vm.runInContext(section('function renderWordMedal (', 'function clearWordSearch ()'), context);
   context.render(); assert.equal(nodes.get('count').textContent, '(2)');
   assert.deepEqual(nodes.get('wordList').children[0].children[1].children.map(n => n.text), ['trash']);
   nodes.get('wordList').children[0].children[0].open = true;
@@ -80,7 +73,10 @@ test('real dictionary render supports term search, tag filtering, empty context 
   assert.equal(nodes.get('wordList').children[0].children[0].open, true);
   nodes.get('dictionaryTag').value = ''; nodes.get('dictionarySearch').value = 'HAUS'; context.render();
   assert.equal(nodes.get('wordList').children[0].children[0].dataset.wordId, 'new-word');
-  assert.match(nodes.get('wordList').children[0].children[0].children[1].children[0].text, /No saved questions/);
+  const medals = nodes.get('wordList').children[0].children[0].children[1].children;
+  assert.deepEqual(medals.map(n=>n.children[1].text), ['Standard Gold','Written Gold']);
+  assert.ok(medals.every(n=>n.children[0].cls.includes('word-medal')));
+  assert.ok(medals.every(n=>n.children.length===2));
   nodes.get('dictionarySearch').value = 'missing'; context.render(); assert.equal(nodes.get('empty').hidden, false);
 });
 

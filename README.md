@@ -229,3 +229,8 @@ Run `node --test tests/*.test.mjs` for regression coverage, then `npm run build`
 - Completing several tests on the same day does not increase the streak again. Yesterday's streak remains until today ends; a missed day resets the streak.
 - The 30-day calendar in History shows completed assessment counts. The streak and calendar are derived from both existing history databases without any new storage or migration. Deleting or restoring history recalculates them.
 - History tables retain summary rows only. Attempt snapshots, answers and review rounds remain stored and accessible through the existing test library.
+
+### Gold completion and achievements (03AB)
+
+- A perfect Gold Challenge atomically awards word medals, saves the attempt and retires the parent test with both playable queues removed. Only a non-playable identity remains in the library so history and backup recovery cannot resurrect it. Previously earned Gold tests are retired on library load.
+- History, streaks and existing word data are retained. The Dictionary displays only a word’s medals in its expanded row, and Achievements explains the supported medal types.

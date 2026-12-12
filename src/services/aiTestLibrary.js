@@ -4,7 +4,7 @@ import { uiText } from '../i18n/index.js';
 
 // A separate key in the existing dictionary object store. Attempts are immutable
 // snapshots, not the source of truth for editable tests. No DB version upgrade.
-import { LIBRARY_KEY, stageOf, freshGoldQueue, medalKind } from './goldMastery.js';
+import { LIBRARY_KEY, stageOf, freshGoldQueue, medalKind, retireGoldTest } from './goldMastery.js';
 export { LIBRARY_KEY };
 const fail = message => { throw new Error(uiText(message)); };
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -24,7 +24,11 @@ function validGold(test) {
 export function validLibrary(library, language) {
   const ids = new Set();
   return Array.isArray(library) && library.every(test => {
-    if (!validSavedTest(test,language) || stageOf(test) !== 'standard' || !validGold(test) || ids.has(test.id) || !text(test.title,120) || !date(test.createdAt) || !date(test.updatedAt) ||
+    // Completed tests have no playable queues; older full tombstones remain valid.
+    const retired = test?.deleted === true && test.queue === undefined && test.gold && test.gold.queue === undefined &&
+      test.version === 1 && test.stage === undefined && ['en','de'].includes(language) && test.language === language && text(test.id, Number.MAX_SAFE_INTEGER) &&
+      date(test.gold.unlockedAt) && date(test.gold.awardedAt) && Date.parse(test.gold.awardedAt) >= Date.parse(test.gold.unlockedAt);
+    if ((!retired && (!validSavedTest(test,language) || !validGold(test))) || stageOf(test) !== 'standard' || ids.has(test.id) || !text(test.title,120) || !date(test.createdAt) || !date(test.updatedAt) ||
         !Number.isSafeInteger(test.revision) || test.revision < 1 || !Number.isSafeInteger(test.change) || test.change < 1 ||
         !Array.isArray(test.tags) || test.tags.length > 20 || !test.tags.every(tag=>text(tag,50)) || typeof test.archived !== 'boolean' || typeof test.deleted !== 'boolean') return false;
     ids.add(test.id); return true;
@@ -59,6 +63,10 @@ export function migrateLibrary(library, history, language, paused = null) {
   // Older full perfect attempts unlock the current revision, but do not grant
   // retroactive medals or invent a new challenge. Keep deletion tombstones.
   return next.map(test => {
+    if (test.gold?.awardedAt) {
+      if (test.deleted && test.queue === undefined) return test;
+      return retireGoldTest({...test,change:test.change+1,updatedAt:test.gold.awardedAt});
+    }
     if (test.deleted || test.gold) return test;
     const perfect = history.filter(r => replayable(r,language) && stageOf(r.savedTest)==='standard' &&
       r.savedTest.id===test.id && revision(r.savedTest)===test.revision && sameTestQueue(r.savedTest.queue,test.queue) && perfectFullAttempt(r))
@@ -101,9 +109,8 @@ export function summarizeTest(test, history, paused) {
   const completed = current.filter(fullCompletion);
   const best = completed.length ? Math.max(...completed.map(r=>Math.round(r.correct/r.total*100))) : null;
   const goldCompleted = attempts.filter(r=>stageOf(r.savedTest)==='gold' && revision(r.savedTest)===test.revision && sameTestQueue(r.savedTest.queue,test.gold?.queue) && fullCompletion(r));
-  const mastered = !!test.gold?.awardedAt;
   const pending = paused && (paused.testId || paused.id)===test.id;
-  return {test,attempts:attempts.map(r=>({...r,reviewRounds:reviewRoundsFor(r,history,test.language)})),completed:completed.length,best,mastered,pending:!!pending,goldPending:!!pending && paused.testStage==='gold',goldBest:goldCompleted.length ? Math.max(...goldCompleted.map(r=>Math.round(r.correct/r.total*100))) : null,goldAttempts:goldCompleted.length,canReviewGold:!!latestReviewableAttempt(test,history,'gold'),canReview:!!latestReviewableAttempt(test,history),status:test.archived?'Archived':pending?'In progress':mastered?'Mastered':attempts.length?'Needs practice':'New'};
+  return {test,attempts:attempts.map(r=>({...r,reviewRounds:reviewRoundsFor(r,history,test.language)})),completed:completed.length,best,pending:!!pending,goldPending:!!pending && paused.testStage==='gold',goldBest:goldCompleted.length ? Math.max(...goldCompleted.map(r=>Math.round(r.correct/r.total*100))) : null,goldAttempts:goldCompleted.length,canReviewGold:!!latestReviewableAttempt(test,history,'gold'),canReview:!!latestReviewableAttempt(test,history),status:test.archived?'Archived':pending?'In progress':attempts.length?'Needs practice':'New'};
 }
 export function updateLibrary(library, id, change, action, paused, now = new Date().toISOString()) {
   const index = library.findIndex(t=>t.id===id && !t.deleted), test = library[index];

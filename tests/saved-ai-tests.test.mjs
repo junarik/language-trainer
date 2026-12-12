@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validSavedTest, replayable, perfectFullAttempt, planSavedAttempt, commitSavedAttempt, historyHasRound, reviewRoundsFor } from '../src/services/savedAITests.js';
-import { awardWordMedals, LIBRARY_KEY } from '../src/services/goldMastery.js';
-import { newLibraryTest, updateLibrary, goldSnapshot } from '../src/services/aiTestLibrary.js';
+import { awardWordMedals, LIBRARY_KEY, MEDAL_TYPES } from '../src/services/goldMastery.js';
+import { newLibraryTest, updateLibrary, goldSnapshot, migrateLibrary, validLibrary } from '../src/services/aiTestLibrary.js';
 import { makeHistoryRecord } from '../src/services/aiSessionProgress.js';
 import { validateBackup } from '../src/services/backup.js';
+import { translate } from '../src/i18n/index.js';
 const date='2026-12-10T12:00:00.000Z';
 const queue=[{id:'manual-1',term:'in Betracht ziehen',tags:[],partOfSpeech:'phrase',q:{type:'definition',prompt:'etwas erwägen',answers:['in Betracht ziehen'],distractors:[],note:'',autoMechanic:'typed'}}];
 function record(id, verdict='exact', props={}) {
@@ -42,6 +43,7 @@ test('Gold requires the saved new questions and perfect full result; wrong, yell
   const earned=planSavedAttempt([record('1')],[],goldRecord('2'),'de',[ready]);
   assert.equal(earned.mastered,true);assert.equal(earned.words.length,1);assert.equal(earned.words[0].medals[0].kind,'written');
   assert.equal(earned.libraryToWrite[0].gold.awardedAt,date);
+  assert.equal(earned.libraryToWrite[0].deleted,true);assert.equal(earned.libraryToWrite[0].queue,undefined);assert.equal(earned.libraryToWrite[0].gold.queue,undefined);
   assert.equal(planSavedAttempt(earned.history,earned.words,goldRecord('3'),'de',earned.libraryToWrite).mastered,false);
 });
 test('medals preserve existing metadata and context, with no duplicate words or medals',()=>{
@@ -88,12 +90,16 @@ test('history and promoted dictionary words commit together and duplicate attemp
   const db=database([record('1')],[],false,[preparedTest()]); const r=goldRecord('2');
   const result=await commitSavedAttempt(db,r,'de');
   assert.equal(result.mastered,true); assert.equal(db.state.history.length,2); assert.equal(db.state.dictionary.words.length,1);assert.equal(db.state.library[0].gold.awardedAt,date);
+  assert.equal(db.state.library[0].deleted,true);assert.equal(db.state.library[0].queue,undefined);
+  const backup={format:'language-trainer-data',version:1,exportedAt:date,languages:{de:{words:db.state.dictionary.words,testHistory:db.state.history,testLibrary:db.state.library},en:{words:[],testHistory:[]}}};
+  assert.deepEqual(validateBackup(backup).languages.de.testLibrary,db.state.library);
   const duplicate=await commitSavedAttempt(db,r,'de'); assert.equal(duplicate.changed,false); assert.equal(db.state.history.length,2);
 });
 test('dictionary write failure does not leave a committed attempt or partial vocabulary',async()=>{
   const db=database([record('1')],[],true,[preparedTest()]);
   await assert.rejects(commitSavedAttempt(db,goldRecord('2'),'de'),/quota/);
   assert.equal(db.state.library[0].gold.awardedAt,undefined);
+  assert.equal(db.state.library[0].deleted,false);assert.ok(db.state.library[0].queue.length);
   assert.equal(db.state.history.length,1); assert.equal(db.state.dictionary.words.length,0);
 });
 
@@ -122,4 +128,28 @@ test('orphaned review cannot create a test or promote vocabulary',async()=>{
   const result=await commitSavedAttempt(db,record('review','exact',{fullAttempt:false,reviewParentId:'missing'}),'de');
   assert.equal(result.reviewSaved,false); assert.equal(result.mastered,false);
   assert.equal(db.state.history.length,1); assert.equal(db.state.dictionary.words.length,0);
+});
+
+test('already-owned medals still retire a perfect Gold test; history and backup cannot revive it',()=>{
+  const existing=awardWordMedals([],testBase,date).words;
+  const ready=preparedTest(), result=planSavedAttempt([record('1')],existing,goldRecord('2'),'de',[ready]);
+  assert.equal(result.mastered,true);
+  assert.equal(result.changed,false);
+  assert.equal(result.added,0);assert.equal(result.awarded,0);
+  assert.deepEqual(result.words,existing);
+  assert.equal(result.libraryToWrite[0].deleted,true);
+  const backup={format:'language-trainer-data',version:1,exportedAt:date,languages:{de:{words:result.words,testHistory:result.history,testLibrary:result.libraryToWrite},en:{words:[],testHistory:[]}}};
+  const restored=validateBackup(backup).languages.de;
+  assert.deepEqual(migrateLibrary(restored.testLibrary,restored.testHistory,'de'),result.libraryToWrite);
+  const malformed=structuredClone(result.libraryToWrite);delete malformed[0].gold.awardedAt;
+  assert.equal(validLibrary(malformed,'de'),false);
+  const playable=structuredClone(result.libraryToWrite);playable[0].deleted=false;
+  assert.equal(validLibrary(playable,'de'),false);
+});
+test('the achievements catalog explains every supported medal in all three locales',()=>{
+  assert.deepEqual(MEDAL_TYPES.map(m=>m.kind),['standard','written']);
+  for(const medal of MEDAL_TYPES)for(const locale of ['de','uk']) {
+    assert.notEqual(translate(locale,medal.label),medal.label);
+    assert.notEqual(translate(locale,medal.description),medal.description);
+  }
 });

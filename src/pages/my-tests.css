@@ -13,7 +13,7 @@
 .library-card:hover { border-color:#b9d8d1; box-shadow:0 5px 16px #173d3610; transform:translateY(-2px); }
 .library-card-top { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
 .library-status { display:inline-flex; align-items:center; font-size:11px; font-weight:700; padding:5px 10px; border-radius:99px; background:#e9f2f7; color:#35617a; }
-.library-status.mastered { background:#dff4e7;color:#216b46; }.library-status.progress { background:#e0f2ee;color:#086b61; }.library-status.practice { background:#fff0d6;color:#815b13; }.library-status.archived { background:#eceff1;color:#58646b; }
+.library-status.progress { background:#e0f2ee;color:#086b61; }.library-status.practice { background:#fff0d6;color:#815b13; }.library-status.archived { background:#eceff1;color:#58646b; }
 .library-date { font-size:11px; color:#68747b; }
 .test-library .library-title { padding:0; border:0; background:transparent; min-height:0; font-size:19px; font-weight:750; line-height:1.35; text-align:left; color:#16232b; overflow-wrap:anywhere; box-shadow:none; }
 .library-title:hover { color:#087e72; }.library-caption { margin:0; font-size:13px; }

@@ -11,16 +11,17 @@ const legacy = read('public/legacy/script.js').replace(/\r\n/g, '\n');
 const session = read('src/components/TrainingSession.jsx');
 const css = read('src/dashboard.css');
 
-test('dashboard keeps all ten tabs in the sidebar and mounts a single round', () => {
+test('dashboard keeps all twelve tabs in the sidebar and mounts a single round', () => {
   const app = read('src/App.jsx');
   const nav = read('src/components/Navigation.jsx');
   assert.match(app, /<aside className="app-rail"[^>]*>\s*<Header \/>\s*<Navigation \/>\s*<\/aside>/);
-  assert.deepEqual(navigationPageIds, ['dashboard','aiLessons','aiTraining','myTests','reviewMistakes','dictionary','history','trainingSettings','lessonSettings','settings']);
+  assert.deepEqual(navigationPageIds, ['dashboard','achievements','aiLessons','aiTraining','myTests','aiAssessments','reviewMistakes','dictionary','history','trainingSettings','lessonSettings','settings']);
   assert.deepEqual(navigationGroups.map(g => g.label), ['Overview','Learn','Review','Analytics','Preferences']);
   assert.match(nav, /navigationGroups.map/);
   assert.match(app, /navigationPages.filter\(page => page.placeholder\)/);
-  assert.deepEqual(navigationPages.filter(p=>p.placeholder).map(p=>p.id), ['dashboard','aiLessons','lessonSettings']);
+  assert.deepEqual(navigationPages.filter(p=>p.placeholder).map(p=>p.id), ['dashboard','lessonSettings']);
   assert.match(app, /<MyTests \/>/);
+  assert.match(app, /<Achievements \/>/);
   assert.match(read('src/components/DevelopmentPage.jsx'), /uiText\("Under development"\)/);
   assert.equal((app.match(/<TrainingSession\s*\/>/g) || []).length, 1);
   assert.match(css, /:has\(#trainingSession:not\(\[hidden\]\) #testRound:not\(\[hidden\]\)\)/);

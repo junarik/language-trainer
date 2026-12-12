@@ -15,7 +15,7 @@ export function GoldMedal({locked=false}) {
 export function GoldSwitch({item,onOpen,selected=false}) {
   const unlocked=!!item.test.gold;
   return <button type="button" className={`gold-switch ${unlocked?'unlocked':'locked'}`} onClick={onOpen} disabled={!unlocked} aria-pressed={unlocked?selected:undefined} title={uiText(unlocked?'Open Gold Challenge':'Get 100% in the original test to unlock Gold Challenge.')}>
-    <GoldMedal locked={!unlocked}/><span><strong>{uiText('Gold Challenge')}</strong><small>{uiText(item.mastered?'Gold earned':unlocked?'Unlocked':'Locked')}</small></span>
+    <GoldMedal locked={!unlocked}/><span><strong>{uiText('Gold Challenge')}</strong><small>{uiText(unlocked?'Unlocked':'Locked')}</small></span>
   </button>;
 }
 export default function GoldChallenge({item,blocked,busy,run,onPractice,onReview,mutate}) {
@@ -50,9 +50,9 @@ export default function GoldChallenge({item,blocked,busy,run,onPractice,onReview
   const disabled=busy||blocked||test.archived;
   const resume=item.goldPending;
   return <section className="gold-challenge-panel library-enter">
-    <div className="gold-challenge-hero"><div><p className="gold-kicker">{uiText(item.mastered?'Gold earned':'Gold Challenge')}</p><h3>{uiText(item.mastered?'Your achievement':'Prove your knowledge')}</h3><p>{uiText('Same words. New questions. Earn a medal for every word with a perfect result.')}</p></div><GoldMedal/></div>
-    <div className="gold-challenge-stats"><div><strong>{test.queue.length}</strong><span>{uiText('Questions')}</span></div><div><strong>{item.goldAttempts}</strong><span>{uiText('Full attempts')}</span></div><div><strong>{item.goldBest===null?(item.mastered?'100%':'—'):`${item.goldBest}%`}</strong><span>{uiText('Best result')}</span></div></div>
-    <p className="gold-reward-note">{uiText('Reward: {0}',uiText(medalLabel(medalKind(test.queue))))}</p>
+    <div className="gold-challenge-hero"><div><p className="gold-kicker">{uiText('Gold Challenge')}</p><h3>{uiText('Prove your knowledge')}</h3><p>{uiText('Same words. New questions. Earn a medal for every word with a perfect result.')}</p></div><GoldMedal/></div>
+    <div className="gold-challenge-stats"><div><strong>{test.queue.length}</strong><span>{uiText('Questions')}</span></div><div><strong>{item.goldAttempts}</strong><span>{uiText('Full attempts')}</span></div><div><strong>{item.goldBest===null?'—':`${item.goldBest}%`}</strong><span>{uiText('Best result')}</span></div></div>
+    <p className="gold-reward-note">{uiText('Reward: {0}',uiText(medalLabel(medalKind(test.queue))))}<br/>{uiText('After a perfect Gold Challenge, this test is removed from My Tests. Your medals and history remain.')}</p>
     <div className="library-actions">
       <button type="button" className="gold-primary" disabled={busy||test.archived||(blocked&&!resume)} onClick={test.gold.queue?onPractice:()=>{generate().catch(error=>run(()=>{throw error;}));}}>{uiText(generating?'Generating new questions…':resume?'Resume Gold Challenge':test.gold.queue?'Practice Gold Challenge':'Start Gold Challenge')} →</button>
       {generating&&<button type="button" onClick={()=>controller.current?.abort()}>{uiText('Cancel')}</button>}

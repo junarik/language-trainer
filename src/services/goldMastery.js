@@ -2,7 +2,17 @@
 export const LIBRARY_KEY = 'ai-test-library-v1';
 export const stageOf = snapshot => snapshot?.stage === 'gold' ? 'gold' : 'standard';
 export const medalKind = queue => queue.every(w => w.q.autoMechanic === 'typed') ? 'written' : 'standard';
-export const medalLabel = kind => kind === 'written' ? 'Written Gold' : 'Standard Gold';
+export const MEDAL_TYPES = Object.freeze([
+  Object.freeze({kind:'standard', label:'Standard Gold', symbol:'★', mode:'Standard Practice', description:'Complete Standard Practice with 100% exact answers, then complete its Gold Challenge with 100% on new questions.'}),
+  Object.freeze({kind:'written', label:'Written Gold', symbol:'✎', mode:'Written Recall', description:'Complete Written Recall with 100% exact answers, then complete its Gold Challenge with 100% typed answers on new questions.'}),
+]);
+export const medalLabel = kind => MEDAL_TYPES.find(m => m.kind === kind)?.label;
+// Keep only a non-playable identity for history and backup recovery. The
+// historical attempts retain their own immutable snapshots.
+export function retireGoldTest(test) {
+  const {queue, gold, ...metadata} = test;
+  return {...metadata, deleted:true, gold:{unlockedAt:gold.unlockedAt, awardedAt:gold.awardedAt}};
+}
 const termKey = value => value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
 const date = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const promptKey = value => termKey(value).replace(/[\p{P}\p{S}]/gu, '').replace(/\s+/gu, ' ').trim();
@@ -16,9 +26,9 @@ export function freshGoldQueue(original, gold) {
   });
 }
 export function validMedals(medals) {
-  return medals === undefined || (Array.isArray(medals) && medals.length <= 2 &&
+  return medals === undefined || (Array.isArray(medals) && medals.length <= MEDAL_TYPES.length &&
     new Set(medals.map(m => m?.kind)).size === medals.length && medals.every(m => m &&
-      ['standard','written'].includes(m.kind) && date(m.earnedAt) && typeof m.testId === 'string' && !!m.testId &&
+      MEDAL_TYPES.some(type => type.kind === m.kind) && date(m.earnedAt) && typeof m.testId === 'string' && !!m.testId &&
       Number.isSafeInteger(m.revision) && m.revision > 0));
 }
 const parts = ['verb','noun','adjective','adverb','pronoun','preposition','conjunction','determiner','numeral','interjection','phrase','other'];

@@ -1,21 +1,67 @@
-/* One quiet, global streak card; history owns the activity calendar. */
-.streak-card { text-align:center; }
-.streak-title { text-align:left; }
-.streak-title h2 { margin:0; font-size:19px; }
-.streak-title p { margin:2px 0 0; font-size:12px; }
-.streak-emblem { width:114px; margin:9px auto 0; }
-.streak-emblem svg { display:block; width:100%; height:auto; overflow:visible; }
-.streak-star { transform-origin:60px 46px; transition:fill .25s ease, transform .25s ease; }
-.streak-card:not([data-state='complete']) .streak-star { fill:#83bcb5; stroke:#609c94; }
-.streak-card:not([data-state='complete']) .streak-spark { opacity:.4; }
-.streak-count { display:grid; justify-items:center; gap:0; }
-.streak-count strong { font-size:42px; line-height:1.08; font-weight:750; color:var(--green-dark); font-variant-numeric:tabular-nums; }
-.streak-count span { color:var(--muted); font-size:12px; font-weight:600; }
-.streak-message { background:#f4f6f7; border-radius:9px; color:var(--muted); padding:9px; font-size:12px; font-weight:650; margin:13px 0 8px; }
-.streak-card[data-state='complete'] .streak-message { background:#e3f4ed; color:#096b61; }
-.streak-foot { font-size:12px; color:var(--muted); margin:0; line-height:1.45; }
+/* The toolbar shares the centered dashboard-panels container with every page.
+   Keep the action group extensible without shifting the page width. */
+.workspace-topbar {
+  display:flex;
+  align-items:center;
+  justify-content:flex-end;
+  width:100%;
+  margin-bottom:16px;
+  min-height:44px;
+  position:relative;
+  z-index:12;
+}
+.workspace-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; min-width:0; }
+.streak-control { position:relative; flex:0 0 auto; }
+.trainer-shell .streak-trigger {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  min-width:58px; min-height:40px; padding:6px 12px;
+  border:1px solid var(--line); border-radius:999px;
+  background:#fff; color:var(--green-dark); font-size:15px;
+  transition:background .18s ease, border-color .18s ease, transform .18s ease;
+}
+.trainer-shell .streak-trigger[aria-expanded='true'],
+.trainer-shell .streak-trigger:not(:disabled):hover { background:#e4f3ef; border-color:#a4d5c9; }
+.streak-icon { display:block; width:26px; height:26px; flex:none; overflow:visible; }
+.streak-trigger .streak-icon { width:20px; height:20px; }
+.streak-star { transform-origin:24px 24px; transition:fill .25s ease, transform .25s ease; }
+.streak-control:not([data-state='complete']) .streak-star { fill:#83bcb5; stroke:#609c94; }
+.streak-control:not([data-state='complete']) .streak-spark { opacity:.4; }
+.streak-control[data-state='empty'] .streak-icon,
+.streak-control[data-state='error'] .streak-icon,
+.streak-control[data-state='loading'] .streak-icon { filter:grayscale(1); opacity:.65; }
+.streak-trigger strong,.streak-count strong { font-variant-numeric:tabular-nums; }
+.streak-sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.streak-popover {
+  position:absolute; top:calc(100% + 10px); right:0;
+  width:min(390px, calc(100vw - 24px)); padding:20px;
+  background:var(--surface); border:1px solid var(--line); border-radius:18px;
+  box-shadow:0 10px 34px #20242c1a; text-align:center;
+  transform-origin:top right;
+  animation:streak-panel-in .2s cubic-bezier(.2,.8,.2,1) both;
+}
+.streak-popover[hidden] { display:none; }
+.streak-count { display:flex; align-items:center; justify-content:center; gap:9px; }
+.streak-count .streak-icon { width:42px; height:42px; }
+.streak-count strong { font-size:40px; line-height:1.15; font-weight:750; color:var(--green-dark); }
+.streak-label { color:var(--muted); font-size:12px; font-weight:600; margin:4px 0 12px; }
+.streak-message { font-size:14px; font-weight:650; margin:0 0 5px; }
+.streak-control[data-state='complete'] .streak-message { color:var(--green-dark); }
+.streak-countdown { font-size:12px; color:var(--muted); margin:0 0 8px; }
+.streak-week { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; padding:13px 10px; border:1px solid var(--line); border-radius:12px; margin:15px 0; }
+.streak-week:empty { display:none; }
+.streak-week-day { min-width:0; display:grid; justify-items:center; gap:7px; }
+.streak-week-marker { display:grid; place-items:center; width:29px; height:29px; border-radius:50%; border:1px solid transparent; background:#eff2f4; color:var(--green-dark); font-size:15px; font-weight:750; }
+.streak-week-day[data-active='true'] .streak-week-marker { background:#d9f0e9; border-color:#a4d5c9; }
+.streak-week-day[aria-current='date'][data-active='false'] .streak-week-marker { background:#fff9e8; border:1px dashed #bb912c; }
+.streak-week-day[aria-current='date'][data-active='true'] .streak-week-marker { outline:2px solid #087e72; outline-offset:2px; }
+.streak-week-day[data-future='true'] .streak-week-marker { background:#f6f7f8; }
+.streak-week-label { font-size:11px; color:var(--muted); overflow-wrap:anywhere; }
+.streak-popover-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.trainer-shell .streak-popover-actions button { font-size:12px; border-radius:999px; padding:9px 10px; min-height:38px; }
+.streak-foot { font-size:12px; color:var(--muted); margin:12px 0 0; line-height:1.5; }
 .streak-celebrate .streak-star { animation:streak-star-pop .65s cubic-bezier(.2,.8,.2,1) both; }
-.streak-celebrate .streak-spark { animation:streak-spark-pop .8s ease both; transform-origin:60px 46px; }
+.streak-celebrate .streak-spark { animation:streak-spark-pop .8s ease both; transform-origin:24px 24px; }
+@keyframes streak-panel-in { from { opacity:0; transform:translateY(-5px) scale(.98); } to { opacity:1; transform:none; } }
 @keyframes streak-star-pop { 0% { transform:scale(.75) rotate(-12deg); } 55% { transform:scale(1.13) rotate(8deg); } 100% { transform:scale(1); } }
 @keyframes streak-spark-pop { 0% { opacity:0; transform:scale(.75); } 65% { opacity:1; transform:scale(1.12); } 100% { opacity:1; transform:scale(1); } }
 .activity-heading { align-items:flex-start; flex-wrap:wrap; gap:10px; }
@@ -36,17 +82,10 @@
 .lt-month-legend span { display:inline-flex; align-items:center; gap:5px; }
 .lt-month-legend i { width:12px; height:12px; border-radius:3px; background:#f3f5f6; border:1px solid var(--line); }
 .lt-month-legend i[data-active='true'] { background:#d9f0e9; border-color:#a4d5c9; }
-/* At narrow widths the compact streak is above the workspace, never hidden. */
-@media (max-width:1299px) {
-  .trainer-shell .daily-sidebar { grid-row:1; }
-  .streak-card { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; text-align:left; gap:4px 12px; }
-  .streak-title { grid-column:2; }
-  .streak-emblem { width:65px; grid-column:1; grid-row:1 / 3; margin:0; }
-  .streak-count { grid-column:2; display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
-  .streak-count strong { font-size:28px; }
-  .streak-message { grid-column:1 / -1; margin:3px 0; text-align:center; }
-  .streak-foot { grid-column:1 / -1; }
+@media (max-width:700px) {
+  .workspace-topbar { margin-bottom:12px; }
+  .streak-popover { padding:15px; }
 }
 @media (prefers-reduced-motion:reduce) {
-  .streak-star,.streak-spark,.lt-month-cell { animation:none!important; transition:none!important; transform:none!important; }
+  .streak-popover,.streak-trigger,.streak-star,.streak-spark,.lt-month-cell { animation:none!important; transition:none!important; transform:none!important; }
 }

@@ -1,0 +1,707 @@
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index f7256ad..2d28d2b 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -583,13 +583,16 @@ async function renderDaily () {
+   try {
+     const data = await window.languageTrainerStreak.readLearningStreak()
+     if (request !== activityRequest) return
++    const countdown = $('streakCountdown')
++    countdown.hidden = data.completedToday
++    countdown.textContent = uiText('{0} h {1} min left today', Math.floor(data.minutesRemaining / 60), data.minutesRemaining % 60)
+     const signature = JSON.stringify([data.today, data.length, data.days.map(d => d.tests)])
+     if (signature === activitySignature) return
+     const previous = Number($('streakCount').textContent)
+     activitySignature = signature
+     card.dataset.state = data.completedToday ? 'complete' : data.length ? 'waiting' : 'empty'
+-    $('streakDate').textContent = data.days.at(-1).date.toLocaleDateString(uiLocale, {day:'numeric', month:'long'})
+     $('streakCount').textContent = String(data.length)
++    $('streakPanelCount').textContent = String(data.length)
+     $('streakMessage').textContent = data.completedToday ? uiText('Today completed!') : data.length ? uiText('Finish a test to keep your streak.') : uiText('Finish a test to start your streak.')
+     card.classList.remove('streak-celebrate')
+     if (data.completedToday && Number.isFinite(previous) && data.length > previous) {
+@@ -597,18 +600,49 @@ async function renderDaily () {
+       card.classList.add('streak-celebrate')
+     }
+     renderActivityCalendar(data)
++    renderStreakWeek(data)
+   } catch (error) {
+     if (request !== activityRequest) return
+     activitySignature = ''
+     card.dataset.state = 'error'
+     card.classList.remove('streak-celebrate')
+     $('streakCount').textContent = '—'
++    $('streakPanelCount').textContent = '—'
++    $('streakCountdown').hidden = true
++    $('streakWeek').replaceChildren()
+     $('streakMessage').textContent = uiText('Could not load activity. Try again.')
+     $('monthActivitySummary').textContent = '—'
+     $('monthActivityDetail').textContent = uiText('Could not load activity. Try again.')
+     $('weekChart').replaceChildren()
+   }
+ }
++function renderStreakWeek ({days, today}) {
++  const week = $('streakWeek')
++  const current = days.at(-1).date
++  const monday = new Date(current)
++  monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7)
++  const completed = new Map(days.map(day => [day.key, day.tests]))
++  week.replaceChildren()
++  for (let i = 0; i < 7; i++) {
++    const date = new Date(monday)
++    date.setDate(monday.getDate() + i)
++    const key = window.languageTrainerStreak.localDay(date)
++    const active = (completed.get(key) || 0) > 0
++    const cell = element('div', '', 'streak-week-day')
++    cell.setAttribute('role', 'group')
++    cell.dataset.active = String(active)
++    cell.dataset.future = String(key > today)
++    if (key === today) cell.setAttribute('aria-current', 'date')
++    const label = date.toLocaleDateString(uiLocale, {weekday:'short'})
++    const status = key > today ? uiText('Upcoming day') : uiText(active ? 'Test completed' : 'No completed test')
++    cell.setAttribute('aria-label', date.toLocaleDateString(uiLocale, {weekday:'long', month:'long', day:'numeric'}) + ' · ' + status)
++    const marker = element('span', active ? '✓' : '', 'streak-week-marker')
++    marker.setAttribute('aria-hidden', 'true')
++    cell.append(marker)
++    cell.append(element('span', label, 'streak-week-label'))
++    week.append(cell)
++  }
++}
+ function renderActivityCalendar ({days, today, activeDays}) {
+   const chart = $('weekChart'), detail = $('monthActivityDetail')
+   $('monthActivitySummary').textContent = uiText('{0} / 30 active days', activeDays)
+@@ -706,46 +740,10 @@ function renderHistory () {
+         actions.append(replay)
+       }
+     }
+-    actions.append(
+-      iconButton(
+-        'trash',
+-        uiText('Delete attempt') + ' · ' + dateText(r.startedAt),
+-        () => deleteHistoryRecord(r.id),
+-        'danger'
+-      )
+-    )
+     tr.append(actions)
+     rows.append(tr)
+   }
+ }
+-async function deleteHistoryRecord (id) {
+-  if (writeBusy || !db) return
+-  const record = testHistory.find(r => r.id === id)
+-  if (!record) return
+-  // A paused or active mistake review needs its original attempt to save.
+-  if (pausedAI?.reviewParentId === id || (startedAt !== null && aiSession?.reviewParentId === id)) {
+-    alert(uiText('Finish or discard the unfinished mistake review before deleting this attempt.'))
+-    return
+-  }
+-  if (
+-    !confirm(
+-      uiText("Delete attempt from {0}? Its result will be removed from history and statistics. The saved test and dictionary will remain.", dateText(record.startedAt))
+-    )
+-  )
+-    return
+-  setWriteBusy(true)
+-  try {
+-    await dbOperation('testHistory', 'readwrite', store => store.delete(id))
+-    testHistory = testHistory.filter(r => r.id !== id)
+-    $('storageWarning').hidden = true
+-    render()
+-    renderHistory()
+-  } catch (err) {
+-    storageFailure(err)
+-  } finally {
+-    setWriteBusy(false)
+-  }
+-}
+ function makeButton (text, handler, className = '') {
+   const b = document.createElement('button')
+   b.type = 'button'
+diff --git a/src/App.jsx b/src/App.jsx
+index 4e95c76..49d0ade 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -2,7 +2,7 @@ import { uiText } from "./i18n/index.js";
+ import React from "react";
+ import Header from "./components/Header.jsx";
+ import Navigation from "./components/Navigation.jsx";
+-import StreakSidebar from "./components/StreakSidebar.jsx";
++import StreakPopover from "./components/StreakPopover.jsx";
+ 
+ 
+ import Dictionary from "./pages/Dictionary.jsx";
+@@ -41,6 +41,7 @@ export default class App extends React.Component {
+           <div className="app-workspace">
+             <p id="storageStatus" className="muted" role="status">{uiText("Opening local database…")}</p>
+             <p id="storageWarning" className="bad" role="alert" hidden></p>
++            <div className="workspace-topbar"><StreakPopover /></div>
+             <div className="dashboard-layout">
+               <div className="dashboard-panels">
+                 {navigationPages.filter(page => page.placeholder).map(page => <DevelopmentPage key={page.id} page={page} />)}
+@@ -53,7 +54,6 @@ export default class App extends React.Component {
+                 <TrainingSettings />
+                 <Settings />
+               </div>
+-              <StreakSidebar />
+             </div>
+           </div>
+         </main>
+diff --git a/src/components/ActivityCalendar.jsx b/src/components/ActivityCalendar.jsx
+index 0af9a4a..bdf729d 100644
+--- a/src/components/ActivityCalendar.jsx
++++ b/src/components/ActivityCalendar.jsx
+@@ -2,7 +2,7 @@ import React from 'react';
+ import { uiText } from '../i18n/index.js';
+ 
+ export default function ActivityCalendar() {
+-  return <div className="card lt-month-card">
++  return <div id="activityCalendar" className="card lt-month-card" tabIndex={-1}>
+     <div className="list-head activity-heading"><div><h2>{uiText('Last 30 days')}</h2><p className="muted">{uiText('Completed tests across both study languages.')}</p></div><strong id="monthActivitySummary" className="activity-summary" aria-live="polite">—</strong></div>
+     <div id="weekChart" className="lt-month-grid" role="group" aria-label={uiText('Activity in the last 30 days')}></div>
+     <p id="monthActivityDetail" className="lt-month-detail" aria-live="polite">{uiText('Loading activity…')}</p>
+diff --git a/src/components/StreakPopover.jsx b/src/components/StreakPopover.jsx
+new file mode 100644
+index 0000000..717aef8
+--- /dev/null
++++ b/src/components/StreakPopover.jsx
+@@ -0,0 +1,60 @@
++import React, { useEffect, useRef, useState } from 'react';
++import { uiText } from '../i18n/index.js';
++
++function StreakStar() {
++  return <svg className="streak-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true">
++    <path className="streak-star" d="M24 3C26 16 32 22 45 24C32 26 26 32 24 45C22 32 16 26 3 24C16 22 22 16 24 3Z" fill="#16a394" stroke="#087e72" strokeWidth="1.2" strokeLinejoin="round"/>
++    <path d="M24 10v14H10c8-2 12-6 14-14Z" fill="#a5e8d9"/>
++    <path className="streak-spark" d="M40 3v10M35 8h10" stroke="#d5a74a" strokeWidth="2" strokeLinecap="round"/>
++  </svg>;
++}
++
++// React owns visibility and focus; the existing activity renderer owns the
++// snapshot text and week cells. No additional storage or streak calculation.
++export default function StreakPopover() {
++  const [open, setOpen] = useState(false);
++  const [help, setHelp] = useState(false);
++  const root = useRef(null), trigger = useRef(null);
++  const close = () => { setOpen(false); setHelp(false); };
++  useEffect(() => {
++    if (!open) return;
++    function outside(event) { if (!root.current?.contains(event.target)) close(); }
++    function escape(event) {
++      if (event.key === 'Escape') { close(); trigger.current?.focus(); }
++    }
++    document.addEventListener('pointerdown', outside);
++    document.addEventListener('focusin', outside);
++    document.addEventListener('keydown', escape);
++    window.addEventListener('trainer:tab', close);
++    return () => {
++      document.removeEventListener('pointerdown', outside);
++      document.removeEventListener('focusin', outside);
++      document.removeEventListener('keydown', escape);
++      window.removeEventListener('trainer:tab', close);
++    };
++  }, [open]);
++  function viewCalendar() {
++    close();
++    window.languageTrainer?.showTab('history');
++    const calendar = document.getElementById('activityCalendar');
++    calendar?.focus({ preventScroll: true });
++    calendar?.scrollIntoView({ block: 'start' });
++  }
++  return <div ref={root} id="streakCard" className="streak-control" data-state="loading">
++    <button ref={trigger} type="button" className="streak-trigger" aria-expanded={open} aria-controls="streakPopover" onClick={() => open ? close() : setOpen(true)} title={uiText('Learning streak')}>
++      <StreakStar/><span className="streak-sr-only">{uiText('Learning streak')}: </span><strong id="streakCount" aria-live="polite">—</strong>
++    </button>
++    <div id="streakPopover" className="streak-popover" role="region" aria-label={uiText('Learning streak')} hidden={!open}>
++      <div className="streak-count"><StreakStar/><strong id="streakPanelCount">—</strong></div>
++      <p className="streak-label">{uiText('Consecutive days')}</p>
++      <p id="streakMessage" className="streak-message" role="status">{uiText('Loading activity…')}</p>
++      <p id="streakCountdown" className="streak-countdown" hidden></p>
++      <div id="streakWeek" className="streak-week" role="group" aria-label={uiText('This week')}></div>
++      <div className="streak-popover-actions">
++        <button type="button" aria-expanded={help} aria-controls="streakHelp" onClick={() => setHelp(!help)}>{uiText('How to earn a streak')}</button>
++        <button type="button" className="primary" onClick={viewCalendar}>{uiText('View calendar')}</button>
++      </div>
++      <p id="streakHelp" className="streak-foot" hidden={!help}>{uiText('Finish one full test each day, in either study language. Any score counts.')}</p>
++    </div>
++  </div>;
++}
+diff --git a/src/components/StreakSidebar.jsx b/src/components/StreakSidebar.jsx
+deleted file mode 100644
+index dd74ce9..0000000
+--- a/src/components/StreakSidebar.jsx
++++ /dev/null
+@@ -1,24 +0,0 @@
+-import { uiText } from '../i18n/index.js';
+-import React from 'react';
+-
+-export default function StreakSidebar() {
+-  return (
+-    <aside className="daily-sidebar" aria-label={uiText('Learning streak')}>
+-      <div className="card streak-card" id="streakCard" data-state="loading">
+-        <div className="streak-title"><h2>{uiText('Learning streak')}</h2><p id="streakDate" className="muted"></p></div>
+-        <div className="streak-emblem" aria-hidden="true">
+-          <svg viewBox="0 0 120 100" fill="none">
+-            <ellipse cx="60" cy="88" rx="25" ry="4" fill="#d9e8e5"/>
+-            <circle cx="60" cy="46" r="39" fill="#e5f4f0"/>
+-            <path className="streak-star" d="M60 10C63 33 73 43 96 46C73 49 63 59 60 82C57 59 47 49 24 46C47 43 57 33 60 10Z" fill="#16a394" stroke="#087e72" strokeWidth="1.5" strokeLinejoin="round"/>
+-            <path d="M60 22V46H36C49 43 56 35 60 22Z" fill="#a5e8d9"/>
+-            <path className="streak-spark" d="M96 8v16M88 16h16M21 66v12M15 72h12" stroke="#d5a74a" strokeWidth="3" strokeLinecap="round"/>
+-          </svg>
+-        </div>
+-        <div className="streak-count"><strong id="streakCount" aria-live="polite">—</strong><span>{uiText('Consecutive days')}</span></div>
+-        <p id="streakMessage" className="streak-message" role="status">{uiText('Loading activity…')}</p>
+-        <p className="streak-foot">{uiText('Finish one full test each day, in either study language. Any score counts.')}</p>
+-      </div>
+-    </aside>
+-  );
+-}
+diff --git a/src/dashboard.css b/src/dashboard.css
+index d41edfd..1ba0689 100644
+--- a/src/dashboard.css
++++ b/src/dashboard.css
+@@ -131,27 +131,10 @@ main.trainer-shell {
+   max-width: 1540px;
+   min-width: 0;
+   margin: 0 auto;
+-  padding: 32px var(--dashboard-gap) 40px;
++  padding: 12px var(--dashboard-gap) 40px;
+ }
+ .trainer-shell .dashboard-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--dashboard-gap); }
+-.trainer-shell .dashboard-panels { min-width: 0; }
+-.trainer-shell .daily-sidebar {
+-  display: grid;
+-  grid-template-columns: minmax(0, 1fr);
+-  gap: 14px;
+-  position: static;
+-  inset: auto;
+-  grid-row: auto;
+-  width: auto;
+-  padding: 0;
+-  z-index: auto;
+-  min-width: 0;
+-}
+-.trainer-shell .daily-sidebar .card { margin: 0; }
+-@media (min-width: 1300px) {
+-  .trainer-shell .dashboard-layout { grid-template-columns: minmax(0, 1fr) minmax(245px, 280px); }
+-  .trainer-shell .daily-sidebar { grid-template-columns: minmax(0, 1fr); }
+-}
++.trainer-shell .dashboard-panels { min-width: 0; width: 100%; max-width: 1180px; margin-inline: auto; }
+ /* Flat cards, restrained borders, consistent form controls. */
+ .trainer-shell .card {
+   background: var(--surface);
+@@ -185,7 +168,6 @@ main.trainer-shell {
+ .trainer-shell #dictionary .dictionary-compact-row .preview-answer { background: var(--green-soft); color: var(--green-dark); }
+ @media (max-width: 900px) {
+   :root { --dashboard-rail: 205px; }
+-  .trainer-shell .daily-sidebar { grid-template-columns: minmax(0, 1fr); }
+ }
+ @media (max-width: 700px) {
+   main.trainer-shell { display: block; }
+@@ -207,9 +189,10 @@ main.trainer-shell {
+    statistics reappear when leaving the round or viewing its results. */
+ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) { display: block; }
+ .trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .app-rail,
+-.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .daily-sidebar { display: none; }
++.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .workspace-topbar { display: none; }
+ .trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .app-workspace { max-width: none; padding: 0; }
+ .trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .dashboard-layout { display: block; }
++.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) .dashboard-panels { max-width: none; }
+ .trainer-shell #testRound { display: flex; flex-direction: column; max-width: none; margin: 0; padding: 0; min-height: 100vh; min-height: 100dvh; }
+ .session-topbar {
+   display: flex;
+diff --git a/src/i18n/de.js b/src/i18n/de.js
+index b8daa20..1c422f0 100644
+--- a/src/i18n/de.js
++++ b/src/i18n/de.js
+@@ -1,5 +1,9 @@
+ // Interface messages. English keys are the source of truth.
+ export default Object.freeze({
++  "Upcoming day": "Kommender Tag",
++  "How to earn a streak": "So funktioniert die Lernserie",
++  "View calendar": "Kalender ansehen",
++  "{0} h {1} min left today": "Heute noch {0} Std. {1} Min.",
+   "Learning streak": "Lernserie",
+   "Consecutive days": "Tage in Folge",
+   "Loading activity…": "Aktivität wird geladen…",
+@@ -16,7 +20,6 @@ export default Object.freeze({
+   "{0} answer options: one correct answer and three incorrect options.": "{0} Antwortoptionen: eine richtige Antwort und drei falsche Optionen.",
+   "Choose which parts of speech to include in this test.": "Wähle die Wortarten für diesen Test aus.",
+   "The main AI practice mode: varied questions, multiple choice and answer tiles.": "Der Standardmodus: abwechslungsreiche Fragen, Auswahlantworten und Antwortbausteine.",
+-  "Finish or discard the unfinished mistake review before deleting this attempt.": "Beende oder verwirf die offene Fehlerwiederholung, bevor du diesen Versuch löschst.",
+   "Standard Practice": "Standardtraining",
+   "Training mode": "Trainingsmodus",
+   "Selected": "Ausgewählt",
+@@ -31,7 +34,6 @@ export default Object.freeze({
+   "Reset restores shared training settings for the selected study language. Mode preferences, sound, dictionary and history are kept.": "Setzt gemeinsame Trainingseinstellungen der gewählten Lernsprache zurück. Moduseinstellungen, Ton, Wörterbuch und Verlauf bleiben erhalten.",
+   "Reset shared training settings for the selected study language? Mode preferences, sound, dictionary and history will remain.": "Gemeinsame Trainingseinstellungen der gewählten Lernsprache zurücksetzen? Moduseinstellungen, Ton, Wörterbuch und Verlauf bleiben erhalten.",
+   "Retake current version": "Aktuelle Version wiederholen",
+-  "Delete attempt": "Versuch löschen",
+   "Test": "Test",
+   "100% — perfect!": "100 % — perfekt!",
+   "A learning data file is required, not settings.": "Eine Lerndatendatei ist erforderlich, keine Einstellungsdatei.",
+@@ -661,7 +663,6 @@ export default Object.freeze({
+   "Try changing your search or filters.": "Ändere deine Suche oder Filter.",
+   "Create an AI test to start building your library.": "Erstelle einen KI-Test, um deine Bibliothek aufzubauen.",
+   "Clear filters": "Filter zurücksetzen",
+-  "Delete attempt from {0}? Its result will be removed from history and statistics. The saved test and dictionary will remain.": "Versuch vom {0} löschen? Das Ergebnis wird aus Verlauf und Statistik entfernt. Der gespeicherte Test und das Wörterbuch bleiben erhalten.",
+   "Mistake review results": "Ergebnisse der Fehlerwiederholung",
+   "Continue reviewing": "Weiter wiederholen",
+   "Back to Review Mistakes": "Zurück zu Fehler wiederholen",
+diff --git a/src/i18n/uk.js b/src/i18n/uk.js
+index 378ac99..e8161b9 100644
+--- a/src/i18n/uk.js
++++ b/src/i18n/uk.js
+@@ -1,5 +1,9 @@
+ // Interface messages. English keys are the source of truth.
+ export default Object.freeze({
++  "Upcoming day": "Майбутній день",
++  "How to earn a streak": "Як продовжити серію",
++  "View calendar": "Переглянути календар",
++  "{0} h {1} min left today": "До кінця дня: {0} год {1} хв",
+   "Learning streak": "Серія навчання",
+   "Consecutive days": "Днів поспіль",
+   "Loading activity…": "Завантаження активності…",
+@@ -16,7 +20,6 @@ export default Object.freeze({
+   "{0} answer options: one correct answer and three incorrect options.": "{0} варіанти відповіді: одна правильна відповідь і три неправильні.",
+   "Choose which parts of speech to include in this test.": "Обери частини мови для цього тесту.",
+   "The main AI practice mode: varied questions, multiple choice and answer tiles.": "Основний режим AI-навчання: різні запитання, вибір відповіді та складання із частин.",
+-  "Finish or discard the unfinished mistake review before deleting this attempt.": "Заверши або скасуй незакінчене повторення помилок, перш ніж видаляти цю спробу.",
+   "Standard Practice": "Звичайна практика",
+   "Training mode": "Режим навчання",
+   "Selected": "Вибрано",
+@@ -31,7 +34,6 @@ export default Object.freeze({
+   "Reset restores shared training settings for the selected study language. Mode preferences, sound, dictionary and history are kept.": "Скидає спільні налаштування навчання для поточної мови. Налаштування режимів, звук, словник та історія зберігаються.",
+   "Reset shared training settings for the selected study language? Mode preferences, sound, dictionary and history will remain.": "Скинути спільні налаштування навчання для поточної мови? Налаштування режимів, звук, словник та історія залишаться.",
+   "Retake current version": "Пройти поточну версію",
+-  "Delete attempt": "Видалити спробу",
+   "Test": "Тест",
+   "100% — perfect!": "100% — ідеально!",
+   "A learning data file is required, not settings.": "Потрібен файл навчальних даних, а не налаштувань.",
+@@ -661,7 +663,6 @@ export default Object.freeze({
+   "Try changing your search or filters.": "Зміни пошук або фільтри.",
+   "Create an AI test to start building your library.": "Створи AI-тест, щоб почати наповнювати бібліотеку.",
+   "Clear filters": "Очистити фільтри",
+-  "Delete attempt from {0}? Its result will be removed from history and statistics. The saved test and dictionary will remain.": "Видалити спробу від {0}? Результат буде видалено з історії та статистики. Збережений тест і словник залишаться.",
+   "Mistake review results": "Результати роботи над помилками",
+   "Continue reviewing": "Продовжити повторення",
+   "Back to Review Mistakes": "Назад до роботи над помилками",
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+index 3aa7d72..01b2452 100644
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -36,6 +36,7 @@ export function loadLegacy() {
+           legacyUrl.searchParams.set('i18n', '1');
+           legacyUrl.searchParams.set('settingsPages', '4');
+           legacyUrl.searchParams.set('testLibrary', '5');
++          legacyUrl.searchParams.set('streakUI', '2');
+           legacyUrl.searchParams.set('mistakeReview', '1');
+           script.src = legacyUrl.href;
+           script.async = false;
+diff --git a/src/services/learningStreak.js b/src/services/learningStreak.js
+index 9c76427..e42da97 100644
+--- a/src/services/learningStreak.js
++++ b/src/services/learningStreak.js
+@@ -37,7 +37,10 @@ export function summarizeStreak(histories, now = new Date()) {
+     const date = dayBefore(now,29-i), key = localDay(date);
+     return {date,key,tests:counts.get(key) || 0};
+   });
+-  return {length, completedToday, today, days, activeDays:days.filter(d=>d.tests>0).length};
++  const midnight = new Date(now);
++  midnight.setHours(24, 0, 0, 0);
++  const minutesRemaining = Math.max(0, Math.ceil((midnight - now) / 60000));
++  return {length, completedToday, today, days, minutesRemaining, activeDays:days.filter(d=>d.tests>0).length};
+ }
+ 
+ // Read both existing language databases. Opening a missing database is aborted
+diff --git a/src/streak.css b/src/streak.css
+index 057f1d8..45e7e1d 100644
+--- a/src/streak.css
++++ b/src/streak.css
+@@ -1,21 +1,63 @@
+-/* One quiet, global streak card; history owns the activity calendar. */
+-.streak-card { text-align:center; }
+-.streak-title { text-align:left; }
+-.streak-title h2 { margin:0; font-size:19px; }
+-.streak-title p { margin:2px 0 0; font-size:12px; }
+-.streak-emblem { width:114px; margin:9px auto 0; }
+-.streak-emblem svg { display:block; width:100%; height:auto; overflow:visible; }
+-.streak-star { transform-origin:60px 46px; transition:fill .25s ease, transform .25s ease; }
+-.streak-card:not([data-state='complete']) .streak-star { fill:#83bcb5; stroke:#609c94; }
+-.streak-card:not([data-state='complete']) .streak-spark { opacity:.4; }
+-.streak-count { display:grid; justify-items:center; gap:0; }
+-.streak-count strong { font-size:42px; line-height:1.08; font-weight:750; color:var(--green-dark); font-variant-numeric:tabular-nums; }
+-.streak-count span { color:var(--muted); font-size:12px; font-weight:600; }
+-.streak-message { background:#f4f6f7; border-radius:9px; color:var(--muted); padding:9px; font-size:12px; font-weight:650; margin:13px 0 8px; }
+-.streak-card[data-state='complete'] .streak-message { background:#e3f4ed; color:#096b61; }
+-.streak-foot { font-size:12px; color:var(--muted); margin:0; line-height:1.45; }
++/* The global streak is a compact toolbar control, not a second column. */
++.workspace-topbar {
++  display:flex;
++  align-items:center;
++  justify-content:flex-end;
++  margin-bottom:18px;
++  min-height:44px;
++  position:relative;
++  z-index:12;
++}
++.streak-control { position:relative; flex:0 0 auto; }
++.trainer-shell .streak-trigger {
++  display:inline-flex; align-items:center; justify-content:center; gap:7px;
++  min-width:66px; min-height:42px; padding:6px 13px;
++  border:1px solid var(--line); border-radius:999px;
++  background:#fff; color:var(--green-dark); font-size:17px;
++  transition:background .18s ease, border-color .18s ease, transform .18s ease;
++}
++.trainer-shell .streak-trigger[aria-expanded='true'],
++.trainer-shell .streak-trigger:not(:disabled):hover { background:#e4f3ef; border-color:#a4d5c9; }
++.streak-icon { display:block; width:26px; height:26px; flex:none; overflow:visible; }
++.streak-star { transform-origin:24px 24px; transition:fill .25s ease, transform .25s ease; }
++.streak-control:not([data-state='complete']) .streak-star { fill:#83bcb5; stroke:#609c94; }
++.streak-control:not([data-state='complete']) .streak-spark { opacity:.4; }
++.streak-control[data-state='empty'] .streak-icon,
++.streak-control[data-state='error'] .streak-icon,
++.streak-control[data-state='loading'] .streak-icon { filter:grayscale(1); opacity:.65; }
++.streak-trigger strong,.streak-count strong { font-variant-numeric:tabular-nums; }
++.streak-sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
++.streak-popover {
++  position:absolute; top:calc(100% + 10px); right:0;
++  width:min(390px, calc(100vw - 28px)); padding:20px;
++  background:var(--surface); border:1px solid var(--line); border-radius:18px;
++  box-shadow:0 10px 34px #20242c1a; text-align:center;
++  transform-origin:top right;
++  animation:streak-panel-in .2s cubic-bezier(.2,.8,.2,1) both;
++}
++.streak-popover[hidden] { display:none; }
++.streak-count { display:flex; align-items:center; justify-content:center; gap:9px; }
++.streak-count .streak-icon { width:42px; height:42px; }
++.streak-count strong { font-size:40px; line-height:1.15; font-weight:750; color:var(--green-dark); }
++.streak-label { color:var(--muted); font-size:12px; font-weight:600; margin:4px 0 12px; }
++.streak-message { font-size:14px; font-weight:650; margin:0 0 5px; }
++.streak-control[data-state='complete'] .streak-message { color:var(--green-dark); }
++.streak-countdown { font-size:12px; color:var(--muted); margin:0 0 8px; }
++.streak-week { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; padding:13px 10px; border:1px solid var(--line); border-radius:12px; margin:15px 0; }
++.streak-week:empty { display:none; }
++.streak-week-day { min-width:0; display:grid; justify-items:center; gap:7px; }
++.streak-week-marker { display:grid; place-items:center; width:29px; height:29px; border-radius:50%; border:1px solid transparent; background:#eff2f4; color:var(--green-dark); font-size:15px; font-weight:750; }
++.streak-week-day[data-active='true'] .streak-week-marker { background:#d9f0e9; border-color:#a4d5c9; }
++.streak-week-day[aria-current='date'][data-active='false'] .streak-week-marker { background:#fff9e8; border:1px dashed #bb912c; }
++.streak-week-day[aria-current='date'][data-active='true'] .streak-week-marker { outline:2px solid #087e72; outline-offset:2px; }
++.streak-week-day[data-future='true'] .streak-week-marker { background:#f6f7f8; }
++.streak-week-label { font-size:11px; color:var(--muted); overflow-wrap:anywhere; }
++.streak-popover-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
++.trainer-shell .streak-popover-actions button { font-size:12px; border-radius:999px; padding:9px 10px; min-height:38px; }
++.streak-foot { font-size:12px; color:var(--muted); margin:12px 0 0; line-height:1.5; }
+ .streak-celebrate .streak-star { animation:streak-star-pop .65s cubic-bezier(.2,.8,.2,1) both; }
+-.streak-celebrate .streak-spark { animation:streak-spark-pop .8s ease both; transform-origin:60px 46px; }
++.streak-celebrate .streak-spark { animation:streak-spark-pop .8s ease both; transform-origin:24px 24px; }
++@keyframes streak-panel-in { from { opacity:0; transform:translateY(-5px) scale(.98); } to { opacity:1; transform:none; } }
+ @keyframes streak-star-pop { 0% { transform:scale(.75) rotate(-12deg); } 55% { transform:scale(1.13) rotate(8deg); } 100% { transform:scale(1); } }
+ @keyframes streak-spark-pop { 0% { opacity:0; transform:scale(.75); } 65% { opacity:1; transform:scale(1.12); } 100% { opacity:1; transform:scale(1); } }
+ .activity-heading { align-items:flex-start; flex-wrap:wrap; gap:10px; }
+@@ -36,17 +78,10 @@
+ .lt-month-legend span { display:inline-flex; align-items:center; gap:5px; }
+ .lt-month-legend i { width:12px; height:12px; border-radius:3px; background:#f3f5f6; border:1px solid var(--line); }
+ .lt-month-legend i[data-active='true'] { background:#d9f0e9; border-color:#a4d5c9; }
+-/* At narrow widths the compact streak is above the workspace, never hidden. */
+-@media (max-width:1299px) {
+-  .trainer-shell .daily-sidebar { grid-row:1; }
+-  .streak-card { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; text-align:left; gap:4px 12px; }
+-  .streak-title { grid-column:2; }
+-  .streak-emblem { width:65px; grid-column:1; grid-row:1 / 3; margin:0; }
+-  .streak-count { grid-column:2; display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+-  .streak-count strong { font-size:28px; }
+-  .streak-message { grid-column:1 / -1; margin:3px 0; text-align:center; }
+-  .streak-foot { grid-column:1 / -1; }
++@media (max-width:700px) {
++  .workspace-topbar { margin-bottom:12px; }
++  .streak-popover { padding:15px; }
+ }
+ @media (prefers-reduced-motion:reduce) {
+-  .streak-star,.streak-spark,.lt-month-cell { animation:none!important; transition:none!important; transform:none!important; }
++  .streak-popover,.streak-trigger,.streak-star,.streak-spark,.lt-month-cell { animation:none!important; transition:none!important; transform:none!important; }
+ }
+diff --git a/src/styles.css b/src/styles.css
+index 2a1daa1..4dc1842 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -422,10 +422,6 @@ nav {
+   white-space: nowrap;
+   padding-left: 5px;
+ }
+-.history-actions .icon-btn:hover {
+-  color: var(--red);
+-  background: var(--red-soft);
+-}
+ .history-percent {
+   font-weight: 700;
+   color: var(--accent);
+@@ -1021,26 +1017,19 @@ dialog::backdrop {
+   }
+ }
+ 
+-/* Daily dashboard and test controls */
++/* Dashboard and test controls */
+ main {
+   max-width: 1420px;
+ }
+ .dashboard-layout {
+   display: grid;
+-  grid-template-columns: minmax(0, 1fr) 292px;
++  grid-template-columns: minmax(0, 1fr);
+   gap: 22px;
+   align-items: start;
+ }
+ .dashboard-panels {
+   min-width: 0;
+ }
+-.daily-sidebar {
+-  position: static;
+-  min-width: 0;
+-}
+-.daily-sidebar .card {
+-  padding: 18px;
+-}
+ 
+ .setting-block {
+   border: 2px solid var(--line);
+@@ -1136,29 +1125,7 @@ main {
+     opacity: 0;
+   }
+ }
+-@media (max-width: 1150px) {
+-  .dashboard-layout {
+-    grid-template-columns: minmax(0, 1fr);
+-  }
+-  .daily-sidebar {
+-    position: static;
+-    grid-row: 1;
+-    display: grid;
+-    grid-template-columns: 1fr 1fr;
+-    gap: 14px;
+-  }
+-  .daily-sidebar .card {
+-    margin-bottom: 0;
+-  }
+-}
+ @media (max-width: 650px) {
+-  .daily-sidebar {
+-    grid-template-columns: 1fr;
+-    gap: 9px;
+-  }
+-  .daily-sidebar .card {
+-    padding: 14px;
+-  }
+   .dashboard-layout {
+     gap: 14px;
+   }
+@@ -1177,40 +1144,6 @@ main {
+   }
+ }
+ 
+-/* Desktop: statistics at the top-right of the document, scrolling with the page. */
+-@media (min-width: 1151px) {
+-  main {
+-    --stats-reserve: 340px;
+-    width: min(1100px, calc(100% - var(--stats-reserve)));
+-    max-width: 1100px;
+-    margin-left: clamp(
+-      0px,
+-      calc((100% - 1100px) / 2),
+-      calc(
+-        100% - var(--stats-reserve) -
+-          min(1100px, calc(100% - var(--stats-reserve)))
+-      )
+-    );
+-    margin-right: auto;
+-  }
+-  .dashboard-layout {
+-    grid-template-columns: minmax(0, 1fr);
+-  }
+-  .daily-sidebar {
+-    position: absolute;
+-    top: 24px;
+-    right: 24px;
+-    width: 298px;
+-    max-height: none;
+-    overflow: visible;
+-    padding: 3px;
+-    z-index: 5;
+-  }
+-  .daily-sidebar .card:last-child {
+-    margin-bottom: 4px;
+-  }
+-}
+-
+ #learnedTab {
+   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 3v18h18M6 15l4-4 4 3 6-7m-5 0h5v5' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+ }
+diff --git a/tests/learning-streak.test.mjs b/tests/learning-streak.test.mjs
+index 93e0db0..20b79e7 100644
+--- a/tests/learning-streak.test.mjs
++++ b/tests/learning-streak.test.mjs
+@@ -59,9 +59,9 @@ test('calendar lives only in History; neither history table renders answer detai
+   const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
+   const page=read('src/pages/History.jsx'), app=read('src/App.jsx'), legacy=read('public/legacy/script.js');
+   assert.match(page,/<ActivityCalendar \/>/);assert.doesNotMatch(page,/uiText\("Details"\)/);
+-  assert.match(app,/<StreakSidebar \/>/);assert.doesNotMatch(app,/<ActivityCalendar/);
++  assert.match(app,/<StreakPopover \/>/);assert.doesNotMatch(app,/<ActivityCalendar/);
+   assert.doesNotMatch(legacy,/function (appendAttemptDetails|historyPhotos|dayStats) \(/);
+-  assert.doesNotMatch(read('src/components/StreakSidebar.jsx'),/weekChart|dailyWords/);
++  assert.doesNotMatch(read('src/components/StreakPopover.jsx'),/weekChart|dailyWords/);
+   assert.match(legacy,/window.languageTrainerStreak.readLearningStreak\(\)/);
+   assert.match(legacy,/if \(request !== activityRequest\) return/);
+   for(const locale of ['de','uk']) for(const key of ['Learning streak','Consecutive days','Today completed!','{0} · Completed tests: {1}']) assert.notEqual(translate(locale,key),key);
+@@ -72,11 +72,11 @@ test('controller updates the counter and calendar from one snapshot and ignores
+   const source=readFileSync(new URL('../public/legacy/script.js',import.meta.url),'utf8');
+   const code=source.slice(source.indexOf('let activityRequest'),source.indexOf('function renderHistory ()'));
+   const node=()=>({dataset:{},children:[],textContent:'',classList:{add(){},remove(){}},attrs:{},setAttribute(k,v){this.attrs[k]=v;},addEventListener(){},append(child){this.children.push(child);},replaceChildren(){this.children=[];},contains(){return false;},focus(){}});
+-  const ids=['streakCard','streakDate','streakCount','streakMessage','monthActivitySummary','monthActivityDetail','weekChart'];
++  const ids=['streakCard','streakCount','streakPanelCount','streakMessage','streakCountdown','streakWeek','monthActivitySummary','monthActivityDetail','weekChart'];
+   const nodes=Object.fromEntries(ids.map(id=>[id,node()]));
+   nodes.streakCount.textContent='6';
+   const pending=[];
+-  const ctx=vm.createContext({$:id=>nodes[id],uiLocale:'en',uiText:(key,...values)=>translate('en',key,...values),document:{activeElement:null},element:(tag,label)=>Object.assign(node(),{tag,textContent:label}),window:{languageTrainerStreak:{readLearningStreak:()=>new Promise(resolve=>pending.push(resolve))}}});
++  const ctx=vm.createContext({$:id=>nodes[id],uiLocale:'en',uiText:(key,...values)=>translate('en',key,...values),document:{activeElement:null},element:(tag,label)=>Object.assign(node(),{tag,textContent:label}),window:{languageTrainerStreak:{localDay,readLearningStreak:()=>new Promise(resolve=>pending.push(resolve))}}});
+   vm.runInContext(code,ctx);
+   const first=vm.runInContext('renderDaily()',ctx),second=vm.runInContext('renderDaily()',ctx);
+   const history=Array.from({length:7},(_,i)=>attempt(5+i));
+@@ -87,4 +87,39 @@ test('controller updates the counter and calendar from one snapshot and ignores
+   const buttons=nodes.weekChart.children.filter(child=>child.tag==='button');
+   assert.equal(buttons.length,30);assert.equal(buttons.filter(c=>c.dataset.active==='true').length,7);
+   assert.equal(buttons.at(-1).attrs['aria-current'],'date');
++  assert.equal(nodes.streakPanelCount.textContent,'7');
++  assert.equal(nodes.streakCountdown.hidden,true);
++  assert.equal(nodes.streakWeek.children.length,7);
++  assert.equal(nodes.streakWeek.children.filter(c=>c.dataset.active==='true').length,5);
++  assert.equal(nodes.streakWeek.children.filter(c=>c.dataset.future==='true').length,2);
++  assert.equal(nodes.streakWeek.children[4].attrs['aria-current'],'date');
++  const third=vm.runInContext('renderDaily()',ctx);
++  pending[2](summarizeStreak([history.slice(0,-1)],date(11)));await third;
++  assert.equal(nodes.streakPanelCount.textContent,'6');
++  assert.equal(nodes.streakCountdown.hidden,false);
++  assert.equal(nodes.streakCountdown.textContent,'12 h 0 min left today');
++  assert.equal(nodes.streakWeek.children[4].dataset.active,'false');
++});
++
++
++test('history is read-only for attempt deletion; library still owns test deletion',()=>{
++  const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
++  const legacy=read('public/legacy/script.js');
++  const history=legacy.slice(legacy.indexOf('function renderHistory ()'),legacy.indexOf('function makeButton'));
++  assert.doesNotMatch(history,/iconButton|deleteHistoryRecord|Delete attempt/);
++  assert.doesNotMatch(legacy,/function deleteHistoryRecord/);
++  assert.match(history,/retakeSavedTest/);
++  assert.match(read('src/pages/MyTests.jsx'),/Delete test/);
++  const app=read('src/App.jsx'), popover=read('src/components/StreakPopover.jsx');
++  assert.match(app,/workspace-topbar.*<StreakPopover/);
++  assert.doesNotMatch(app,/StreakSidebar|daily-sidebar/);
++  assert.match(popover,/aria-expanded=\{open\}/);
++  assert.match(popover,/showTab\('history'\)/);
++  assert.match(popover,/Escape/);
++  assert.match(popover,/pointerdown/);
++  for(const locale of ['de','uk']) for(const key of ['This week','Upcoming day','How to earn a streak','View calendar','{0} h {1} min left today']) assert.notEqual(translate(locale,key),key);
++});
++test('countdown uses the next local midnight, including a date rollover',()=>{
++  assert.equal(summarizeStreak([[]],new Date(2026,11,11,23,59,30)).minutesRemaining,1);
++  assert.equal(summarizeStreak([[]],new Date(2026,11,12,0,0)).minutesRemaining,1440);
+ });

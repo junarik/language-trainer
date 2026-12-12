@@ -39,6 +39,7 @@
 .word-medal-face {width:26px;height:26px;margin-top:-7px;display:grid;place-items:center;border:1px solid #b78a35;border-radius:50%;background:radial-gradient(circle,#fff2bd 0 55%,#d1a342 57%,#f2d578 75%,#c1943f 100%);font-size:16px;font-weight:700;line-height:1;}
 .word-medal-detail {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;padding:8px 10px;background:#fffbef;border:1px solid #ede1bd;border-radius:8px;}
 .word-medal-detail strong {color:#805e22;}
+.word-medal-detail .word-medal {margin-right:4px;}
 .gold-reward:not([hidden]) {display:grid;justify-items:center;gap:7px;padding:24px;margin:12px 0;border-radius:15px;border:1px solid #e3c67d;background:linear-gradient(130deg,#edf3ff,#fff8df);text-align:center;animation:gold-arrive .6s ease-out both;}
 .gold-reward h3,.gold-reward p {margin:0;}.gold-reward h3 {font-size:27px;color:#805e22;}
 .reward-medal {transform:scale(2.4);margin:26px 0;animation:gold-medal-reward .65s ease-out both;}

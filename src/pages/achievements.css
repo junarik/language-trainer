@@ -1,0 +1,17 @@
+#achievementsTab { --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='6'/%3E%3Cpath d='M8 13l-2 9 6-4 6 4-2-9M12 5l1 2 2 .3-1.5 1.5.4 2.2-1.9-1-2 1 .4-2.2L9 7.3l2-.3z'/%3E%3C/svg%3E"); }
+.achievements-hero {display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:20px;}
+.achievements-hero p {color:var(--muted);margin:8px 0;}
+.achievements-art {width:112px;flex:none;}
+.achievement-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;}
+.achievement-card {display:flex;gap:20px;align-items:center;padding:24px;border:1px solid #e8d8ae;border-radius:16px;background:linear-gradient(145deg,#fffdf5,#fff4d6);animation:achievement-enter .35s ease-out both;transition:box-shadow .2s,transform .2s;}
+.achievement-card.achievement-written {background:linear-gradient(145deg,#fbfaff,#eee9fa);border-color:#e2d9f1;animation-delay:.06s;}
+.achievement-card:hover {transform:translateY(-2px);box-shadow:0 6px 20px #3341550c;}
+.achievement-card .achievement-medal {transform:scale(1.65);margin:14px;}
+.achievement-card h3 {margin:4px 0 8px;font-size:20px;color:var(--ink);}
+.achievement-card p {margin:0;line-height:1.55;}
+.achievement-mode {font-size:12px;font-weight:700;color:var(--muted);}
+.achievement-info {margin-top:16px;animation:achievement-enter .4s ease-out both;}
+.achievement-info p {color:var(--muted);line-height:1.55;}
+@keyframes achievement-enter {from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:translateY(0);}}
+@media(max-width:720px){.achievement-grid{grid-template-columns:1fr;}.achievement-card{padding:18px;}.achievements-art{width:80px;}}
+@media(prefers-reduced-motion:reduce){.achievement-card,.achievement-info{animation:none;transition:none;}.achievement-card:hover{transform:none;}}

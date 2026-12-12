@@ -2,12 +2,15 @@ import { uiText } from "./i18n/index.js";
 import React from "react";
 import Header from "./components/Header.jsx";
 import Navigation from "./components/Navigation.jsx";
-import StreakSidebar from "./components/StreakSidebar.jsx";
+import StreakPopover from "./components/StreakPopover.jsx";
 
 
+import Achievements from "./pages/Achievements.jsx";
 import Dictionary from "./pages/Dictionary.jsx";
 import TrainingSession from "./components/TrainingSession.jsx";
 import AITraining from "./pages/AITraining.jsx";
+import AILessons from "./pages/AILessons.jsx";
+import AIAssessments from "./pages/AIAssessments.jsx";
 import MyTests from "./pages/MyTests.jsx";
 import ReviewMistakes from "./pages/ReviewMistakes.jsx";
 import History from "./pages/History.jsx";
@@ -43,8 +46,14 @@ export default class App extends React.Component {
             <p id="storageWarning" className="bad" role="alert" hidden></p>
             <div className="dashboard-layout">
               <div className="dashboard-panels">
+                <header className="workspace-topbar">
+                  <div className="workspace-actions"><StreakPopover /></div>
+                </header>
                 {navigationPages.filter(page => page.placeholder).map(page => <DevelopmentPage key={page.id} page={page} />)}
                 <Dictionary />
+                <Achievements />
+                <AILessons />
+                <AIAssessments />
                 <AITraining />
                 <TrainingSession />
                 <MyTests />
@@ -53,7 +62,6 @@ export default class App extends React.Component {
                 <TrainingSettings />
                 <Settings />
               </div>
-              <StreakSidebar />
             </div>
           </div>
         </main>

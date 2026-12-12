@@ -1,4 +1,6 @@
 import { validMedals } from './goldMastery.js';
+import { ASSESSMENT_KEY, validAssessmentLibrary } from './assessments/model.js';
+import { COURSE_LIBRARY_KEY, validCourseLibrary } from './lessons/curriculum.js';
 import { LIBRARY_KEY, validLibrary } from './aiTestLibrary.js';
 import { validSavedTest, validTestQueue, MISTAKE_PRACTICE_MODE } from './savedAITests.js';
 import { STUDY_DATABASES as DATABASES, studyStorageKey as key } from "./studyLanguage.js";
@@ -39,6 +41,8 @@ function validateAttemptResult(r, lang) {
 function validateLanguage(d, lang) {
   assert(obj(d) && Array.isArray(d.words) && Array.isArray(d.testHistory), uiText("Missing data for {0}.", lang));
   assert(d.testLibrary === undefined || validLibrary(d.testLibrary,lang.toLowerCase()), uiText("Invalid saved test library."));
+  assert(d.courseLibrary === undefined || validCourseLibrary(d.courseLibrary, lang.toLowerCase()), uiText("Invalid saved courses."));
+  assert(d.assessmentLibrary === undefined || validAssessmentLibrary(d.assessmentLibrary, lang.toLowerCase()), uiText("Invalid saved assessments."));
   uniqueIds(d.words, uiText("{0}: words", lang));
   const terms = new Set();
   for (const w of d.words) {
@@ -93,7 +97,7 @@ export function validateBackup(data) {
     const d = data.languages[lang];
     validateLanguage(d,lang.toUpperCase());
     // Legacy full backups may contain preferences. Never restore them here.
-    result[lang] = {words:d.words,testHistory:d.testHistory,...(d.testLibrary === undefined ? {} : {testLibrary:d.testLibrary})};
+    result[lang] = {words:d.words,testHistory:d.testHistory,...(d.testLibrary === undefined ? {} : {testLibrary:d.testLibrary}), ...(d.courseLibrary === undefined ? {} : {courseLibrary:d.courseLibrary}), ...(d.assessmentLibrary === undefined ? {} : {assessmentLibrary:d.assessmentLibrary})};
   }
   return {format:FORMAT,version:BACKUP_VERSION,exportedAt:data.exportedAt,languages:result};
 }
@@ -126,12 +130,14 @@ function readDatabase(db) {
     const tx = db.transaction(STORES,'readonly');
     const dictionary = tx.objectStore('dictionary').get('current');
     const library = tx.objectStore('dictionary').get(LIBRARY_KEY);
+    const courses = tx.objectStore('dictionary').get(COURSE_LIBRARY_KEY);
+    const assessments = tx.objectStore('dictionary').get(ASSESSMENT_KEY);
     const history = tx.objectStore('testHistory').getAll();
-    tx.oncomplete = () => resolve({dictionary:dictionary.result,testHistory:history.result,testLibrary:library.result});
+    tx.oncomplete = () => resolve({dictionary:dictionary.result,testHistory:history.result,testLibrary:library.result,courseLibrary:courses.result,assessmentLibrary:assessments.result});
     tx.onabort = () => reject(tx.error || new Error(uiText("Could not read {0}.", db.name)));
   });
 }
-function replaceDatabase(db, dictionary, records, library) {
+function replaceDatabase(db, dictionary, records, library, courses, assessments) {
   checkSchema(db);
   return new Promise((resolve,reject) => {
     const tx = db.transaction(STORES,'readwrite');
@@ -141,6 +147,8 @@ function replaceDatabase(db, dictionary, records, library) {
       const d = tx.objectStore('dictionary'), h = tx.objectStore('testHistory');
       if (dictionary === undefined) d.delete('current'); else d.put(dictionary,'current');
       if (library === undefined) d.delete(LIBRARY_KEY); else d.put(library,LIBRARY_KEY);
+      if (courses === undefined) d.delete(COURSE_LIBRARY_KEY); else d.put(courses, COURSE_LIBRARY_KEY);
+      if (assessments === undefined) d.delete(ASSESSMENT_KEY); else d.put(assessments, ASSESSMENT_KEY);
       h.clear();
       for (const record of records) h.add(record);
     } catch (error) { tx.abort(); reject(error); }
@@ -148,7 +156,7 @@ function replaceDatabase(db, dictionary, records, library) {
 }
 function snapshotLanguage(lang, state) {
   if (state.dictionary !== undefined) assert(obj(state.dictionary) && Array.isArray(state.dictionary.words), uiText("Invalid dictionary {0}.", lang));
-  return { words: migrateStoredWords(state.dictionary?.words ?? []).words, testHistory: state.testHistory, ...(state.testLibrary === undefined ? {} : {testLibrary:state.testLibrary}) };
+  return { words: migrateStoredWords(state.dictionary?.words ?? []).words, testHistory: state.testHistory, ...(state.testLibrary === undefined ? {} : {testLibrary:state.testLibrary}), courseLibrary: state.courseLibrary ?? {version:1,courses:[]}, assessmentLibrary: state.assessmentLibrary ?? {version:1,assessments:[]} };
 }
 async function readLanguage(lang) {
   const db = await openDatabase(DATABASES[lang]);
@@ -187,14 +195,14 @@ export async function restoreBackup(data, selection, schemaVersion, beforeWrite 
     for (const lang of selected) {
       if (!handles.get(lang)) handles.set(lang, await openDatabase(DATABASES[lang], schemaVersion));
       const d = data.languages[lang];
-      await replaceDatabase(handles.get(lang), { words: d.words }, d.testHistory, d.testLibrary);
+      await replaceDatabase(handles.get(lang), { words: d.words }, d.testHistory, d.testLibrary, d.courseLibrary ?? previous.get(lang).courseLibrary, d.assessmentLibrary ?? previous.get(lang).assessmentLibrary);
       committed.push(lang);
     }
   } catch (error) {
     const failures = [];
     for (const lang of committed.reverse()) {
       const old = previous.get(lang);
-      try { await replaceDatabase(handles.get(lang), old.dictionary, old.testHistory, old.testLibrary); }
+      try { await replaceDatabase(handles.get(lang), old.dictionary, old.testHistory, old.testLibrary, old.courseLibrary, old.assessmentLibrary); }
       catch { failures.push(lang); }
     }
     if (failures.length) {

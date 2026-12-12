@@ -1,10 +1,11 @@
 // Shared page registry: labels are English translation keys, IDs are stable.
 export const navigationGroups = [
-  { label: 'Overview', pages: [{ id: 'dashboard', label: 'Dashboard', placeholder: true }] },
+  { label: 'Overview', pages: [{ id: 'dashboard', label: 'Dashboard', placeholder: true }, { id: 'achievements', label: 'Achievements' }] },
   { label: 'Learn', pages: [
-    { id: 'aiLessons', label: 'AI Lessons', placeholder: true },
+    { id: 'aiLessons', label: 'AI Lessons' },
     { id: 'aiTraining', label: 'AI Training' },
     { id: 'myTests', label: 'My Tests' },
+    { id: 'aiAssessments', label: 'AI Assessments' },
   ] },
   { label: 'Review', pages: [
     { id: 'reviewMistakes', label: 'Review Mistakes' },
