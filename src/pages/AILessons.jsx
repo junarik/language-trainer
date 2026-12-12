@@ -6,6 +6,7 @@ import { applyCourseStage, createCourse, LEVELS, makeCourseSpec, MAX_UNITS, next
 import { buildLessonPrompt } from '../services/lessons/prompts.js';
 import { readCourses, saveCourse } from '../services/lessons/storage.js';
 import CourseRoadmap, { CourseArtwork } from '../components/lessons/CourseRoadmap.jsx';
+import LessonPromptExplorer from '../components/prompts/LessonPromptExplorer.jsx';
 import './ai-lessons.css';
 
 function stageLabel(stage) {
@@ -92,5 +93,6 @@ export default function AILessons() {
       {busy && <div className="card course-loading" role="status"><span className="course-spinner" aria-hidden="true"/><div><strong>{stageLabel(busy.stage)}</strong><p>{uiText(busy.saving ? 'Saving course…' : 'Preparing with ChatGPT…')}</p></div><button type="button" disabled={busy.saving} onClick={() => request.current?.abort()}>{uiText('Cancel')}</button></div>}
       {course && <CourseRoadmap course={course} next={next} />}
     </>}
+    {!course && <LessonPromptExplorer key={language} language={language} level={level} unitCount={count} />}
   </section>;
 }

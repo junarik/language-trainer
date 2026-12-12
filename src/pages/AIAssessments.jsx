@@ -9,6 +9,7 @@ import {materialPrompt,gradePrompt} from '../services/assessments/prompts.js';
 import {readAssessments,saveAssessment,removeAssessment} from '../services/assessments/storage.js';
 import AssessmentSection from '../components/assessments/AssessmentSection.jsx';
 import AssessmentSetup,{defaultSetup,rewardName} from '../components/assessments/AssessmentSetup.jsx';
+import AssessmentPromptExplorer from '../components/prompts/AssessmentPromptExplorer.jsx';
 import './ai-assessments.css';
 
 const statusLabels={preparing:'Preparing assessment',ready:'Ready / in progress',submitted:'Awaiting grading',graded:'Assessment complete'};
@@ -205,5 +206,6 @@ export default function AIAssessments(){
         {current.status==='ready'&&<p className="muted">{uiText('Answers are saved when you change sections or save progress. Feedback is available after submission.')}</p>}
       </>}
     </>}
+    {!current && <AssessmentPromptExplorer key={language} language={language} level={settings.level} category={settings.category} topic={settings.topic} />}
   </section>;
 }

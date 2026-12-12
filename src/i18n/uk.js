@@ -1,5 +1,18 @@
 // Interface messages. English keys are the source of truth.
 export default Object.freeze({
+  "Instructions": "Інструкції",
+  "Course planning": "Планування курсу",
+  "Unit planning": "Планування юніту",
+  "Lesson generation": "Генерація уроку",
+  "Unit checkpoint generation": "Генерація контрольної юніту",
+  "Final assessment generation": "Генерація фінальної контрольної",
+  "Exercise generation": "Генерація завдань",
+  "Open-answer evaluation": "Оцінювання відкритих відповідей",
+  "Evaluate: {0}": "Оцінювання: {0}",
+  "Inspect the prompts for each stage of course creation, from planning to final assessment.": "Переглянь промпти для кожного етапу створення курсу — від планування до фінальної контрольної.",
+  "Inspect exercise generation and AI grading instructions for assessments.": "Переглянь інструкції для генерації завдань та оцінювання контрольних робіт за допомогою AI.",
+  "Uses an illustrative course and your selected level and unit count. Explanations use the interface language. No saved course is read.": "Використовує демонстраційний курс, вибраний рівень і кількість юнітів. Пояснення запитуються мовою інтерфейсу. Збережені курси не читаються.",
+  "Uses the selected level and topic, with example vocabulary and answers instead of personal data. Grading feedback uses the interface language.": "Використовує вибраний рівень і тему, демонстраційні слова та відповіді замість особистих даних. Коментарі до оцінювання запитуються мовою інтерфейсу.",
   "Copied!": "Скопійовано!",
   "AI transparency": "Прозорість AI",
   "Prompt explorer": "Перегляд промптів",

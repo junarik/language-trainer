@@ -78,7 +78,7 @@ test('section reader displays every numbered block in order, and keeps JSON inta
 
 test('preview controls are localized, mounted once, and only use local builders', () => {
   const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-  const component = read('src/components/training/TrainingPromptExplorer.jsx');
+  const component = read('src/components/prompts/PromptExplorer.jsx');
   const settings = read('src/components/training/TrainingPresetSettings.jsx');
   assert.equal((settings.match(/<TrainingPromptExplorer\b/g) || []).length, 1);
   assert.match(settings, /onSave\(preset\.id, saved\)/);

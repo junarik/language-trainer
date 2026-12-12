@@ -1,5 +1,18 @@
 // Interface messages. English keys are the source of truth.
 export default Object.freeze({
+  "Instructions": "Anweisungen",
+  "Course planning": "Kursplanung",
+  "Unit planning": "Einheitenplanung",
+  "Lesson generation": "Lektionserstellung",
+  "Unit checkpoint generation": "Einheitstest erstellen",
+  "Final assessment generation": "Abschlusstest erstellen",
+  "Exercise generation": "Übungserstellung",
+  "Open-answer evaluation": "Bewertung offener Antworten",
+  "Evaluate: {0}": "Bewerten: {0}",
+  "Inspect the prompts for each stage of course creation, from planning to final assessment.": "Sieh dir die Prompts für jede Phase der Kurserstellung an, von der Planung bis zum Abschlusstest.",
+  "Inspect exercise generation and AI grading instructions for assessments.": "Sieh dir die Anweisungen zur Aufgabenerstellung und KI-Bewertung für Kontrollarbeiten an.",
+  "Uses an illustrative course and your selected level and unit count. Explanations use the interface language. No saved course is read.": "Verwendet einen Beispielkurs mit dem gewählten Niveau und der gewählten Anzahl an Einheiten. Erklärungen werden in der Oberflächensprache angefordert. Gespeicherte Kurse werden nicht gelesen.",
+  "Uses the selected level and topic, with example vocabulary and answers instead of personal data. Grading feedback uses the interface language.": "Verwendet das gewählte Niveau und Thema mit Beispielwörtern und Beispielantworten statt persönlicher Daten. Bewertungsfeedback wird in der Oberflächensprache angefordert.",
   "Copied!": "Kopiert!",
   "AI transparency": "KI-Transparenz",
   "Prompt explorer": "Prompt-Übersicht",

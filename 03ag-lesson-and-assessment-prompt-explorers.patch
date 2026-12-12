@@ -1,0 +1,567 @@
+diff --git a/docs/training-prompts.md b/docs/training-prompts.md
+index 546afe2..e5462fe 100644
+--- a/docs/training-prompts.md
++++ b/docs/training-prompts.md
+@@ -1,4 +1,4 @@
+-# Training prompt explorer
++# AI prompt explorers
+ 
+ In **Training settings**, select Standard Practice or Written Recall, then open
+ **Prompt explorer**. Select the purpose (test generation, Gold Challenge,
+@@ -22,6 +22,24 @@ Production sources (edit these, not the viewer):
+ - `src/services/trainingPromptPreview.js`: sample inputs, real builder calls and
+   display-only section splitting. It does not own production instructions.
+ 
+-Lesson and assessment prompts remain in their own modules and are not part of
+-this training-specific explorer. The English instruction text is never translated
+-by the UI; only reader controls are localized.
++The same reader is available on the creation/library screens of **AI Lessons**
++and **AI Assessments**, below the existing content. It is not shown while taking
++an assessment or viewing an individual course.
++
++- `src/services/lessons/prompts.js`: five course preparation stages. The preview
++  (`lessons/promptPreview.js`) uses an illustrative course prepared through the
++  curriculum state machine, with the selected level and unit count.
++- `src/services/assessments/prompts.js`: eleven exercise generation prompts and
++  the shared open-answer grading prompt. The preview (`assessments/promptPreview.js`)
++  shows all eleven formats and the six open-answer evaluation contexts with a
++  representative synthetic batch, chosen level/topic and interface feedback language.
++  Closed exercises use local grading, not an AI grading prompt.
++- `src/services/structuredPromptPreview.js`: display-only splitting into instructions,
++  output format and input data. JSON panes are indented for reading; the original
++  prompt string is used for copying and Full prompt.
++- `src/components/prompts/PromptExplorer.jsx`: one shared reader and stylesheet.
++
++The instruction text is never translated by the UI; only reader controls are
++localized. No preview reads private saved course or assessment contents or
++contacts the AI service. Previewing a grading prompt does not grade any answers.
++The sample data is illustrative, not an actual prior AI response.
+diff --git a/src/components/prompts/AssessmentPromptExplorer.jsx b/src/components/prompts/AssessmentPromptExplorer.jsx
+new file mode 100644
+index 0000000..0c6f556
+--- /dev/null
++++ b/src/components/prompts/AssessmentPromptExplorer.jsx
+@@ -0,0 +1,11 @@
++import React, { useCallback } from 'react';
++import { uiLocale } from '../../i18n/index.js';
++import { ASSESSMENT_PROMPT_KINDS, createAssessmentPromptPreview } from '../../services/assessments/promptPreview.js';
++import { splitStructuredPrompt } from '../../services/structuredPromptPreview.js';
++import PromptExplorer from './PromptExplorer.jsx';
++
++export default function AssessmentPromptExplorer({ level, category, topic, language }) {
++  const buildPreview = useCallback((kind, studyLanguage) => createAssessmentPromptPreview(kind, studyLanguage, { level, category, topic, locale: uiLocale }), [level, category, topic]);
++  return <PromptExplorer initialLanguage={language} kinds={ASSESSMENT_PROMPT_KINDS} buildPreview={buildPreview} splitPrompt={splitStructuredPrompt}
++    description="Inspect exercise generation and AI grading instructions for assessments." />;
++}
+diff --git a/src/components/prompts/LessonPromptExplorer.jsx b/src/components/prompts/LessonPromptExplorer.jsx
+new file mode 100644
+index 0000000..6c2332c
+--- /dev/null
++++ b/src/components/prompts/LessonPromptExplorer.jsx
+@@ -0,0 +1,11 @@
++import React, { useCallback } from 'react';
++import { uiLocale } from '../../i18n/index.js';
++import { LESSON_PROMPT_KINDS, createLessonPromptPreview } from '../../services/lessons/promptPreview.js';
++import { splitStructuredPrompt } from '../../services/structuredPromptPreview.js';
++import PromptExplorer from './PromptExplorer.jsx';
++
++export default function LessonPromptExplorer({ level, unitCount, language }) {
++  const buildPreview = useCallback((kind, studyLanguage) => createLessonPromptPreview(kind, studyLanguage, { level, unitCount, explanationLanguage: uiLocale }), [level, unitCount]);
++  return <PromptExplorer initialLanguage={language} kinds={LESSON_PROMPT_KINDS} buildPreview={buildPreview} splitPrompt={splitStructuredPrompt}
++    description="Inspect the prompts for each stage of course creation, from planning to final assessment." />;
++}
+diff --git a/src/components/prompts/PromptExplorer.jsx b/src/components/prompts/PromptExplorer.jsx
+new file mode 100644
+index 0000000..0f62cac
+--- /dev/null
++++ b/src/components/prompts/PromptExplorer.jsx
+@@ -0,0 +1,85 @@
++import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
++import { uiText } from '../../i18n/index.js';
++import { readStudyLanguage } from '../../services/studyLanguage.js';
++import { formatPromptSection } from '../../services/structuredPromptPreview.js';
++import './prompt-explorer.css';
++
++// The instruction text is intentionally not translated: show exactly what AI
++// receives. Only the explorer controls follow the interface locale.
++const sectionLabels = {
++  '01': 'Role', '02': 'Question type', '03': 'Language', '04': 'Word context',
++  '05': 'Question requirements', '06': 'Answer requirements', '07': 'Answer mechanics',
++  '08': 'Output format', '09': 'Input data', '10': 'Additional instructions', text: 'Prompt text'
++};
++
++function PromptArtwork() {
++  return <svg className="prompt-explorer-art" viewBox="0 0 120 86" fill="none" aria-hidden="true">
++    <ellipse cx="61" cy="78" rx="41" ry="4" fill="#d5eae6" />
++    <rect x="22" y="10" width="78" height="62" rx="11" fill="#e2f2ef" stroke="#9acdc3" strokeWidth="1.5" />
++    <rect x="30" y="17" width="62" height="46" rx="6" fill="white" />
++    <path d="M45 31l-8 9 8 9m32-18 8 9-8 9M65 29l-9 22" stroke="#168f80" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
++    <path d="M105 7v12m-6-6h12M12 50v10m-5-5h10" stroke="#d7a643" strokeWidth="2.5" strokeLinecap="round" />
++  </svg>;
++}
++
++export default function PromptExplorer({ kinds, buildPreview, splitPrompt, description, initialLanguage }) {
++  const id = useId();
++  const [expanded, setExpanded] = useState(false);
++  const [kind, setKind] = useState(kinds[0].options?.[0].id || kinds[0].id);
++  const [language, setLanguage] = useState(() => initialLanguage || readStudyLanguage());
++  const [sectionId, setSectionId] = useState(null);
++  const [copyStatus, setCopyStatus] = useState('');
++  const content = useRef(null);
++  const copySequence = useRef(0);
++  const preview = useMemo(() => expanded ? buildPreview(kind, language) : null, [expanded, kind, language, buildPreview]);
++  const sections = useMemo(() => preview ? splitPrompt(preview.prompt) : [], [preview, splitPrompt]);
++  const section = sections.find(item => item.id === sectionId) || sections[0];
++  const full = sectionId === 'all';
++  useEffect(() => {
++    copySequence.current++;
++    setCopyStatus('');
++  }, [preview]);
++  useEffect(() => { if (content.current) content.current.scrollTop = 0; }, [preview, sectionId]);
++  function selectKind(id) { setKind(id); setSectionId(null); }
++  async function copyPrompt() {
++    const sequence = ++copySequence.current;
++    try {
++      await navigator.clipboard.writeText(preview.prompt);
++      if (sequence === copySequence.current) setCopyStatus(uiText('Copied!'));
++    } catch {
++      if (sequence !== copySequence.current) return;
++      setSectionId('all');
++      // The raw text remains selectable even if clipboard permission is denied.
++      setCopyStatus(uiText('Clipboard unavailable. Select and copy the full prompt manually.'));
++    }
++  }
++  return <section className="card prompt-explorer" aria-labelledby={`${id}-title`}>
++    <div className="prompt-explorer-header">
++      <div><span className="prompt-explorer-kicker">{uiText('AI transparency')}</span><h3 id={`${id}-title`}>{uiText('Prompt explorer')}</h3>
++        <p>{uiText(description)}</p>
++        <button type="button" className="prompt-explorer-toggle" aria-expanded={expanded} aria-controls={`${id}-panel`} onClick={() => setExpanded(value => !value)}>{uiText(expanded ? 'Hide prompts' : 'View AI prompts')} <span aria-hidden="true">{expanded ? '−' : '→'}</span></button>
++      </div>
++      <PromptArtwork />
++    </div>
++    <div id={`${id}-panel`} hidden={!expanded} className="prompt-explorer-panel">
++      {preview && <>
++        <div className="prompt-explorer-controls">
++          <label>{uiText('Prompt purpose')}<select value={kind} onChange={event => selectKind(event.target.value)}>{kinds.map(item => item.options ? <optgroup key={item.id} label={uiText(item.label)}>{item.options.map(option => <option key={option.id} value={option.id}>{item.labelTemplate ? uiText(item.labelTemplate, uiText(option.label)) : uiText(option.label)}</option>)}</optgroup> : <option key={item.id} value={item.id}>{uiText(item.label)}</option>)}</select></label>
++          <label>{uiText('Study language')}<select value={language} onChange={event => setLanguage(event.target.value)}><option value="en">English (EN)</option><option value="de">Deutsch (DE)</option></select></label>
++        </div>
++        <div className="prompt-explorer-note"><strong>{uiText('Read-only preview')}</strong>{preview.badge && <span className="prompt-explorer-mode">{uiText(preview.badge)}</span>}<p>{uiText(preview.note)}</p><p>{uiText('Opening this preview does not contact ChatGPT or change your settings.')}</p></div>
++        <div className="prompt-explorer-reader">
++          <div className="prompt-explorer-sections" role="group" aria-label={uiText('Prompt sections')}>
++            {sections.map(item => <button type="button" key={item.id} aria-pressed={!full && section?.id === item.id} onClick={() => setSectionId(item.id)}>{/^\d+$/.test(item.id) && <span className="prompt-section-index">{item.id}</span>}<span>{uiText(sectionLabels[item.id] || item.title)}</span></button>)}
++            <button type="button" className="prompt-full-choice" aria-pressed={full} onClick={() => setSectionId('all')}>{uiText('Full prompt')}</button>
++          </div>
++          <div className="prompt-explorer-detail">
++            <div className="prompt-explorer-detail-header"><strong>{full ? uiText('Full prompt') : /^\d+$/.test(section.id) ? `${section.id}. ${section.title}` : uiText(sectionLabels[section.id] || section.title)}</strong><button type="button" onClick={copyPrompt}>{uiText('Copy full prompt')}</button></div>
++            <pre ref={content} tabIndex={0} className={`prompt-explorer-content${full || section.id === '09' || section.id === '08' || section.id === '10' || section.json ? ' prompt-code' : ''}`}>{full ? preview.prompt : formatPromptSection(section)}</pre>
++          </div>
++        </div>
++        <p className="prompt-explorer-status" role="status">{copyStatus}</p>
++      </>}
++    </div>
++  </section>;
++}
+diff --git a/src/components/training/training-prompt-explorer.css b/src/components/prompts/prompt-explorer.css
+similarity index 100%
+rename from src/components/training/training-prompt-explorer.css
+rename to src/components/prompts/prompt-explorer.css
+diff --git a/src/components/training/TrainingPromptExplorer.jsx b/src/components/training/TrainingPromptExplorer.jsx
+index a5da4a1..16e179b 100644
+--- a/src/components/training/TrainingPromptExplorer.jsx
++++ b/src/components/training/TrainingPromptExplorer.jsx
+@@ -1,84 +1,15 @@
+-import React, { useEffect, useMemo, useRef, useState } from 'react';
+-import { uiText } from '../../i18n/index.js';
+-import { readStudyLanguage } from '../../services/studyLanguage.js';
++import React, { useCallback } from 'react';
++import PromptExplorer from '../prompts/PromptExplorer.jsx';
+ import { TRAINING_PROMPT_KINDS, createTrainingPromptPreview, splitTrainingPrompt } from '../../services/trainingPromptPreview.js';
+-import './training-prompt-explorer.css';
+-
+-// The instruction text is intentionally not translated: show exactly what AI
+-// receives. Only the explorer controls follow the interface locale.
+-const sectionLabels = {
+-  '01': 'Role', '02': 'Question type', '03': 'Language', '04': 'Word context',
+-  '05': 'Question requirements', '06': 'Answer requirements', '07': 'Answer mechanics',
+-  '08': 'Output format', '09': 'Input data', '10': 'Additional instructions', text: 'Prompt text'
+-};
+-
+-function PromptArtwork() {
+-  return <svg className="prompt-explorer-art" viewBox="0 0 120 86" fill="none" aria-hidden="true">
+-    <ellipse cx="61" cy="78" rx="41" ry="4" fill="#d5eae6" />
+-    <rect x="22" y="10" width="78" height="62" rx="11" fill="#e2f2ef" stroke="#9acdc3" strokeWidth="1.5" />
+-    <rect x="30" y="17" width="62" height="46" rx="6" fill="white" />
+-    <path d="M45 31l-8 9 8 9m32-18 8 9-8 9M65 29l-9 22" stroke="#168f80" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+-    <path d="M105 7v12m-6-6h12M12 50v10m-5-5h10" stroke="#d7a643" strokeWidth="2.5" strokeLinecap="round" />
+-  </svg>;
+-}
+ 
+ export default function TrainingPromptExplorer({ mode, modeName, config }) {
+-  const [expanded, setExpanded] = useState(false);
+-  const [kind, setKind] = useState('training');
+-  const [language, setLanguage] = useState(readStudyLanguage);
+-  const [sectionId, setSectionId] = useState('01');
+-  const [copyStatus, setCopyStatus] = useState('');
+-  const content = useRef(null);
+-  const copySequence = useRef(0);
+-  const preview = useMemo(() => expanded ? createTrainingPromptPreview(kind, mode, language, config) : null, [expanded, kind, mode, language, config]);
+-  const sections = useMemo(() => preview ? splitTrainingPrompt(preview.prompt) : [], [preview]);
+-  const section = sections.find(item => item.id === sectionId) || sections[0];
+-  const full = sectionId === 'all';
+-  useEffect(() => {
+-    copySequence.current++;
+-    setCopyStatus('');
+-  }, [preview]);
+-  useEffect(() => { if (content.current) content.current.scrollTop = 0; }, [preview, sectionId]);
+-  function selectKind(id) { setKind(id); setSectionId(id === 'image' ? 'text' : '01'); }
+-  async function copyPrompt() {
+-    const sequence = ++copySequence.current;
+-    try {
+-      await navigator.clipboard.writeText(preview.prompt);
+-      if (sequence === copySequence.current) setCopyStatus(uiText('Copied!'));
+-    } catch {
+-      if (sequence !== copySequence.current) return;
+-      setSectionId('all');
+-      // The raw text remains selectable even if clipboard permission is denied.
+-      setCopyStatus(uiText('Clipboard unavailable. Select and copy the full prompt manually.'));
+-    }
+-  }
+-  return <section className="card prompt-explorer" aria-labelledby="training-prompt-title">
+-    <div className="prompt-explorer-header">
+-      <div><span className="prompt-explorer-kicker">{uiText('AI transparency')}</span><h3 id="training-prompt-title">{uiText('Prompt explorer')}</h3>
+-        <p>{uiText('Inspect the instructions and JSON structure used to generate your training exercises.')}</p>
+-        <button type="button" className="prompt-explorer-toggle" aria-expanded={expanded} aria-controls="training-prompt-panel" onClick={() => setExpanded(value => !value)}>{uiText(expanded ? 'Hide prompts' : 'View AI prompts')} <span aria-hidden="true">{expanded ? '−' : '→'}</span></button>
+-      </div>
+-      <PromptArtwork />
+-    </div>
+-    <div id="training-prompt-panel" hidden={!expanded} className="prompt-explorer-panel">
+-      {preview && <>
+-        <div className="prompt-explorer-controls">
+-          <label>{uiText('Prompt purpose')}<select value={kind} onChange={event => selectKind(event.target.value)}>{TRAINING_PROMPT_KINDS.map(item => <option key={item.id} value={item.id}>{uiText(item.label)}</option>)}</select></label>
+-          <label>{uiText('Study language')}<select value={language} onChange={event => setLanguage(event.target.value)}><option value="en">English (EN)</option><option value="de">Deutsch (DE)</option></select></label>
+-        </div>
+-        <div className="prompt-explorer-note"><strong>{uiText('Read-only preview')}</strong>{kind !== 'image' && <span className="prompt-explorer-mode">{uiText(modeName)}</span>}<p>{uiText(kind === 'image' ? 'This is the actual text instruction sent with an uploaded image. No image is included in this preview.' : 'Uses the selected mode and saved exercise settings, with example vocabulary instead of your personal words. Live input data varies by test.')}</p><p>{uiText('Opening this preview does not contact ChatGPT or change your settings.')}</p></div>
+-        <div className="prompt-explorer-reader">
+-          <div className="prompt-explorer-sections" role="group" aria-label={uiText('Prompt sections')}>
+-            {sections.map(item => <button type="button" key={item.id} aria-pressed={!full && section?.id === item.id} onClick={() => setSectionId(item.id)}>{item.id !== 'text' && <span className="prompt-section-index">{item.id}</span>}<span>{uiText(sectionLabels[item.id] || item.title)}</span></button>)}
+-            <button type="button" className="prompt-full-choice" aria-pressed={full} onClick={() => setSectionId('all')}>{uiText('Full prompt')}</button>
+-          </div>
+-          <div className="prompt-explorer-detail">
+-            <div className="prompt-explorer-detail-header"><strong>{full ? uiText('Full prompt') : section.id === 'text' ? uiText('Prompt text') : `${section.id}. ${section.title}`}</strong><button type="button" onClick={copyPrompt}>{uiText('Copy full prompt')}</button></div>
+-            <pre ref={content} tabIndex={0} className={`prompt-explorer-content${full || section.id === '09' || section.id === '08' || section.id === '10' ? ' prompt-code' : ''}`}>{full ? preview.prompt : section.body}</pre>
+-          </div>
+-        </div>
+-        <p className="prompt-explorer-status" role="status">{copyStatus}</p>
+-      </>}
+-    </div>
+-  </section>;
++  const buildPreview = useCallback((kind, language) => ({
++    ...createTrainingPromptPreview(kind, mode, language, config),
++    badge: kind === 'image' ? '' : modeName,
++    note: kind === 'image'
++      ? 'This is the actual text instruction sent with an uploaded image. No image is included in this preview.'
++      : 'Uses the selected mode and saved exercise settings, with example vocabulary instead of your personal words. Live input data varies by test.'
++  }), [mode, modeName, config]);
++  return <PromptExplorer kinds={TRAINING_PROMPT_KINDS} buildPreview={buildPreview} splitPrompt={splitTrainingPrompt}
++    description="Inspect the instructions and JSON structure used to generate your training exercises." />;
+ }
+diff --git a/src/i18n/de.js b/src/i18n/de.js
+index 2bff1fc..cd176d8 100644
+--- a/src/i18n/de.js
++++ b/src/i18n/de.js
+@@ -1,5 +1,18 @@
+ // Interface messages. English keys are the source of truth.
+ export default Object.freeze({
++  "Instructions": "Anweisungen",
++  "Course planning": "Kursplanung",
++  "Unit planning": "Einheitenplanung",
++  "Lesson generation": "Lektionserstellung",
++  "Unit checkpoint generation": "Einheitstest erstellen",
++  "Final assessment generation": "Abschlusstest erstellen",
++  "Exercise generation": "Übungserstellung",
++  "Open-answer evaluation": "Bewertung offener Antworten",
++  "Evaluate: {0}": "Bewerten: {0}",
++  "Inspect the prompts for each stage of course creation, from planning to final assessment.": "Sieh dir die Prompts für jede Phase der Kurserstellung an, von der Planung bis zum Abschlusstest.",
++  "Inspect exercise generation and AI grading instructions for assessments.": "Sieh dir die Anweisungen zur Aufgabenerstellung und KI-Bewertung für Kontrollarbeiten an.",
++  "Uses an illustrative course and your selected level and unit count. Explanations use the interface language. No saved course is read.": "Verwendet einen Beispielkurs mit dem gewählten Niveau und der gewählten Anzahl an Einheiten. Erklärungen werden in der Oberflächensprache angefordert. Gespeicherte Kurse werden nicht gelesen.",
++  "Uses the selected level and topic, with example vocabulary and answers instead of personal data. Grading feedback uses the interface language.": "Verwendet das gewählte Niveau und Thema mit Beispielwörtern und Beispielantworten statt persönlicher Daten. Bewertungsfeedback wird in der Oberflächensprache angefordert.",
+   "Copied!": "Kopiert!",
+   "AI transparency": "KI-Transparenz",
+   "Prompt explorer": "Prompt-Übersicht",
+diff --git a/src/i18n/uk.js b/src/i18n/uk.js
+index 2b2e377..03cdd7c 100644
+--- a/src/i18n/uk.js
++++ b/src/i18n/uk.js
+@@ -1,5 +1,18 @@
+ // Interface messages. English keys are the source of truth.
+ export default Object.freeze({
++  "Instructions": "Інструкції",
++  "Course planning": "Планування курсу",
++  "Unit planning": "Планування юніту",
++  "Lesson generation": "Генерація уроку",
++  "Unit checkpoint generation": "Генерація контрольної юніту",
++  "Final assessment generation": "Генерація фінальної контрольної",
++  "Exercise generation": "Генерація завдань",
++  "Open-answer evaluation": "Оцінювання відкритих відповідей",
++  "Evaluate: {0}": "Оцінювання: {0}",
++  "Inspect the prompts for each stage of course creation, from planning to final assessment.": "Переглянь промпти для кожного етапу створення курсу — від планування до фінальної контрольної.",
++  "Inspect exercise generation and AI grading instructions for assessments.": "Переглянь інструкції для генерації завдань та оцінювання контрольних робіт за допомогою AI.",
++  "Uses an illustrative course and your selected level and unit count. Explanations use the interface language. No saved course is read.": "Використовує демонстраційний курс, вибраний рівень і кількість юнітів. Пояснення запитуються мовою інтерфейсу. Збережені курси не читаються.",
++  "Uses the selected level and topic, with example vocabulary and answers instead of personal data. Grading feedback uses the interface language.": "Використовує вибраний рівень і тему, демонстраційні слова та відповіді замість особистих даних. Коментарі до оцінювання запитуються мовою інтерфейсу.",
+   "Copied!": "Скопійовано!",
+   "AI transparency": "Прозорість AI",
+   "Prompt explorer": "Перегляд промптів",
+diff --git a/src/pages/AIAssessments.jsx b/src/pages/AIAssessments.jsx
+index ac87887..a81a1a5 100644
+--- a/src/pages/AIAssessments.jsx
++++ b/src/pages/AIAssessments.jsx
+@@ -9,6 +9,7 @@ import {materialPrompt,gradePrompt} from '../services/assessments/prompts.js';
+ import {readAssessments,saveAssessment,removeAssessment} from '../services/assessments/storage.js';
+ import AssessmentSection from '../components/assessments/AssessmentSection.jsx';
+ import AssessmentSetup,{defaultSetup,rewardName} from '../components/assessments/AssessmentSetup.jsx';
++import AssessmentPromptExplorer from '../components/prompts/AssessmentPromptExplorer.jsx';
+ import './ai-assessments.css';
+ 
+ const statusLabels={preparing:'Preparing assessment',ready:'Ready / in progress',submitted:'Awaiting grading',graded:'Assessment complete'};
+@@ -205,5 +206,6 @@ export default function AIAssessments(){
+         {current.status==='ready'&&<p className="muted">{uiText('Answers are saved when you change sections or save progress. Feedback is available after submission.')}</p>}
+       </>}
+     </>}
++    {!current && <AssessmentPromptExplorer key={language} language={language} level={settings.level} category={settings.category} topic={settings.topic} />}
+   </section>;
+ }
+diff --git a/src/pages/AILessons.jsx b/src/pages/AILessons.jsx
+index aa528d8..c07830a 100644
+--- a/src/pages/AILessons.jsx
++++ b/src/pages/AILessons.jsx
+@@ -6,6 +6,7 @@ import { applyCourseStage, createCourse, LEVELS, makeCourseSpec, MAX_UNITS, next
+ import { buildLessonPrompt } from '../services/lessons/prompts.js';
+ import { readCourses, saveCourse } from '../services/lessons/storage.js';
+ import CourseRoadmap, { CourseArtwork } from '../components/lessons/CourseRoadmap.jsx';
++import LessonPromptExplorer from '../components/prompts/LessonPromptExplorer.jsx';
+ import './ai-lessons.css';
+ 
+ function stageLabel(stage) {
+@@ -92,5 +93,6 @@ export default function AILessons() {
+       {busy && <div className="card course-loading" role="status"><span className="course-spinner" aria-hidden="true"/><div><strong>{stageLabel(busy.stage)}</strong><p>{uiText(busy.saving ? 'Saving course…' : 'Preparing with ChatGPT…')}</p></div><button type="button" disabled={busy.saving} onClick={() => request.current?.abort()}>{uiText('Cancel')}</button></div>}
+       {course && <CourseRoadmap course={course} next={next} />}
+     </>}
++    {!course && <LessonPromptExplorer key={language} language={language} level={level} unitCount={count} />}
+   </section>;
+ }
+diff --git a/src/services/assessments/promptPreview.js b/src/services/assessments/promptPreview.js
+new file mode 100644
+index 0000000..36bea55
+--- /dev/null
++++ b/src/services/assessments/promptPreview.js
+@@ -0,0 +1,31 @@
++import { OPEN, TYPES } from './model.js';
++import { TOPICS } from './policy.js';
++import { materialPrompt, gradePrompt } from './prompts.js';
++
++export const ASSESSMENT_PROMPT_KINDS = Object.freeze([
++  { id: 'material', label: 'Exercise generation', options: Object.entries(TYPES).map(([id, label]) => ({ id: `material:${id}`, label })) },
++  { id: 'grade', label: 'Open-answer evaluation', labelTemplate: 'Evaluate: {0}', options: OPEN.map(id => ({ id: `grade:${id}`, label: TYPES[id] })) }
++]);
++const samples = {
++  en: { terms: ['overcome', 'reluctant'], transformation: 'Rewrite using overcome: She **successfully dealt with** a difficulty.', sentence: 'Use overcome in a sentence explaining how a person handled a challenge and why it mattered.', discrimination: 'Explain the difference between overcome and endure. Which fits successfully resolving a problem?', situation: 'Explain a problem you overcame and why a friend was reluctant to help. Use both target terms.', reading: 'Explain why the characters were reluctant and how they could overcome their problem. Use both target terms.', writing: 'Write about overcoming a challenge despite feeling reluctant. Use both target terms.', passage: 'Two friends faced a difficult decision. One was reluctant to act, but they found a way to overcome the obstacle.', answer: 'Although I was reluctant to accept help, I managed to overcome the difficulty by working with a friend.' },
++  de: { terms: ['überwinden', 'zögerlich'], transformation: 'Formuliere mit überwinden um: Sie **bewältigte** eine Schwierigkeit.', sentence: 'Verwende überwinden in einem Satz und erkläre, wie jemand ein Problem gelöst hat und warum es wichtig war.', discrimination: 'Erkläre den Unterschied zwischen überwinden und ertragen. Was passt zu einem gelösten Problem?', situation: 'Erkläre, wie du ein Problem überwunden hast und warum ein Freund zögerlich war. Verwende beide Zielwörter.', reading: 'Erkläre, warum die Figuren zögerlich waren und wie sie ihr Problem überwinden konnten. Verwende beide Zielwörter.', writing: 'Schreibe über eine Herausforderung, die du überwinden musstest, obwohl du zunächst zögerlich warst. Verwende beide Zielwörter.', passage: 'Zwei Freunde standen vor einer schwierigen Entscheidung. Einer reagierte zögerlich, aber gemeinsam konnten sie das Hindernis überwinden.', answer: 'Obwohl ich zunächst zögerlich war, konnte ich die Schwierigkeit mit der Hilfe eines Freundes überwinden.' }
++};
++
++// One representative generation batch, not a complete assessment. Real
++// builders need only these fields; the selected vocabulary is synthetic.
++export function createAssessmentPromptPreview(id, language, { level = 'B1', category = 'ielts', topic, locale = 'en' } = {}) {
++  const [purpose, kind] = id.split(':');
++  if (!ASSESSMENT_PROMPT_KINDS.some(group => group.options.some(option => option.id === id)) || !Object.hasOwn(samples, language) || !Object.hasOwn(TOPICS, category)) throw new RangeError('Unknown assessment prompt option');
++  const sample = samples[language];
++  const grouped = ['situation', 'reading', 'writing'].includes(kind);
++  const words = sample.terms.slice(0, purpose === 'grade' && !grouped ? 1 : 2).map((term, i) => ({ id: `example-${i + 1}`, term }));
++  const section = { kind, wordIds: words.map(w => w.id), material: null, answers: {}, grades: null };
++  const assessment = { language, level, topic: TOPICS[category].includes(topic) ? topic : TOPICS[category][0], topicCategory: category, words, sections: [section], timing: { minutes: 45 } };
++  if (purpose === 'grade') {
++    section.material = { passage: kind === 'reading' ? sample.passage : '', bank: [], items: [{ prompt: sample[kind], wordIds: section.wordIds, accepted: [], tokens: [], rubric: 'Assess target usage, meaning, grammar and task completion.' }] };
++    section.answers = { 0: sample.answer };
++  }
++  const requestId = `example-${purpose}-${kind}`;
++  const prompt = purpose === 'grade' ? gradePrompt(assessment, 0, requestId, locale) : materialPrompt(assessment, 0, requestId);
++  return { prompt, assessment, requestId, badge: level, note: 'Uses the selected level and topic, with example vocabulary and answers instead of personal data. Grading feedback uses the interface language.' };
++}
+diff --git a/src/services/lessons/promptPreview.js b/src/services/lessons/promptPreview.js
+new file mode 100644
+index 0000000..56281dc
+--- /dev/null
++++ b/src/services/lessons/promptPreview.js
+@@ -0,0 +1,54 @@
++import { applyCourseStage, createCourse, lessonId, makeCourseSpec, nextCourseStage } from './curriculum.js';
++import { buildLessonPrompt } from './prompts.js';
++
++export const LESSON_PROMPT_KINDS = Object.freeze([
++  { id: 'plan', label: 'Course planning' },
++  { id: 'outline', label: 'Unit planning' },
++  { id: 'lesson', label: 'Lesson generation' },
++  { id: 'checkpoint', label: 'Unit checkpoint generation' },
++  { id: 'final', label: 'Final assessment generation' }
++]);
++
++// Illustrative prior-stage data, never read from a saved learner course.
++const date = '2026-01-01T12:00:00Z';
++const topics = [
++  ['Greetings', 'Greet staff politely', 'Polite requests', 'Ask for a table'],
++  ['Ordering', 'Choose a meal', 'Food preferences', 'Explain a preference'],
++  ['Payment', 'Ask for the bill', 'Closing a visit', 'Thank the staff'],
++  ['Reservations', 'Reserve a table', 'Availability', 'Ask about opening times'],
++  ['Directions', 'Find a restaurant', 'Transport', 'Ask about routes'],
++  ['Problems', 'Explain a problem', 'Solutions', 'Request a replacement'],
++  ['Shopping', 'Ask about prices', 'Choices', 'Compare products'],
++  ['Socializing', 'Make conversation', 'Plans', 'Arrange a meeting']
++];
++const samples = {
++  en: [['Could we have a table, please?', 'Ask for a table'], ['Could I see the menu, please?', 'Ask for the menu'], ['Could we have the bill, please?', 'Ask for the bill']],
++  de: [['Könnten wir bitte einen Tisch bekommen?', 'Ask for a table'], ['Könnte ich bitte die Speisekarte sehen?', 'Ask for the menu'], ['Könnten wir bitte die Rechnung bekommen?', 'Ask for the bill']]
++};
++function question(language, n) {
++  const phrases = samples[language];
++  const choices = [...phrases.map(p => p[0]), language === 'de' ? 'Ich wohne in Berlin.' : 'I live in Berlin.'];
++  return { prompt: language === 'de' ? `Welche Bitte passt zu Situation ${n + 1}: ${['Tisch', 'Speisekarte', 'Rechnung'][n % 3]}?` : `Which request fits situation ${n + 1}: ${phrases[n % 3][1]}?`, choices, correctIndex: n % 3, explanation: 'Illustrative feedback.' };
++}
++export function createLessonPromptPreview(kind, language, { level = 'A2', unitCount = 3, explanationLanguage = 'en' } = {}) {
++  if (!LESSON_PROMPT_KINDS.some(k => k.id === kind)) throw new RangeError('Unknown lesson prompt kind');
++  const count = Number(unitCount);
++  const spec = makeCourseSpec({ topic: 'Communicate confidently at a restaurant and in everyday situations.', language, level, unitCount: Number.isInteger(count) && count >= 1 && count <= topics.length ? count : 3, explanationLanguage });
++  const requestId = `example-lesson-${kind}`;
++  const result = (stage, context) => ({ stage, context, requestId, prompt: buildLessonPrompt(stage, context, requestId), badge: `${spec.level} · ${spec.unitCount}`, note: 'Uses an illustrative course and your selected level and unit count. Explanations use the interface language. No saved course is read.' });
++  if (kind === 'plan') return result({ kind }, spec);
++  const units = topics.slice(0, spec.unitCount);
++  let course = createCourse('example-course', spec, { title: 'Everyday communication', summary: 'Practise common communicative situations.', units: units.map(([title, objective]) => ({ title, objective, focus: ['Useful expressions'] })), finalObjective: 'Communicate in new everyday situations.' }, date);
++  let stage;
++  // Walk the same production state machine used for real course preparation.
++  while ((stage = nextCourseStage(course))) {
++    if (stage.kind === kind && (kind !== 'lesson' || stage.lesson === 1)) return result(stage, course);
++    const [title, objective, nextTitle, nextObjective] = units[stage.unit];
++    let data;
++    if (stage.kind === 'outline') data = { lessons: [{ title, objective, focus: ['Polite requests'] }, { title: nextTitle, objective: nextObjective, focus: ['Contextual vocabulary'] }], checkpointObjective: 'Apply the expressions in context.' };
++    if (stage.kind === 'lesson') data = { explanation: 'Use a polite request in the appropriate situation.', examples: samples[language].slice(0, 2).map(([target, meaning]) => ({ target, meaning })), practice: [0, 1, 2].map(n => question(language, n)) };
++    if (stage.kind === 'checkpoint') data = { questions: Array.from({ length: 5 }, (_, n) => ({ sourceId: lessonId(stage.unit, n % 2), question: question(language, n + 3) })) };
++    course = applyCourseStage(course, stage, data, date);
++  }
++  throw new Error('Unknown lesson stage');
++}
+diff --git a/src/services/structuredPromptPreview.js b/src/services/structuredPromptPreview.js
+new file mode 100644
+index 0000000..ac778e4
+--- /dev/null
++++ b/src/services/structuredPromptPreview.js
+@@ -0,0 +1,20 @@
++// A presentation-only view of the existing prompt format. The full prompt is
++// retained verbatim for copying; JSON is never reformatted or regenerated here.
++export function splitStructuredPrompt(prompt) {
++  const output = prompt.indexOf('\nOUTPUT STRUCTURE\n');
++  const input = prompt.indexOf('\nINPUT DATA\n', output + 1);
++  if (output < 0 || input < 0) return [{ id: 'text', title: 'Prompt text', body: prompt }];
++  return [
++    { id: 'instructions', title: 'Instructions', body: prompt.slice(0, output).trim() },
++    { id: 'output', title: 'Output format', body: prompt.slice(output + '\nOUTPUT STRUCTURE\n'.length, input).trim(), json: true },
++    { id: 'input', title: 'Input data', body: prompt.slice(input + '\nINPUT DATA\n'.length).trim(), json: true }
++  ];
++}
++
++// Readable JSON in the individual panes only; full prompt and clipboard use
++// the original string, including the original whitespace.
++export function formatPromptSection(section) {
++  if (!section.json) return section.body;
++  try { return JSON.stringify(JSON.parse(section.body), null, 2); }
++  catch { return section.body; }
++}
+diff --git a/tests/course-assessment-prompt-preview.test.mjs b/tests/course-assessment-prompt-preview.test.mjs
+new file mode 100644
+index 0000000..7b19ef3
+--- /dev/null
++++ b/tests/course-assessment-prompt-preview.test.mjs
+@@ -0,0 +1,74 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { LESSON_PROMPT_KINDS, createLessonPromptPreview } from '../src/services/lessons/promptPreview.js';
++import { buildLessonPrompt } from '../src/services/lessons/prompts.js';
++import { validCourse, nextCourseStage } from '../src/services/lessons/curriculum.js';
++import { ASSESSMENT_PROMPT_KINDS, createAssessmentPromptPreview } from '../src/services/assessments/promptPreview.js';
++import { materialPrompt, gradePrompt } from '../src/services/assessments/prompts.js';
++import { OPEN, TYPES, validMaterial } from '../src/services/assessments/model.js';
++import { TOPICS } from '../src/services/assessments/policy.js';
++import { splitStructuredPrompt, formatPromptSection } from '../src/services/structuredPromptPreview.js';
++import de from '../src/i18n/de.js';
++import uk from '../src/i18n/uk.js';
++
++const languages = ['en', 'de'];
++const locales = ['en', 'de', 'uk'];
++const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
++
++test('all five course stages preview the exact production builder with valid preceding course state', () => {
++  for (const language of languages) for (const explanationLanguage of locales) for (const unitCount of [1, 3, 8]) for (const { id } of LESSON_PROMPT_KINDS) {
++    const p = createLessonPromptPreview(id, language, { level: 'B2', unitCount, explanationLanguage });
++    const spec = id === 'plan' ? p.context : p.context.spec;
++    assert.deepEqual([spec.language, spec.level, spec.unitCount, spec.explanationLanguage], [language, 'B2', unitCount, explanationLanguage]);
++    assert.equal(p.prompt, buildLessonPrompt(p.stage, p.context, p.requestId));
++    if (id !== 'plan') {
++      assert.ok(validCourse(p.context, language));
++      assert.deepEqual(nextCourseStage(p.context), p.stage);
++    }
++    if (id === 'lesson') assert.match(p.prompt, /precedingExamples.*target/);
++    if (id === 'final') assert.match(p.prompt, /checkpointPrompts/);
++  }
++});
++test('invalid transient unit counts in the creation form do not crash the preview', () => {
++  for (const unitCount of ['', '0', '99', '1.5']) assert.equal(createLessonPromptPreview('plan','en',{unitCount}).context.unitCount,3);
++});
++test('every assessment material and open grading preview uses the corresponding production prompt', () => {
++  assert.deepEqual(ASSESSMENT_PROMPT_KINDS[0].options.map(x=>x.id),Object.keys(TYPES).map(x=>`material:${x}`));
++  assert.deepEqual(ASSESSMENT_PROMPT_KINDS[1].options.map(x=>x.id),OPEN.map(x=>`grade:${x}`));
++  for (const language of languages) for (const locale of locales) for (const [category, topics] of Object.entries(TOPICS)) for (const {id} of ASSESSMENT_PROMPT_KINDS.flatMap(group=>group.options)) {
++    const p = createAssessmentPromptPreview(id,language,{level:'C1',category,topic:topics.at(-1),locale});
++    const a = p.assessment;
++    assert.equal(a.language, language);assert.equal(a.level,'C1');assert.equal(a.topicCategory,category);assert.equal(a.topic,topics.at(-1));
++    assert.ok(a.words.every(w=>w.id.startsWith('example-')));
++    if (id.startsWith('grade:')) {
++      assert.ok(validMaterial(a.sections[0].material,a.sections[0]),id);
++      assert.equal(p.prompt,gradePrompt(a,0,p.requestId,locale));
++      assert.match(p.prompt,/passedWordIds/);
++    } else assert.equal(p.prompt,materialPrompt(a,0,p.requestId));
++  }
++});
++test('structured display preserves every instruction and both exact JSON blocks', () => {
++  const previews = [...LESSON_PROMPT_KINDS.map(k=>createLessonPromptPreview(k.id,'en')), ...ASSESSMENT_PROMPT_KINDS.flatMap(g=>g.options.map(k=>createAssessmentPromptPreview(k.id,'de')))];
++  for (const {prompt,requestId} of previews) {
++    const parts=splitStructuredPrompt(prompt);
++    assert.deepEqual(parts.map(p=>p.id),['instructions','output','input']);
++    assert.ok(parts[0].body.length>100);
++    assert.equal(JSON.parse(parts[1].body).requestId,requestId);
++    assert.ok(JSON.parse(parts[2].body));
++    for (const section of parts.slice(1)) assert.deepEqual(JSON.parse(formatPromptSection(section)), JSON.parse(section.body));
++    assert.equal(formatPromptSection(parts[0]),parts[0].body);
++    assert.equal(prompt.trim().replace(/\n+OUTPUT STRUCTURE\n/g,'\nOUTPUT STRUCTURE\n').replace(/\n+INPUT DATA\n/g,'\nINPUT DATA\n'),`${parts[0].body}\nOUTPUT STRUCTURE\n${parts[1].body}\nINPUT DATA\n${parts[2].body}`);
++  }
++  assert.equal(formatPromptSection({json:true,body:'invalid JSON'}),'invalid JSON');
++  assert.deepEqual(splitStructuredPrompt('plain text'),[{id:'text',title:'Prompt text',body:'plain text'}]);
++});
++test('shared reader is mounted only on the creation/library pages and has translated controls', () => {
++  assert.match(read('src/pages/AILessons.jsx'),/!course && <LessonPromptExplorer/);
++  assert.match(read('src/pages/AIAssessments.jsx'),/!current && <AssessmentPromptExplorer/);
++  for (const name of ['LessonPromptExplorer','AssessmentPromptExplorer']) assert.match(read(`src/components/prompts/${name}.jsx`),/<PromptExplorer /);
++  const reader=read('src/components/prompts/PromptExplorer.jsx');
++  assert.match(reader,/useId\(\)/);assert.match(reader,/navigator\.clipboard\.writeText\(preview\.prompt\)/);
++  for (const file of ['lessons/promptPreview.js','assessments/promptPreview.js']) assert.doesNotMatch(read(`src/services/${file}`),/generateWithChatGPT|fetch\(|localStorage|indexedDB/);
++  for(const key of ['Instructions','Evaluate: {0}',...LESSON_PROMPT_KINDS.map(k=>k.label),...ASSESSMENT_PROMPT_KINDS.flatMap(g=>[g.label,...g.options.map(k=>k.label)])]) for(const catalog of [de,uk]) assert.ok(Object.hasOwn(catalog,key),key);
++});
+diff --git a/tests/training-prompt-preview.test.mjs b/tests/training-prompt-preview.test.mjs
+index db12978..9069d38 100644
+--- a/tests/training-prompt-preview.test.mjs
++++ b/tests/training-prompt-preview.test.mjs
+@@ -78,7 +78,7 @@ test('section reader displays every numbered block in order, and keeps JSON inta
+ 
+ test('preview controls are localized, mounted once, and only use local builders', () => {
+   const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+-  const component = read('src/components/training/TrainingPromptExplorer.jsx');
++  const component = read('src/components/prompts/PromptExplorer.jsx');
+   const settings = read('src/components/training/TrainingPresetSettings.jsx');
+   assert.equal((settings.match(/<TrainingPromptExplorer\b/g) || []).length, 1);
+   assert.match(settings, /onSave\(preset\.id, saved\)/);
