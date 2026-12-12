@@ -5,11 +5,44 @@ import { goldRequest, goldPrompt, questionRequest, regenerationPrompt } from './
 import { buildWordImagePrompt } from './wordImagePrompt.js';
 
 export const TRAINING_PROMPT_KINDS = Object.freeze([
-  { id: 'training', label: 'Test generation' },
-  { id: 'gold', label: 'Gold Challenge' },
-  { id: 'regenerate', label: 'Question regeneration' },
+  { id: 'standard', label: 'Standard Practice' },
+  { id: 'written', label: 'Written Recall' },
+  { id: 'gold', label: 'Gold Challenge', options: [
+    { id: 'gold:new', label: 'Gold Challenge — Standard Practice' },
+    { id: 'gold:written', label: 'Gold Challenge — Written Recall' }
+  ] },
+  { id: 'regenerate', label: 'Question regeneration', options: [
+    { id: 'regenerate:new', label: 'Question regeneration — Multiple choice' },
+    { id: 'regenerate:tiles', label: 'Question regeneration — Answer tiles' },
+    { id: 'regenerate:written', label: 'Question regeneration — Written Recall' }
+  ] },
   { id: 'image', label: 'Image vocabulary extraction' }
 ]);
+
+// A purpose describes a real generation path. Gold and regeneration compose
+// the same production base builder, but with their own request parameters.
+export function createTrainingPurposePreview(purpose, language, presets) {
+  const [kind, variant] = purpose.split(':');
+  const mode = kind === 'written' || variant === 'written' ? 'written' : 'new';
+  const base = mode === 'new' ? 'standard' : 'written';
+  if (!TRAINING_PROMPT_KINDS.flatMap(item => item.options || [item]).some(item => item.id === purpose)) {
+    throw new RangeError('Unknown prompt purpose');
+  }
+  const generation = ['standard', 'written'].includes(kind);
+  const mechanic = kind === 'regenerate' && mode === 'new' ? (variant === 'tiles' ? 'tiles' : 'standard') : undefined;
+  const preview = createTrainingPromptPreview(generation ? 'training' : kind, mode, language, presets[mode], mechanic);
+  return {
+    ...preview,
+    uses: ['gold', 'regenerate'].includes(kind) ? [base] : [],
+    sources: kind === 'image' ? ['src/services/wordImagePrompt.js'] : [
+      'src/services/aiPrompts.js',
+      ...(['gold', 'regenerate'].includes(kind) ? ['src/services/aiTestLibrary.js'] : [])
+    ],
+    note: kind === 'image'
+      ? 'This is the actual text instruction sent with an uploaded image. No image is included in this preview.'
+      : 'Uses saved exercise settings and example vocabulary. Live input data varies by test.'
+  };
+}
 
 // Synthetic vocabulary only. Never read a dictionary, previous session, photo,
 // profile or account token to construct a preview. The production builders
@@ -29,9 +62,9 @@ const examples = {
   ]
 };
 
-export function createTrainingPromptPreview(kind, mode, language, config) {
+export function createTrainingPromptPreview(kind, mode, language, config, mechanic) {
   if (!Object.hasOwn(examples, language)) throw new RangeError('Unsupported study language');
-  if (!TRAINING_PROMPT_KINDS.some(item => item.id === kind)) throw new RangeError('Unknown prompt kind');
+  if (!['training', 'gold', 'regenerate', 'image'].includes(kind)) throw new RangeError('Unknown prompt kind');
   if (kind === 'image') return { prompt: buildWordImagePrompt(language), request: null };
   const sample = examples[language];
   const sampleTypes = ['gap', 'definition', 'definition', 'gap'];
@@ -49,8 +82,9 @@ export function createTrainingPromptPreview(kind, mode, language, config) {
     questions: request.words.map((word, i) => {
       const [term, , gap, definition, incorrect] = sample[i];
       const type = request.type === 'mixed' ? sampleTypes[i] : request.type;
+      const question = type === 'gap' ? gap : definition;
       return { wordId: word.id, mechanic: word.mechanic, ...(request.type === 'mixed' ? { questionType: type } : {}),
-        ...(word.mechanic === 'tiles' ? { tiles: { parts: term.match(/.{1,3}/gu), extras: ['xy', 'zz', 'qq'] } } : {}), prompt: type === 'gap' ? gap : definition,
+        ...(word.mechanic === 'tiles' ? { tiles: { parts: term.match(/.{1,3}/gu), extras: ['xy', 'zz', 'qq'] } } : {}), prompt: word.mechanic === 'typed' ? question : question.replace(/ \([^)]*\)$/, ''),
         expectedAnswer: term, acceptedAlternatives: [], distractors: word.mechanic === 'standard' ? incorrect : [],
         explanation: language === 'en' ? 'Illustrative previous answer.' : 'Beispiel für eine frühere Antwort.' };
     })
@@ -60,8 +94,9 @@ export function createTrainingPromptPreview(kind, mode, language, config) {
     const next = goldRequest(test, 'example-gold');
     return { prompt: goldPrompt(test, next), request: next };
   }
-  const next = questionRequest(test, 0, 'example-regeneration');
-  return { prompt: regenerationPrompt(test, 0, next), request: next };
+  const index = mechanic ? test.queue.findIndex(word => word.q.autoMechanic === mechanic) : 0;
+  const next = questionRequest(test, index, 'example-regeneration');
+  return { prompt: regenerationPrompt(test, index, next), request: next };
 }
 
 // Preserve the full original string for copying. Section navigation is only

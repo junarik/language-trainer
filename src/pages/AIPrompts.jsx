@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { uiLocale, uiText } from '../i18n/index.js';
 import { readStudyLanguage } from '../services/studyLanguage.js';
-import { TRAINING_PRESETS, readPresets } from '../services/trainingPresets.js';
-import { TRAINING_PROMPT_KINDS, createTrainingPromptPreview, splitTrainingPrompt } from '../services/trainingPromptPreview.js';
+import { readPresets } from '../services/trainingPresets.js';
+import { readPromptReviews, savePromptReviews } from '../services/promptReview.js';
+import { TRAINING_PROMPT_KINDS, createTrainingPurposePreview, splitTrainingPrompt } from '../services/trainingPromptPreview.js';
 import { LESSON_PROMPT_KINDS, createLessonPromptPreview } from '../services/lessons/promptPreview.js';
 import { ASSESSMENT_PROMPT_KINDS, createAssessmentPromptPreview } from '../services/assessments/promptPreview.js';
 import { LEVELS, MAX_UNITS } from '../services/lessons/curriculum.js';
@@ -90,14 +91,25 @@ export default function AIPrompts() {
   const [familyId, setFamilyId] = useState('training');
   const [language, setLanguage] = useState(readStudyLanguage);
   const [presets, setPresets] = useState(readPresets);
-  const [mode, setMode] = useState('new');
+  const [reviewed, setReviewed] = useState(readPromptReviews);
+  const [hideReviewed, setHideReviewed] = useState(true);
+  const [writtenType, setWrittenType] = useState('saved');
   const [lessonLevel, setLessonLevel] = useState('A2');
   const [unitCount, setUnitCount] = useState(3);
   const [assessmentMinutes, setAssessmentMinutes] = useState(30);
   const [category, setCategory] = useState('ielts');
   const [topic, setTopic] = useState(TOPICS.ielts[0]);
   const family = families.find(item => item.id === familyId);
-  const modeName = TRAINING_PRESETS.find(item => item.id === mode).name;
+  useEffect(() => { savePromptReviews(reviewed); }, [reviewed]);
+
+  function toggleReviewed(text) {
+    setReviewed(previous => {
+      const next = new Set(previous);
+      if (next.has(text)) next.delete(text);
+      else next.add(text);
+      return next;
+    });
+  }
 
   // Keep the legacy panel mounted, but build previews only while visiting it.
   // Read saved settings again on entry; preview controls never save preferences.
@@ -123,14 +135,10 @@ export default function AIPrompts() {
         minutes: assessmentMinutes, category, topic, locale: uiLocale
       });
     }
-    return {
-      ...createTrainingPromptPreview(kind, mode, studyLanguage, presets[mode]),
-      badge: kind === 'image' ? '' : modeName,
-      note: kind === 'image'
-        ? 'This is the actual text instruction sent with an uploaded image. No image is included in this preview.'
-        : 'Uses the selected mode and saved exercise settings, with example vocabulary instead of your personal words. Live input data varies by test.'
-    };
-  }, [familyId, lessonLevel, unitCount, assessmentMinutes, category, topic, mode, modeName, presets]);
+    return createTrainingPurposePreview(kind, studyLanguage, writtenType === 'saved' ? presets : {
+      ...presets, written: { ...presets.written, type: writtenType }
+    });
+  }, [familyId, lessonLevel, unitCount, assessmentMinutes, category, topic, presets, writtenType]);
 
   return (
     <section id="aiPrompts" role="tabpanel" aria-labelledby="aiPromptsTab" hidden className="ai-prompts-page">
@@ -151,12 +159,14 @@ export default function AIPrompts() {
         buildPreview={buildPreview}
         language={language}
         onLanguageChange={setLanguage}
+        reviewed={reviewed}
+        onToggleReviewed={toggleReviewed}
+        hideReviewed={hideReviewed}
+        onHideReviewedChange={setHideReviewed}
       >
-        <div className="prompt-explorer-controls prompt-preview-context">
-          {familyId === 'training' && (
-            <PreviewSelect label="Training mode" value={mode} onChange={setMode}
-              options={TRAINING_PRESETS.map(item => [item.id, item.name])} />
-          )}
+        {kind => (familyId !== 'training' || kind === 'written' || kind.endsWith(':written')) && <div className="prompt-explorer-controls prompt-preview-context">
+          {familyId === 'training' && <PreviewSelect label="Written Recall question type (preview)" value={writtenType} onChange={setWrittenType}
+            options={[['saved', 'Use saved setting'], ['gap', 'Missing word'], ['definition', 'Word explanation'], ['mixed', 'Mixed question types']]} />}
           {familyId === 'lessons' && <>
             <PreviewSelect label="Language level" value={lessonLevel} onChange={setLessonLevel} options={levels} />
             <PreviewSelect label="Number of units" value={unitCount} onChange={value => setUnitCount(Number(value))}
@@ -170,7 +180,7 @@ export default function AIPrompts() {
             <PreviewSelect label="Topic" value={topic} onChange={setTopic}
               options={TOPICS[category].map(value => [value, value])} />
           </>}
-        </div>
+        </div>}
       </PromptExplorer>}
     </section>
   );

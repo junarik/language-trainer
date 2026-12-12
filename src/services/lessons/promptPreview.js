@@ -35,7 +35,7 @@ export function createLessonPromptPreview(kind, language, { level = 'A2', unitCo
   const count = Number(unitCount);
   const spec = makeCourseSpec({ topic: 'Communicate confidently at a restaurant and in everyday situations.', language, level, unitCount: Number.isInteger(count) && count >= 1 && count <= topics.length ? count : 3, explanationLanguage });
   const requestId = `example-lesson-${kind}`;
-  const result = (stage, context) => ({ stage, context, requestId, prompt: buildLessonPrompt(stage, context, requestId), badge: `${spec.level} · ${spec.unitCount}`, note: 'Uses an illustrative course and your selected level and unit count. Explanations use the interface language. No saved course is read.' });
+  const result = (stage, context) => ({ stage, context, requestId, sources: ['src/services/lessons/prompts.js'], prompt: buildLessonPrompt(stage, context, requestId), badge: `${spec.level} · ${spec.unitCount}`, note: 'Uses an illustrative course and your selected level and unit count. Explanations use the interface language. No saved course is read.' });
   if (kind === 'plan') return result({ kind }, spec);
   const units = topics.slice(0, spec.unitCount);
   let course = createCourse('example-course', spec, { title: 'Everyday communication', summary: 'Practise common communicative situations.', units: units.map(([title, objective]) => ({ title, objective, focus: ['Useful expressions'] })), finalObjective: 'Communicate in new everyday situations.' }, date);

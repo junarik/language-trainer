@@ -33,7 +33,8 @@ test('AI Prompts uses the shared controls, retaining native options and the read
   assert.match(reader, /<optgroup key=\{item.id\}/);
   assert.match(reader, /variant="selection"[\s\S]*aria-pressed=/);
   assert.match(reader, /navigator\.clipboard\.writeText\(preview\.prompt\)/);
-  assert.match(reader, /full \? preview\.prompt : formatPromptSection\(section\)/);
+  assert.match(reader, /full \? <pre[^>]*>\{preview\.prompt\}<\/pre>/);
+  assert.match(reader, /formatPromptSection\(\{ body: block\.text, json: true \}\)/);
   assert.match(reader, /role="status">\{copyStatus\}/);
   assert.match(page, /<PromptFamilyPicker selected=\{familyId\} onSelect=\{setFamilyId\}/);
 });

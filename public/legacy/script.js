@@ -1311,8 +1311,9 @@ function splitParts (text) {
     return Array.from(chunks[0])
   return chunks
 }
-// Multi-word answers use whole-word tiles.
+// Explicit AI separator takes precedence over the legacy answer-based rule.
 function usesAIWordTiles (w) {
+  if (w.q.tiles?.separator !== undefined) return w.q.tiles.separator === ' '
   return /\s/u.test(normalize(answersFor(w, w.q)[0]))
 }
 function buildAIWordTiles (w) {
@@ -1371,7 +1372,8 @@ function buildTiles (w) {
   return shuffled([...correct, ...extras]).map((text, id) => ({ id, text }))
 }
 function tileLabel (text) {
-  return text === ' ' ? '␣' : text
+  // Make boundary spaces visible; interior spaces remain readable.
+  return text.replace(/^ +| +$/g, spaces => '␣'.repeat(spaces.length))
 }
 function renderTiles () {
   const built = $('tileBuilt'),
@@ -1568,7 +1570,7 @@ function renderRoundMechanic (manual = false) {
   const present = reveal => manual ? reveal() : beginDelay(reveal)
   if (roundMode === 'tiles') {
     tileWordMode = usesAIWordTiles(w)
-    if (tileWordMode) $('instruction').textContent = uiText("Assemble the correct answer from whole words.")
+    if (tileWordMode && !w.q.tiles?.separator) $('instruction').textContent = uiText("Assemble the correct answer from whole words.")
     tileParts = buildTiles(w)
     present(() => {
       choicesSeen = true

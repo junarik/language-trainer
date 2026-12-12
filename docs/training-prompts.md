@@ -2,10 +2,22 @@
 
 Open **AI Prompts** under Preferences. Select AI Training, AI Lessons or
 AI Assessments in the category cards. For training, choose Standard Practice
-or Written Recall, the purpose (test generation, Gold Challenge, question
-regeneration or image vocabulary extraction) and study language.
-The numbered reader presents individual blocks; Full prompt and Copy full
-prompt expose the unmodified generated string.
+or Written Recall directly under Prompt purpose. Gold Challenge and question
+regeneration are grouped by their actual generation variants; image extraction
+is a separate purpose. Select the study language and, for Written Recall, a
+preview-only question type (default: saved setting).
+
+The reader shows the production source file(s) and direct base-builder links
+for Gold Challenge and regeneration. `promptReview.js` indexes identical
+instruction paragraphs from the actual generated previews in the current
+family and context, so shared text links to the other purposes and can be
+reviewed once. Mark reviewed instructions to collapse them in every preview
+where the exact text occurs; edited text is automatically unread. Review marks
+are stored locally in the browser, separately from training settings and user
+data. Sample JSON remains visible but is excluded from instruction progress.
+The purpose selector shows unread counts, and Next unread section skips
+completed sections. Full prompt and Copy full prompt expose the unmodified
+generated string, regardless of review marks.
 
 This is a read-only local preview, not a history of transmitted requests.
 Training and Gold use four synthetic vocabulary entries; regeneration uses one.
@@ -31,11 +43,11 @@ Production sources (edit these, not the viewer):
 - `src/services/trainingPromptPreview.js`: sample inputs, real builder calls and
   display-only section splitting. It does not own production instructions.
 
-## Training generation contract (04N)
+## Training generation contract (04O)
 
 Section 04 focuses on common meanings, natural usage and spelling correction.
 Section 09 places an input-safety instruction immediately before the JSON.
-The serialized request data and response contract are unchanged.
+The serialized request data is unchanged. The v2 tile response supports an optional explicit separator for flexible assembly.
 
 AI authors new exercises from the target term, optional part of speech,
 answer mechanic and choice count. For mixed training, AI chooses a suitable
@@ -45,15 +57,20 @@ requires the opposite type of the earlier exercise. `promptInput` in
 answers, notes, tags, dates and stored grammar hints are not AI inputs.
 `aiTraining.js` retains local queue metadata only; existing dictionary and
 backup data are not deleted. The v2 response now supports `questionType` and `tiles`.
-AI-generated valid alternatives remain distinct from the expected answer and
-are never distractors. AI creates the ordered solution (`tiles.parts`) and three
-extra tiles (`tiles.extras`) for tile exercises. The local request flag
-`tileSource: ai` requires them for new generation; it is not sent to AI. The
-app validates reconstruction, saves both lists and shuffles them for display.
-Multi-word expressions use whole-word tiles. Legacy saved exercises and manual
-edits that change the expected answer without regeneration use the older local
-tile builder. Responses are plain JSON text, usable by both direct generation
-and the existing manual import fallback.
+The obsolete multiple-choice alternative-answer paragraph is removed; the
+existing `acceptedAlternatives` response field and grading remain compatible.
+Grammatical-form hints are requested only for Written Recall when necessary.
+AI chooses the ordered solution (`tiles.parts`) and any optional extra tiles
+(`tiles.extras`), without fixed counts, fragment sizes, or whole-word rules.
+`tiles.separator` is either an empty string (concatenation, with spaces
+included in pieces if necessary) or a single space (join pieces with spaces).
+The local request flag `tileSource: ai` requires the tile object for new
+exercises; it is not sent to AI. The app validates exact reconstruction and a
+usable tile bank, saves the pieces and separator, and shuffles them for display.
+Existing saved AI tiles without a separator retain their earlier joining rule;
+legacy exercises without a tile object, including manual edits of the answer,
+continue using the older local tile builder. Responses are plain JSON text,
+usable by direct generation and the existing manual import fallback.
 Gold Challenge and regeneration include only the relevant previous exercise
 reference to establish its sense and avoid repetition, not old answer options.
 
@@ -74,6 +91,8 @@ assessments or preferences. Training preferences are refreshed on page entry.
 - `src/services/structuredPromptPreview.js`: display-only splitting into instructions,
   output format and input data. JSON panes are indented for reading; the original
   prompt string is used for copying and Full prompt.
+- `src/services/promptReview.js`: exact-text shared-instruction index and
+  browser-local review marks. No prompt instructions are stored here.
 - `src/components/prompts/PromptExplorer.jsx`: one shared reader and stylesheet.
 
 The instruction text is never translated by the UI; only reader controls are

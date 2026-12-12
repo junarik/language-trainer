@@ -1,3 +1,4 @@
+import { sampleAnswerTiles } from './fixtures/answer-tiles.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -147,6 +148,7 @@ test('AI exercises use existing yellow alternative grading, including English no
       });
       const response = {format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language,type,answerMode,questions:[{
         wordId:'a',mechanic:answerMode,prompt,expectedAnswer:term,acceptedAlternatives:[alternative],
+        ...(answerMode === 'tiles' ? {tiles:sampleAnswerTiles(term)} : {}),
         distractors:answerMode === 'standard' ? [incorrect,'other option','third option'] : [],explanation:'Explanation.'
       }]};
       const [w] = makeAIQueue(request,JSON.stringify(response));

@@ -33,7 +33,8 @@ test('all available presets use every explicit word, independently of dictionary
     assert.equal(request.answerMode,options.answerMode);
     assert.equal(request.language,language);
     assert.ok(request.words.every(w=>w.mechanic==='standard'?w.choiceCount===4:w.choiceCount===0));
-    assert.match(buildAIPrompt(request),/infer its part of speech/);
+    assert.match(buildAIPrompt(request),/most common and practically useful meaning/);
+    assert.doesNotMatch(buildAIPrompt(request),/infer its part of speech/);
     assert.ok(request.words.every(w=>!Object.hasOwn(w,'questions')));
   }
 });

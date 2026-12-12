@@ -75,7 +75,7 @@ test('all prompt categories share one dedicated page with localized controls', (
   assert.match(page, /event.detail === 'aiPrompts'/);
   assert.match(page, /if \(visible\) setPresets\(readPresets\(\)\)/);
   assert.doesNotMatch(page, /savePreset|generateWithChatGPT|fetch\(|indexedDB/);
-  for (const builder of ['createTrainingPromptPreview','createLessonPromptPreview','createAssessmentPromptPreview']) assert.ok(page.includes(builder+'(kind, '), builder);
+  for (const builder of ['createTrainingPurposePreview','createLessonPromptPreview','createAssessmentPromptPreview']) assert.ok(page.includes(builder+'(kind, '), builder);
   for (const key of ['AI Prompts','Prompt category','Explore the instructions behind training, lessons and assessments in one place.','Practice, Gold Challenge and image extraction','Course planning and lesson creation','Exercise generation and AI grading']) for (const catalog of [de,uk]) assert.ok(Object.hasOwn(catalog,key),key);
   const reader=read('src/components/prompts/PromptExplorer.jsx');
   assert.match(reader,/useId\(\)/);assert.match(reader,/navigator\.clipboard\.writeText\(preview\.prompt\)/);

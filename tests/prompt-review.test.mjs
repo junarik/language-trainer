@@ -1,0 +1,108 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { buildPromptReviewIndex, promptPurposes, reviewProgress, reviewSections, readPromptReviews, savePromptReviews } from '../src/services/promptReview.js';
+import { createTrainingPurposePreview, TRAINING_PROMPT_KINDS, splitTrainingPrompt } from '../src/services/trainingPromptPreview.js';
+import { createLessonPromptPreview, LESSON_PROMPT_KINDS } from '../src/services/lessons/promptPreview.js';
+import { createAssessmentPromptPreview, ASSESSMENT_PROMPT_KINDS } from '../src/services/assessments/promptPreview.js';
+import { splitStructuredPrompt } from '../src/services/structuredPromptPreview.js';
+import { buildAIPrompt } from '../src/services/aiTraining.js';
+import { TOPICS } from '../src/services/assessments/policy.js';
+
+const trainingIndex = (language, type) => buildPromptReviewIndex(
+  TRAINING_PROMPT_KINDS,
+  (purpose, lang) => createTrainingPurposePreview(purpose, lang, { new: {}, written: { type } }),
+  splitTrainingPrompt, language
+);
+
+function checkReferences(index) {
+  for (const [purpose, preview] of index.previews) {
+    for (const source of preview.sources) assert.ok(existsSync(new URL('../' + source, import.meta.url)), source);
+    for (const section of preview.sections) for (const block of section.blocks) {
+      if (block.sample) {
+        assert.doesNotThrow(() => JSON.parse(block.text));
+        assert.equal(index.references.has(block.text), false);
+      } else {
+        const refs = index.references.get(block.text);
+        assert.ok(refs.some(ref => ref.purpose === purpose && ref.section === section.id));
+        for (const ref of refs) {
+          const actual = index.previews.get(ref.purpose).sections.find(s => s.id === ref.section);
+          assert.ok(actual.blocks.some(b => b.text === block.text && !b.sample));
+        }
+      }
+    }
+  }
+}
+
+test('training purpose options resolve every actual builder path in both languages', () => {
+  assert.deepEqual(promptPurposes(TRAINING_PROMPT_KINDS).map(p => p.id), [
+    'standard', 'written', 'gold:new', 'gold:written', 'regenerate:new', 'regenerate:tiles', 'regenerate:written', 'image'
+  ]);
+  for (const language of ['en', 'de']) for (const type of ['gap', 'definition', 'mixed']) {
+    const index = trainingIndex(language, type);
+    const p = id => index.previews.get(id);
+    assert.equal(p('standard').prompt, buildAIPrompt(p('standard').request));
+    assert.equal(p('written').prompt, buildAIPrompt(p('written').request));
+    assert.equal(p('written').request.type, type);
+    assert.equal(p('regenerate:new').request.answerMode, 'standard');
+    assert.equal(p('regenerate:tiles').request.answerMode, 'tiles');
+    assert.equal(p('regenerate:written').request.answerMode, 'typed');
+    for (const id of ['gold:new', 'gold:written', 'regenerate:new', 'regenerate:tiles', 'regenerate:written']) {
+      const preview = p(id);
+      assert.deepEqual(preview.uses, [id.endsWith(':written') ? 'written' : 'standard']);
+      assert.ok(preview.prompt.startsWith(buildAIPrompt(preview.request) + '\n\n[10.'));
+      assert.ok(preview.sections.find(s => s.id === '10').blocks.some(b => b.sample));
+    }
+    assert.deepEqual(p('image').uses, []);
+    checkReferences(index);
+  }
+});
+
+test('reviewing a shared training instruction reviews the same text in other purposes, not differing instructions', () => {
+  const index = trainingIndex('en', 'gap');
+  const p = id => index.previews.get(id);
+  const standardRole = p('standard').sections.find(s => s.id === '01').blocks[0].text;
+  const reviewed = new Set([standardRole]);
+  for (const id of ['written', 'gold:new', 'gold:written', 'regenerate:tiles']) {
+    assert.equal(reviewProgress(p(id).sections, reviewed).done, 1);
+  }
+  const mechanics = p('standard').sections.find(s => s.id === '07');
+  const tileText = mechanics.blocks.find(b => b.text.includes('decide how to divide')).text;
+  reviewed.add(tileText);
+  assert.equal(reviewProgress(p('regenerate:tiles').sections, reviewed).done, 2);
+  assert.equal(reviewProgress(p('regenerate:new').sections, reviewed).done, 1);
+  assert.equal(reviewProgress(p('written').sections, reviewed).done, 1);
+  const updated = reviewSections([{ id: '01', body: standardRole + ' Edited.' }]);
+  assert.deepEqual(reviewProgress(updated, reviewed), { total: 1, done: 0 });
+});
+
+test('all lesson and assessment variants expose actual shared text, with samples kept outside review tracking', () => {
+  for (const language of ['en', 'de']) {
+    const lessons = buildPromptReviewIndex(LESSON_PROMPT_KINDS,
+      (id, lang) => createLessonPromptPreview(id, lang, { level: 'B1', unitCount: 3 }), splitStructuredPrompt, language);
+    checkReferences(lessons);
+    assert.ok([...lessons.references.values()].some(refs => refs.length === LESSON_PROMPT_KINDS.length));
+    for (const category of Object.keys(TOPICS)) {
+      const assessments = buildPromptReviewIndex(ASSESSMENT_PROMPT_KINDS,
+        (id, lang) => createAssessmentPromptPreview(id, lang, { category, minutes: 45 }), splitStructuredPrompt, language);
+      checkReferences(assessments);
+      assert.ok([...assessments.references.values()].some(refs => refs.filter(r => r.purpose.startsWith('material:')).length > 1));
+      const grades = promptPurposes(ASSESSMENT_PROMPT_KINDS).filter(p => p.id.startsWith('grade:'));
+      assert.ok([...assessments.references.values()].some(refs => refs.filter(r => r.purpose.startsWith('grade:')).length === grades.length));
+    }
+  }
+});
+
+test('review storage preserves exact instruction marks across reloads, handles invalid or disabled storage', () => {
+  const data = new Map();
+  const storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value) };
+  const marked = new Set(['Read this instruction.', 'Another instruction.']);
+  savePromptReviews(marked, storage);
+  assert.deepEqual(readPromptReviews(storage), marked);
+  const sections = reviewSections([{id:'09', body:'Read this instruction.\n\n{"requestId":"different example"}'}]);
+  assert.deepEqual(reviewProgress(sections, readPromptReviews(storage)), {total:1,done:1});
+  assert.deepEqual(reviewProgress(reviewSections([{id:'09',body:'Read this edited instruction.\n\n{"requestId":"same example"}'}]), readPromptReviews(storage)), {total:1,done:0});
+  assert.deepEqual(readPromptReviews({ getItem: () => 'invalid JSON' }), new Set());
+  assert.deepEqual(readPromptReviews({ getItem: () => { throw Error('unavailable'); } }), new Set());
+  assert.doesNotThrow(() => savePromptReviews(marked, {setItem: () => {throw Error('quota');}}));
+});

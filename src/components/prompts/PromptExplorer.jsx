@@ -1,34 +1,61 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { uiText } from '../../i18n/index.js';
 import { formatPromptSection } from '../../services/structuredPromptPreview.js';
+import { buildPromptReviewIndex, promptPurposes, reviewProgress } from '../../services/promptReview.js';
 import { Button, Card, SelectField } from '../ui/index.js';
 import './prompt-explorer.css';
 
 // The instruction text is intentionally not translated: show exactly what AI
 // receives. Only the explorer controls follow the interface locale.
 const sectionLabels = {
-  '01': 'Role', '02': 'Question type', '03': 'Language', '04': 'Word context',
+  '01': 'Role', '02': 'Question type', '03': 'Language', '04': 'Word meaning & usage',
   '05': 'Question requirements', '06': 'Answer requirements', '07': 'Answer mechanics',
   '08': 'Output format', '09': 'Input data', '10': 'Additional instructions', text: 'Prompt text'
 };
 
-export default function PromptExplorer({ kinds, buildPreview, splitPrompt, language, onLanguageChange, children }) {
+export default function PromptExplorer({ kinds, buildPreview, splitPrompt, language, onLanguageChange, reviewed, onToggleReviewed, hideReviewed, onHideReviewedChange, children }) {
   const id = useId();
   const [kind, setKind] = useState(kinds[0].options?.[0].id || kinds[0].id);
   const [sectionId, setSectionId] = useState(null);
   const [copyStatus, setCopyStatus] = useState('');
   const content = useRef(null);
   const copySequence = useRef(0);
-  const preview = useMemo(() => buildPreview(kind, language), [kind, language, buildPreview]);
-  const sections = useMemo(() => preview ? splitPrompt(preview.prompt) : [], [preview, splitPrompt]);
-  const section = sections.find(item => item.id === sectionId) || sections[0];
+  const purposes = useMemo(() => promptPurposes(kinds), [kinds]);
+  const index = useMemo(() => buildPromptReviewIndex(kinds, buildPreview, splitPrompt, language), [kinds, buildPreview, splitPrompt, language]);
+  const preview = index.previews.get(kind);
+  const sections = preview.sections;
+  const hasUnread = item => item.blocks.some(block => !block.sample && !reviewed.has(block.text));
+  const section = sections.find(item => item.id === sectionId) || sections.find(hasUnread) || sections[0];
+  const progress = reviewProgress(sections, reviewed);
+  function purposeLabel(purposeId) {
+    const item = purposes.find(option => option.id === purposeId);
+    return item.labelTemplate ? uiText(item.labelTemplate, uiText(item.label)) : uiText(item.label);
+  }
+  function optionLabel(purposeId) {
+    const count = reviewProgress(index.previews.get(purposeId).sections, reviewed);
+    return `${purposeLabel(purposeId)} · ${count.done === count.total ? uiText('Reviewed') : uiText('{0} unread', count.total - count.done)}`;
+  }
+  function sharedReferences(block) {
+    return (index.references.get(block.text) || []).filter(ref => ref.purpose !== kind);
+  }
   const full = sectionId === 'all' || !section;
   useEffect(() => {
     copySequence.current++;
     setCopyStatus('');
   }, [preview]);
   useEffect(() => { if (content.current) content.current.scrollTop = 0; }, [preview, sectionId]);
-  function selectKind(id) { setKind(id); setSectionId(null); }
+  function selectKind(id, targetSection = null) {
+    const nextSections = index.previews.get(id).sections;
+    const unread = nextSections.find(hasUnread);
+    setKind(id);
+    setSectionId(targetSection ?? unread?.id ?? nextSections[0]?.id);
+  }
+  function nextUnread() {
+    const position = full ? -1 : sections.indexOf(section);
+    const ordered = [...sections.slice(position + 1), ...sections.slice(0, position + 1)];
+    const next = ordered.find(hasUnread);
+    if (next) setSectionId(next.id);
+  }
   async function copyPrompt() {
     const sequence = ++copySequence.current;
     try {
@@ -46,7 +73,6 @@ export default function PromptExplorer({ kinds, buildPreview, splitPrompt, langu
     : section && (/^\d+$/.test(section.id)
       ? `${section.id}. ${section.title}`
       : uiText(sectionLabels[section.id] || section.title));
-  const isCode = full || (section && (['08', '09', '10'].includes(section.id) || section.json));
 
   return (
     <Card as="section" className="prompt-explorer" aria-labelledby={`${id}-title`}>
@@ -60,14 +86,12 @@ export default function PromptExplorer({ kinds, buildPreview, splitPrompt, langu
                 <optgroup key={item.id} label={uiText(item.label)}>
                   {item.options.map(option => (
                     <option key={option.id} value={option.id}>
-                      {item.labelTemplate
-                        ? uiText(item.labelTemplate, uiText(option.label))
-                        : uiText(option.label)}
+                      {optionLabel(option.id)}
                     </option>
                   ))}
                 </optgroup>
               ) : (
-                <option key={item.id} value={item.id}>{uiText(item.label)}</option>
+                <option key={item.id} value={item.id}>{optionLabel(item.id)}</option>
               ))}
             </SelectField>
             <SelectField label={uiText('Study language')} value={language}
@@ -76,7 +100,7 @@ export default function PromptExplorer({ kinds, buildPreview, splitPrompt, langu
               <option value="de">Deutsch (DE)</option>
             </SelectField>
           </div>
-          {children}
+          {typeof children === 'function' ? children(kind) : children}
 
           <div className="prompt-explorer-note">
             <strong>{uiText('Read-only preview')}</strong>
@@ -85,16 +109,42 @@ export default function PromptExplorer({ kinds, buildPreview, splitPrompt, langu
             <p>{uiText('Opening this preview does not contact ChatGPT or change your settings.')}</p>
           </div>
 
+          <div className="prompt-review-toolbar lt-core-ui">
+            {preview.uses?.length > 0 && <div className="prompt-review-dependency">
+              <strong>{uiText('Uses the same prompt builder as:')}</strong>
+              {preview.uses.map(source => <Button key={source} size="small" onClick={() => selectKind(source)}>{purposeLabel(source)}</Button>)}
+              <p>{uiText('Request-specific sections can differ. Identical text is marked as shared below.')}</p>
+            </div>}
+            {preview.sources?.length > 0 && <p className="prompt-review-source">
+              <strong>{uiText('Source:')}</strong> {preview.sources.map(source => <code key={source}>{source}</code>)}
+            </p>}
+            <div className="prompt-review-controls">
+              <span>{uiText('Instructions reviewed:')} {progress.done}/{progress.total}</span>
+              <div className="prompt-review-actions">
+                <Button size="small" onClick={nextUnread} disabled={progress.done === progress.total}>{uiText('Next unread section')}</Button>
+                <Button size="small" aria-pressed={hideReviewed} onClick={() => onHideReviewedChange(!hideReviewed)}>{uiText(hideReviewed ? 'Show reviewed text' : 'Collapse reviewed text')}</Button>
+              </div>
+            </div>
+            <p>{uiText('Identical instructions share review marks. Edited text is unread again. Review marks are saved in this browser when available.')}</p>
+          </div>
+
           <div className="prompt-explorer-reader">
             <div className="prompt-explorer-sections" role="group" aria-label={uiText('Prompt sections')}>
-              {sections.map(item => (
-                <Button key={item.id} variant="selection"
+              {sections.map(item => {
+                const count = reviewProgress([item], reviewed);
+                return <Button key={item.id} variant="selection"
                   aria-pressed={!full && section?.id === item.id}
                   onClick={() => setSectionId(item.id)}>
                   {/^\d+$/.test(item.id) && <span className="prompt-section-index">{item.id}</span>}
-                  <span>{uiText(sectionLabels[item.id] || item.title)}</span>
-                </Button>
-              ))}
+                  <span className="prompt-section-name">{uiText(sectionLabels[item.id] || item.title)}
+                    <small className="prompt-section-review-count">{count.total === 0 ? uiText('Sample JSON') : count.done === count.total
+                      ? uiText('Reviewed')
+                      : `${count.done}/${count.total} ${uiText('reviewed')}`}
+                      {item.blocks.some(block => sharedReferences(block).length) && ` · ${uiText('Shared')}`}
+                    </small>
+                  </span>
+                </Button>;
+              })}
               <Button variant="selection" className="prompt-full-choice"
                 aria-pressed={full} onClick={() => setSectionId('all')}>
                 {uiText('Full prompt')}
@@ -105,9 +155,33 @@ export default function PromptExplorer({ kinds, buildPreview, splitPrompt, langu
                 <strong>{heading || uiText('Full prompt')}</strong>
                 <Button size="small" onClick={copyPrompt}>{uiText('Copy full prompt')}</Button>
               </div>
-              <pre ref={content} tabIndex={0} className={`prompt-explorer-content${isCode ? ' prompt-code' : ''}`}>
-                {full ? preview.prompt : formatPromptSection(section)}
-              </pre>
+              {full ? <pre ref={content} tabIndex={0} className="prompt-explorer-content prompt-code">{preview.prompt}</pre> : (
+                <div ref={content} className="prompt-review-blocks" tabIndex={0}>
+                  {section.blocks.map(block => {
+                    if (block.sample) return <article className="prompt-review-block" key={block.id}>
+                      <div className="prompt-review-block-header"><span className="prompt-review-badge">{uiText('Illustrative JSON — not review-tracked')}</span></div>
+                      <pre className="prompt-explorer-content prompt-code">{formatPromptSection({ body: block.text, json: true })}</pre>
+                    </article>;
+                    const done = reviewed.has(block.text);
+                    const refs = sharedReferences(block);
+                    return <article className="prompt-review-block" key={block.id}>
+                      <div className="prompt-review-block-header">
+                        <span className="prompt-review-badge">{refs.length ? uiText('Shared instruction') : uiText('Specific to this preview')}</span>
+                        <Button size="small" aria-pressed={done} onClick={() => { setSectionId(section.id); onToggleReviewed(block.text); }}>
+                          {uiText(done ? 'Mark unread' : 'Mark reviewed')}
+                        </Button>
+                      </div>
+                      {refs.length > 0 && <details className="prompt-review-references">
+                        <summary>{uiText('Also appears in')} {new Set(refs.map(ref => ref.purpose)).size} {uiText('other purposes')}</summary>
+                        {refs.map(ref => <Button key={`${ref.purpose}:${ref.section}`} size="small" onClick={() => selectKind(ref.purpose, ref.section)}>{purposeLabel(ref.purpose)}</Button>)}
+                      </details>}
+                      {done && hideReviewed ? <p className="prompt-review-collapsed">{uiText('Reviewed — text collapsed')}</p> : (
+                        <pre className="prompt-explorer-content">{block.text}</pre>
+                      )}
+                    </article>;
+                  })}
+                </div>
+              )}
             </div>
           </div>
           <p className="prompt-explorer-status" role="status">{copyStatus}</p>

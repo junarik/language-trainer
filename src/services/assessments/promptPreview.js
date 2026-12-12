@@ -30,9 +30,9 @@ export function createAssessmentPromptPreview(id, language, { minutes = 30, cate
   }
   const requestId = `example-${purpose}-${kind}`;
   if (purpose === 'topic') return {
-    prompt: topicPrompt(assessment, '', requestId), assessment, requestId, badge: `${duration} min`,
+    prompt: topicPrompt(assessment, '', requestId), sources: ['src/services/assessments/prompts.js'], assessment, requestId, badge: `${duration} min`,
     note: 'AI chooses a topic from example vocabulary. The manual topic selectors do not affect this prompt.'
   };
   const prompt = purpose === 'grade' ? gradePrompt(assessment, 0, requestId, locale) : materialPrompt(assessment, 0, requestId);
-  return { prompt, assessment, requestId, badge: `${duration} min`, note: 'Uses the selected duration and topic with example vocabulary and answers instead of personal data. Grading feedback uses the interface language.' };
+  return { prompt, sources: ['src/services/assessments/prompts.js'], assessment, requestId, badge: `${duration} min`, note: 'Uses the selected duration and topic with example vocabulary and answers instead of personal data. Grading feedback uses the interface language.' };
 }

@@ -127,11 +127,12 @@ export function parseAIExercises(raw, request) {
     }
     const needsTiles = word.mechanic === 'tiles' && request.tileSource === 'ai';
     if ((needsTiles || q.tiles !== undefined) && (word.mechanic !== 'tiles' || !validAnswerTiles(q.tiles, expectedAnswer))) {
-      invalid(prefix + uiText("Invalid answer tiles. They must assemble the expected answer and include three distinct extra tiles."));
+      invalid(prefix + uiText("Invalid answer tiles. The ordered pieces must assemble the expected answer."));
     }
     const tiles = q.tiles === undefined ? undefined : {
       parts: q.tiles.parts.map(part => part.normalize('NFC')),
-      extras: q.tiles.extras.map(part => part.normalize('NFC'))
+      extras: q.tiles.extras.map(part => part.normalize('NFC')),
+      ...(q.tiles.separator !== undefined ? { separator: q.tiles.separator } : {})
     };
     imported.set(q.wordId, { wordId: q.wordId, mechanic: q.mechanic, questionType, prompt: q.prompt.trim(), expectedAnswer, acceptedAlternatives, distractors, explanation: q.explanation.trim(), ...(tiles ? { tiles } : {}) });
   }

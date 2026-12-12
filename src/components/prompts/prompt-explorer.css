@@ -164,3 +164,38 @@
 @media (prefers-reduced-motion: reduce) {
   .prompt-explorer .prompt-explorer-panel { animation: none; }
 }
+
+/* Review annotations are presentation only; the full prompt is unchanged. */
+.prompt-explorer .prompt-review-toolbar {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.prompt-explorer .prompt-review-toolbar p { margin: 6px 0 0; color: var(--muted); line-height: 1.5; }
+.prompt-explorer .prompt-review-dependency { margin-bottom: 12px; }
+.prompt-explorer .prompt-review-dependency .lt-button { margin-inline-start: 8px; }
+.prompt-explorer .prompt-review-controls,
+.prompt-explorer .prompt-review-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.prompt-explorer .prompt-review-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.prompt-explorer .prompt-review-source { margin-bottom: 10px; }
+.prompt-explorer .prompt-review-source code { display: inline-block; margin-inline-start: 6px; overflow-wrap: anywhere; }
+.prompt-explorer .prompt-section-name { min-width: 0; }
+.prompt-explorer .prompt-section-review-count { display: block; font-size: 10px; font-weight: 400; color: var(--muted); margin-top: 3px; }
+.prompt-explorer .prompt-review-blocks { max-height: clamp(350px, 60vh, 720px); overflow: auto; }
+.prompt-explorer .prompt-review-block { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.prompt-explorer .prompt-review-block:last-child { border-bottom: 0; }
+.prompt-explorer .prompt-review-badge { font-size: 11px; color: var(--green-dark); font-weight: 600; }
+.prompt-explorer .prompt-review-references { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.prompt-explorer .prompt-review-references summary { cursor: pointer; }
+.prompt-explorer .prompt-review-references .lt-button { margin: 5px 5px 0 0; }
+.prompt-explorer .prompt-review-block .prompt-explorer-content { padding: 10px 0 2px; min-height: 0; max-height: none; overflow: visible; }
+.prompt-explorer .prompt-review-collapsed { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+@media (max-width: 700px) { .prompt-explorer .prompt-review-blocks { max-height: 350px; } }

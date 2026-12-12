@@ -172,7 +172,7 @@ test('Standard Gold keeps all targets, uses four options and no written answers;
 });
 
 test('AI tile pieces survive saved-test backups and edits without leaving a stale solution', () => {
-  const pieces = {parts:['fl','ood'],extras:['re','ly','ed']};
+  const pieces = {parts:['fl','ood'],extras:[],separator:''};
   const word = {...queue[0],q:{...queue[0].q,autoMechanic:'tiles',tiles:pieces}};
   const libraryTest = newLibraryTest({version:1,id:'tile-library',language:'en',queue:[word]},time);
   const backup={format:'language-trainer-data',version:1,exportedAt:time,languages:{en:{words:[],testHistory:[],testLibrary:[libraryTest]},de:{words:[],testHistory:[]}}};
@@ -184,6 +184,6 @@ test('AI tile pieces survive saved-test backups and edits without leaving a stal
   assert.equal(editQuestion(libraryTest,0,{...fields,expectedAnswer:'floods'})[0].q.tiles,undefined);
   const checkpoint={version:1,language:'en',id:'tile-attempt',startedAt:time,durationMs:0,originalQueue:[word],queue:[word],answers:[],delaySeconds:0};
   assert.equal(validCheckpoint(checkpoint,'en'),true);
-  const invalid=structuredClone(checkpoint);invalid.queue[0].q.tiles.extras=['fl','ly','ed'];
+  const invalid=structuredClone(checkpoint);invalid.queue[0].q.tiles.separator='-';
   assert.equal(validCheckpoint(invalid,'en'),false);
 });
