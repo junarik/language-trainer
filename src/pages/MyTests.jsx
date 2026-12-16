@@ -42,10 +42,10 @@ function MetadataForm({test,onSave,onCancel,busy}) {
 }
 function QuestionEditor({word,onSave,onCancel,busy}) {
   const q=word.q;
-  const [fields,setFields]=useState({prompt:q.prompt,expectedAnswer:q.answers[0],alternatives:q.answers.slice(1).join('\n'),distractors:q.distractors.join('\n'),note:q.note});
+  const [fields,setFields]=useState({prompt:q.prompt,expectedAnswer:q.answers[0],distractors:q.distractors.join('\n'),note:q.note});
   const field=(name,label,multiline,max,required=false)=><label>{uiText(label)}{multiline?<textarea rows={name==='distractors'?4:2} value={fields[name]} onChange={e=>setFields({...fields,[name]:e.target.value})} required={required} maxLength={max}/>:<input value={fields[name]} onChange={e=>setFields({...fields,[name]:e.target.value})} required={required} maxLength={max}/>}</label>;
-  return <form className="library-editor" onSubmit={e=>{e.preventDefault();onSave({...fields,alternatives:lines(fields.alternatives),distractors:lines(fields.distractors)});}}>
-    {field('prompt','Question',true,4000,true)}{field('expectedAnswer','Expected answer',false,300,true)}{field('alternatives','Acceptable alternatives (one per line)',true,3010)}
+  return <form className="library-editor" onSubmit={e=>{e.preventDefault();onSave({...fields,distractors:lines(fields.distractors)});}}>
+    {field('prompt','Question',true,4000,true)}{field('expectedAnswer','Expected answer',false,300,true)}
     {q.autoMechanic==='standard'&&field('distractors','Incorrect options (one per line)',true,3010,true)}{field('note','Explanation',true,4000)}
     <p className="hint">{uiText('Editing questions starts a new test version. Previous attempts stay unchanged.')}</p>
     <div className="library-actions"><button type="submit" className="primary" disabled={busy}>{uiText('Save')}</button><button type="button" onClick={onCancel} disabled={busy}>{uiText('Cancel')}</button></div>
@@ -60,7 +60,7 @@ function QuestionList({item,mutate,busy,run}) {
       <div className="library-question-head"><div><h3>{word.term}</h3><span className="muted">{AI_TYPES[word.q.type === 'photo' ? 'illustration' : word.q.type]} · {AI_MODES[word.q.autoMechanic]}</span></div>
       <div className="library-actions compact"><button type="button" disabled={busy||item.pending} onClick={()=>setEditing(editing===index?null:index)}>{uiText('Edit')}</button><button type="button" className="library-danger" disabled={busy||item.pending||test.queue.length===1} onClick={()=>{if(confirm(uiText('Remove this question from the test? Previous attempts and dictionary entries will stay unchanged.'))) run(()=>mutate({kind:'queue',queue:test.queue.filter((_,i)=>i!==index)}));}} aria-label={uiText('Delete question')}>×</button></div></div>
       {word.q.photo && <img className="library-visual-clue" src={word.q.photo} alt={uiText("Question image")} loading="lazy"/>}
-      {editing===index?<QuestionEditor word={word} busy={busy} onCancel={()=>setEditing(null)} onSave={fields=>run(async()=>{await mutate({kind:'queue',queue:editQuestion(test,index,fields)});setEditing(null);})}/>:<><p className="library-prompt">{word.q.prompt}</p><details className="library-answer"><summary>{uiText('Show answer and explanation')}</summary><p><strong>{uiText('Expected answer')}: </strong>{word.q.answers[0]}</p>{word.q.answers.length>1&&<p>{uiText('Acceptable alternatives:')} {word.q.answers.slice(1).join(' · ')}</p>}{word.q.distractors.length>0&&<p>{uiText('Saved incorrect options:')} {word.q.distractors.join(' · ')}</p>}<p>{word.q.note}</p></details></>}
+      {editing===index?<QuestionEditor word={word} busy={busy} onCancel={()=>setEditing(null)} onSave={fields=>run(async()=>{await mutate({kind:'queue',queue:editQuestion(test,index,fields)});setEditing(null);})}/>:<><p className="library-prompt">{word.q.prompt}</p><details className="library-answer"><summary>{uiText('Show answer and explanation')}</summary><p><strong>{uiText('Expected answer')}: </strong>{word.q.answers[0]}</p>{word.q.distractors.length>0&&<p>{uiText('Saved incorrect options:')} {word.q.distractors.join(' · ')}</p>}<p>{word.q.note}</p></details></>}
       </div></article>)}
   </div>;
 }

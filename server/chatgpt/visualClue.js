@@ -29,7 +29,7 @@ export async function generateVisualClue(request, model, profileId, signal, { ge
     signal.throwIfAborted();
     questions.push(...parseAIExercises(raw, batch, { requireSvg: true }));
   }
-  const complete = JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions});
+  const complete = JSON.stringify(questions);
   parseAIExercises(complete, request);
   return complete;
 }

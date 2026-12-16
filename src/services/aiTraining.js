@@ -99,18 +99,27 @@ export function parseAIExercises(raw, request, { requireSvg = false } = {}) {
   if (fence) input = fence[1];
   let parsed;
   try { parsed = JSON.parse(input); } catch { invalid(uiText("Invalid JSON. Copy only the JSON response.")); }
-  if (!keys(parsed, ['format', 'version', 'requestId', 'language', 'type', 'answerMode', 'questions']) || parsed.format !== 'language-trainer-ai-exercises' || parsed.version !== 2) invalid(uiText("Unsupported exercise format."));
-  if (parsed.requestId !== request.requestId || parsed.language !== request.language || parsed.type !== request.type || parsed.answerMode !== request.answerMode) invalid(uiText("The response belongs to another request, language or exercise type."));
-  if (!Array.isArray(parsed.questions) || parsed.questions.length !== request.words.length) invalid(uiText("Expected exactly {0} exercises.", request.words.length));
+  // Older pending jobs and manually copied responses may still use the old envelope.
+  // New prompts and all new producers return a bare array.
+  if (!Array.isArray(parsed)) {
+    if (!keys(parsed, ['format', 'version', 'requestId', 'language', 'type', 'answerMode', 'questions']) || parsed.format !== 'language-trainer-ai-exercises' || parsed.version !== 2) invalid(uiText("Unsupported exercise format."));
+    if (parsed.requestId !== request.requestId || parsed.language !== request.language || parsed.type !== request.type || parsed.answerMode !== request.answerMode) invalid(uiText("The response belongs to another request, language or exercise type."));
+    parsed = parsed.questions;
+  }
+  if (!Array.isArray(parsed) || parsed.length !== request.words.length) invalid(uiText("Expected exactly {0} exercises.", request.words.length));
   const questionTypes = allowedTrainingQuestionTypes(request);
   const allowedAnswers = allowedTrainingAnswers(request);
   const source = new Map(request.words.map(w => [w.id, w]));
   const imported = new Map();
-  for (const [i, q] of parsed.questions.entries()) {
+  for (const [i, q] of parsed.entries()) {
     const prefix = uiText("Exercise {0}:", i + 1) + " ";
-    if (!keys(q, ['wordId', 'mechanic', 'prompt', 'expectedAnswer', 'acceptedAlternatives', 'distractors', 'explanation', 'questionType', 'tiles', 'svg', 'photo']) || !source.has(q.wordId) || imported.has(q.wordId)) invalid(prefix + uiText("unknown or duplicate word ID, or extra fields."));
+    if (!keys(q, ['wordId', 'answerMechanic', 'mechanic', 'prompt', 'expectedAnswer', 'acceptedAlternatives', 'distractors', 'explanation', 'questionType', 'tiles', 'svg', 'photo']) || !source.has(q.wordId) || imported.has(q.wordId)) invalid(prefix + uiText("unknown or duplicate word ID, or extra fields."));
     if (!validText(q.prompt, 4000) || !validText(q.expectedAnswer, 300) || (typeof q.explanation !== 'string' || q.explanation.length > 4000 || /\b(?:data:|blob:)/i.test(q.explanation))) invalid(prefix + uiText("invalid text, answer or explanation."));
-    if (!Array.isArray(q.acceptedAlternatives) || q.acceptedAlternatives.length > 10 || !q.acceptedAlternatives.every(a => validText(a, 300))) invalid(prefix + uiText("invalid alternatives."));
+    // Older responses used mechanic and included alternative answers and empty distractors.
+    // Accept those responses without importing alternatives; enforce the new contract otherwise.
+    const legacy = q.answerMechanic === undefined && q.mechanic !== undefined;
+    if (!legacy && (Object.hasOwn(q, 'mechanic') || Object.hasOwn(q, 'acceptedAlternatives'))) invalid(prefix + uiText("unknown or duplicate word ID, or extra fields."));
+    const mechanic = legacy ? q.mechanic : q.answerMechanic;
     // Per-word assignments are read only for importing responses to older pending requests.
     const assignedType = request.type === 'mixed' ? source.get(q.wordId).questionType : request.type;
     const questionType = q.questionType === undefined ? assignedType : q.questionType;
@@ -127,33 +136,33 @@ export function parseAIExercises(raw, request, { requireSvg = false } = {}) {
     const expectedAnswer = normalizeAIAnswer(q.expectedAnswer);
     // A definition may correct a saved spelling or answer form. The prompt requires
     // the same lexical target; JSON validation cannot establish linguistic equivalence.
-    const acceptedAlternatives = [...new Set(q.acceptedAlternatives.map(normalizeAIAnswer))].filter(a => a !== expectedAnswer);
     const word = source.get(q.wordId);
-    if (!allowedAnswers.includes(q.mechanic) || (word.mechanic !== undefined && q.mechanic !== word.mechanic)) invalid(prefix + uiText("incorrect answer mode."));
-    const count = q.mechanic === 'standard' ? trainingChoiceCount(request, word) - 1 : 0;
-    if (!Array.isArray(q.distractors) || q.distractors.length !== count || !q.distractors.every(a => validText(a, 300))) invalid(prefix + uiText("exactly {0} incorrect options are required.", count));
-    const distractors = q.distractors.map(normalizeAIAnswer);
-    const excluded = new Set([expectedAnswer, ...acceptedAlternatives].map(a => a.toLowerCase()));
+    if (!allowedAnswers.includes(mechanic) || (word.mechanic !== undefined && mechanic !== word.mechanic)) invalid(prefix + uiText("incorrect answer mode."));
+    const count = mechanic === 'standard' ? trainingChoiceCount(request, word) - 1 : 0;
+    if (mechanic !== 'standard' && Object.hasOwn(q, 'distractors') && !(legacy && Array.isArray(q.distractors) && q.distractors.length === 0)) invalid(prefix + uiText("exactly {0} incorrect options are required.", 0));
+    if (mechanic === 'standard' && (!Array.isArray(q.distractors) || q.distractors.length !== count || !q.distractors.every(a => validText(a, 300)))) invalid(prefix + uiText("exactly {0} incorrect options are required.", count));
+    const distractors = mechanic === 'standard' ? q.distractors.map(normalizeAIAnswer) : [];
+    const excluded = new Set([expectedAnswer.toLowerCase()]);
     for (const option of distractors) {
       const key = option.toLowerCase();
       if (excluded.has(key)) invalid(prefix + uiText("an option is duplicated or matches a correct answer."));
       excluded.add(key);
     }
-    const needsTiles = q.mechanic === 'tiles' && request.tileSource === 'ai';
-    if ((needsTiles || q.tiles !== undefined) && (q.mechanic !== 'tiles' || !validAnswerTiles(q.tiles, expectedAnswer))) {
-      invalid(prefix + uiText("Invalid answer tiles. The ordered pieces must assemble the expected answer."));
+    const needsTiles = mechanic === 'tiles' && request.tileSource === 'ai';
+    if ((needsTiles || q.tiles !== undefined) && (mechanic !== 'tiles' || !validAnswerTiles(q.tiles, expectedAnswer, legacy))) {
+      invalid(prefix + uiText("Invalid answer tiles. The pieces must assemble the expected answer."));
     }
     const tiles = q.tiles === undefined ? undefined : {
       parts: q.tiles.parts.map(part => part.normalize('NFC')),
       extras: q.tiles.extras.map(part => part.normalize('NFC')),
       ...(q.tiles.separator !== undefined ? { separator: q.tiles.separator } : {})
     };
-    imported.set(q.wordId, { wordId: q.wordId, mechanic: q.mechanic, questionType, prompt: q.svg !== undefined ? (request.language === 'de' ? 'Welches Wort passt zur Illustration?' : 'Which word matches the illustration?') : q.prompt.trim(), expectedAnswer, acceptedAlternatives, distractors, explanation: cleanExerciseExplanation(q.explanation, q.prompt, expectedAnswer, word.term), ...(tiles ? { tiles } : {}), ...(photo ? { photo } : {}) });
+    imported.set(q.wordId, { wordId: q.wordId, mechanic, questionType, prompt: q.svg !== undefined ? (request.language === 'de' ? 'Welches Wort passt zur Illustration?' : 'Which word matches the illustration?') : q.prompt.trim(), expectedAnswer, distractors, explanation: cleanExerciseExplanation(q.explanation, q.prompt, expectedAnswer, word.term), ...(tiles ? { tiles } : {}), ...(photo ? { photo } : {}) });
   }
   return request.words.map(w => imported.get(w.id));
 }
 export function isAIAnswerCorrect(question, value) {
-  return [question.expectedAnswer, ...question.acceptedAlternatives].some(a => normalizeAIAnswer(a) === normalizeAIAnswer(value));
+  return normalizeAIAnswer(question.expectedAnswer) === normalizeAIAnswer(value);
 }
 
 // Adapt imported text to the existing test engine without writing to the dictionary.
@@ -165,8 +174,7 @@ export function makeAIQueue(request, raw) {
     return { id: word.id, term: word.term, tags: [...word.tags], partOfSpeech: word.partOfSpeech, extraInfo: word.extraInfo,
       ...(word.intendedMeaning ? { intendedMeaning: word.intendedMeaning } : {}),
       q: { type: questionType === 'illustration' ? 'photo' : questionType, prompt: exercise.prompt,
-        ...(exercise.photo ? { photo: exercise.photo } : {}), answers: [exercise.expectedAnswer, ...exercise.acceptedAlternatives],
-        // Unmarked alternatives use the shared yellow, valid-but-not-target verdict.
+        ...(exercise.photo ? { photo: exercise.photo } : {}), answers: [exercise.expectedAnswer],
         distractors: [...exercise.distractors], note: exercise.explanation,
         autoMechanic: exercise.mechanic, aiQuestion: true,
         ...(exercise.tiles ? { tiles: exercise.tiles } : {}) }

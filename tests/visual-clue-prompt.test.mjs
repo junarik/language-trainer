@@ -11,9 +11,8 @@ const module = QUESTION_TYPES.illustration;
 test('Visual Clue retains the reviewed specialized prompt and is an actual generation recipe', () => {
   assert.equal(module.label, 'Visual Clue');
   assert.doesNotMatch(module.instructions, /words\[\]\.questionType|allowedQuestionTypes/);
-  assert.match(module.outputRequirements, /complete SVG markup as a JSON string in questions\[\]\.svg/);
-  assert.match(module.outputRequirements, /Put a neutral instruction in questions\[\]\.prompt/);
-  assert.match(module.outputRequirements, /Use questions\[\]\.questionType as "illustration"/);
+  assert.equal(module.outputRequirements, `For question type: "illustration", generate an SVG illustration representing the intended meaning of the target word and return it in svg.
+Provide a neutral instruction in prompt without revealing the answer. Include svg only for illustration exercises.`);
   assert.doesNotMatch(module.outputRequirements, /JSON example|<neutral learner instruction>/);
   assert.match(module.instructions, /requires the learner to infer the answer/);
   assert.deepEqual(trainingPurposePicker(TRAINING_PROMPT_KINDS, 'illustration').variants, []);
@@ -36,7 +35,7 @@ test('all other training prompts remain text-only and do not inherit Visual Clue
     if (id === 'illustration') continue;
     const {prompt,request} = createTrainingPurposePreview(id, language, {new:{},written:{}});
     assert.ok(!prompt.includes(module.instructions), id);
-    assert.ok(!prompt.includes('questions[].svg'), id);
+    assert.ok(!prompt.includes(module.outputRequirements), id);
     if (request) assert.ok(!request.allowedQuestionTypes.includes('illustration'), id);
   }
 });

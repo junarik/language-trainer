@@ -91,6 +91,8 @@ test('section reader displays every numbered block in order, and keeps JSON inta
     const inputBody = sections.find(s => s.id === 'INPUT DATA').body;
     assert.equal(sections.find(s => s.id === 'INPUT PROCESSING').body, 'Generate exactly one exercise per entry in the words array in INPUT DATA.\nUse the study language specified by the language field.');
     const input = JSON.parse(inputBody);
+    assert.deepEqual(input.words.filter(w => Object.hasOwn(w, 'partOfSpeech')).map(w => [w.id, w.partOfSpeech]), [['example-4', 'verb']]);
+    assert.deepEqual(input.words.filter(w => Object.hasOwn(w, 'intendedMeaning')).map(w => w.id), ['example-1']);
     assert.deepEqual(input.words, request.words.map(w => ({id:w.id, term:w.term,
       ...(w.partOfSpeech ? {partOfSpeech:w.partOfSpeech} : {}),
       ...(w.intendedMeaning ? {intendedMeaning:w.intendedMeaning} : {})})));
@@ -155,7 +157,7 @@ test('AI Training section navigation omits standalone input data while retaining
       if (request) {
         const input = JSON.parse(payload.body);
         assert.deepEqual(input.words.map(word => word.id), request.words.map(word => word.id));
-        assert.deepEqual(input.allowedAnswers, request.allowedAnswers);
+        assert.deepEqual(input.allowedAnswers, request.allowedAnswers.map(({mode,...rest})=>({answerMechanic:mode,...rest})));
       } else if (id === 'word-followup') {
         assert.ok(JSON.parse(payload.body).conversation.length);
       } else assert.equal(payload, undefined);

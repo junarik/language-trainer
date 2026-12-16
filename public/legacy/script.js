@@ -771,7 +771,7 @@ function element (tag, text = '', className = '') {
   return el
 }
 function answersFor (w, q) {
-  return q.answers.length ? q.answers : [w.term]
+  return q.answers.length ? (q.aiQuestion || q.autoMechanic ? q.answers.slice(0, 1) : q.answers) : [w.term]
 }
 // Flags refer to the alternative's text, not its index in the saved list.
 // Keep the existing case-sensitive normalization used for written answers.
@@ -1329,7 +1329,8 @@ let delayTimer = null,
   roundMode = 'standard',
   tileParts = [],
   tileSelected = [],
-  tileWordMode = false
+  tileWordMode = false,
+  tileLegacySpacing = false
 function cancelDelay () {
   if (delayTimer !== null) clearInterval(delayTimer)
   delayTimer = null
@@ -1370,7 +1371,6 @@ function splitParts (text) {
   const chunks = []
   for (const token of normalize(text).match(/\s+|[^\s]+/gu) || []) {
     if (/^\s+$/.test(token)) {
-      chunks.push(' ')
       continue
     }
     const chars = Array.from(token)
@@ -1388,7 +1388,7 @@ function splitParts (text) {
 }
 // Explicit AI separator takes precedence over the legacy answer-based rule.
 function usesAIWordTiles (w) {
-  if (w.q.tiles?.separator !== undefined) return w.q.tiles.separator === ' '
+  if (w.q.tiles) return w.q.tiles.separator === ' '
   return /\s/u.test(normalize(answersFor(w, w.q)[0]))
 }
 function buildAIWordTiles (w) {
@@ -1455,13 +1455,13 @@ function renderTiles () {
     bank = $('tileBank')
   built.replaceChildren()
   bank.replaceChildren()
-  for (const id of tileSelected) {
-    const part = tileParts.find(t => t.id === id)
+  for (const [position, id] of tileSelected.entries()) {
+    const part = id === 'space' ? { text: ' ' } : tileParts.find(t => t.id === id)
     const b = makeButton(
       tileLabel(part.text),
       () => {
         if (checked) return
-        tileSelected = tileSelected.filter(x => x !== id)
+        tileSelected.splice(position, 1)
         renderTiles()
       },
       'tile-btn'
@@ -1484,9 +1484,18 @@ function renderTiles () {
     b.disabled = checked || tileSelected.includes(part.id)
     bank.append(b)
   }
+  if (!tileLegacySpacing) {
+    const space = makeButton(uiText('Space'), () => {
+      if (checked) return
+      tileSelected.push('space')
+      renderTiles()
+    }, 'tile-btn tile-space-btn')
+    space.disabled = checked
+    bank.append(space)
+  }
   $('answer').value = tileSelected
-    .map(id => tileParts.find(t => t.id === id).text)
-    .join(tileWordMode ? ' ' : '')
+    .map(id => id === 'space' ? ' ' : tileParts.find(t => t.id === id).text)
+    .join(tileLegacySpacing && tileWordMode ? ' ' : '')
   $('checkAnswer').disabled = checked || !$('answer').value.trim()
   $('clearTiles').disabled = checked
 }
@@ -1627,6 +1636,7 @@ function renderRoundMechanic (manual = false) {
   tileSelected = []
   tileParts = []
   tileWordMode = false
+  tileLegacySpacing = false
   $('checkAnswer').hidden = false
   $('checkAnswer').disabled = true
   $('skipAnswer').hidden = false
@@ -1646,7 +1656,8 @@ function renderRoundMechanic (manual = false) {
   const present = reveal => manual ? reveal() : beginDelay(reveal)
   if (roundMode === 'tiles') {
     tileWordMode = usesAIWordTiles(w)
-    if (tileWordMode && !w.q.tiles?.separator) $('instruction').textContent = uiText("Assemble the correct answer from whole words.")
+    tileLegacySpacing = w.q.tiles?.separator !== undefined
+    if (tileWordMode && !w.q.tiles) $('instruction').textContent = uiText("Assemble the correct answer from whole words.")
     tileParts = buildTiles(w)
     present(() => {
       choicesSeen = true

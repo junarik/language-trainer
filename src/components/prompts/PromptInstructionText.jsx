@@ -3,9 +3,9 @@ import React from 'react';
 // The anchor is reader-only. The transmitted and review-tracked text stays intact.
 export function InputDataLinks({ text, onOpenInputData, onOpenOutputExample }) {
   if (!onOpenInputData && !onOpenOutputExample) return text;
-  return text.split(/(\bINPUT DATA\b|\bfollowing keys\b|\boutput example\b|\bstructural example\b)/g).map((part, index) => {
+  return text.split(/(\bINPUT DATA\b|\bEvery exercise must contain\b|\boutput example\b|\bstructural example\b)/g).map((part, index) => {
     const input = part === 'INPUT DATA';
-    const output = /^(following keys|output example|structural example)$/.test(part);
+    const output = /^(Every exercise must contain|output example|structural example)$/.test(part);
     const open = input ? onOpenInputData : output ? onOpenOutputExample : null;
     if (!open) return part;
     return <a key={index} className="prompt-input-data-link" href={input ? '#training-prompt-input-data' : '#training-prompt-output-example'}

@@ -1,4 +1,5 @@
-import { trainingChoiceCount } from './aiPrompts.js';
+import { examples } from './trainingOutputExamples.js';
+import { trainingChoiceCount, trainingOutputExample } from './aiPrompts.js';
 import { AI_TYPES, buildAIPrompt, makeAIQueue } from './aiTraining.js';
 import { makeManualTrainingRequest } from './manualTrainingWords.js';
 import { presetRequestOptions } from './trainingPresets.js';
@@ -66,20 +67,7 @@ export function createTrainingPurposePreview(purpose, language, presets) {
 // Synthetic vocabulary only. Never read a dictionary, previous session, photo,
 // profile or account token to construct a preview. The production builders
 // remain the sole source of instructions and JSON schemas.
-const examples = {
-  en: [
-    ['overcome', 'verb', 'She hopes to ___ her fear. (bare infinitive)', 'To successfully deal with a difficulty. (bare infinitive)', ['avoid', 'ignore', 'create']],
-    ['reluctant', 'adjective', 'He was ___ to leave his family. (adjective)', 'Unwilling to do something. (adjective)', ['eager', 'delighted', 'determined']],
-    ['disparity', 'noun', 'There is a large ___ in income between the groups. (singular noun)', 'A significant inequality or difference. (singular noun)', ['similarity', 'agreement', 'balance']],
-    ['foster', 'verb', 'The project aims to ___ cooperation. (bare infinitive)', 'To encourage the development of something. (bare infinitive)', ['prevent', 'restrict', 'oppose']]
-  ],
-  de: [
-    ['überwinden', 'verb', 'Sie möchte ihre Angst ___. (Infinitiv)', 'Eine Schwierigkeit erfolgreich bewältigen. (Infinitiv)', ['vermeiden', 'ignorieren', 'verursachen']],
-    ['zögerlich', 'adjective', 'Er reagierte ___ auf die Einladung. (Adverbialform)', 'Unsicher und nicht sofort entschlossen. (Grundform)', ['entschlossen', 'begeistert', 'selbstbewusst']],
-    ['Unterschied', 'noun', 'Der ___ zwischen den Ergebnissen ist groß. (Nominativ Singular, ohne Artikel)', 'Das Merkmal, das zwei Dinge voneinander unterscheidet. (Nominativ Singular, ohne Artikel)', ['Vorteil', 'Zusammenhang', 'Ausgleich']],
-    ['fördern', 'verb', 'Das Projekt soll die Zusammenarbeit ___. (Infinitiv)', 'Die Entwicklung von etwas unterstützen. (Infinitiv)', ['verhindern', 'begrenzen', 'erschweren']]
-  ]
-};
+
 
 export function createTrainingPromptPreview(kind, mode, language, config) {
   if (!Object.hasOwn(examples, language)) throw new RangeError('Unsupported study language');
@@ -87,31 +75,27 @@ export function createTrainingPromptPreview(kind, mode, language, config) {
   if (kind === 'image') return { prompt: buildWordImagePrompt(language), request: null };
   const sample = examples[language];
   const sampleTypes = ['gap', 'definition', 'definition', 'gap'];
-  const words = sample.map(([term, partOfSpeech], index) => ({ id: `example-${index + 1}`, term, partOfSpeech, ...(index === 0 ? {intendedMeaning: language === 'de' ? 'eine Schwierigkeit bewältigen' : 'to deal successfully with a difficulty'} : {}) }));
+  const words = sample.map(([term, partOfSpeech], index) => ({ id: `example-${index + 1}`, term, ...(index === 3 ? {partOfSpeech} : {}), ...(index === 0 ? {intendedMeaning: language === 'de' ? 'eine Schwierigkeit bewältigen' : 'to deal successfully with a difficulty'} : {}) }));
   const options = presetRequestOptions(mode, config);
   // Explicit alternate types are supported only in the read-only prompt preview.
   if (mode === 'written' && Object.hasOwn(AI_TYPES, config?.type)) options.type = config.type;
   const request = makeManualTrainingRequest(words, {
     ...options, language, requestId: 'example-training'
   }, new Date('2026-01-01T12:00:00Z'), () => 0);
-  if (kind === 'training') return { prompt: buildAIPrompt(request), request };
+  if (kind === 'training') return { prompt: buildAIPrompt(request), request, outputExample: JSON.stringify(trainingOutputExample(request), null, 2) };
 
   // Model a previously generated test with valid illustrative questions, using
   // the real response parser to avoid inventing a second queue format.
-  const response = {
-    format: 'language-trainer-ai-exercises', version: 2, requestId: request.requestId,
-    language, type: request.type, answerMode: request.answerMode,
-    questions: request.words.map((word, i) => {
+  const response = request.words.map((word, i) => {
       const [term, , gap, definition, incorrect] = sample[i];
       const mechanic = request.allowedAnswers[i % request.allowedAnswers.length].mode;
       const type = request.type === 'mixed' ? sampleTypes[i] : request.type;
       const question = type === 'gap' ? gap : definition;
-      return { wordId: word.id, mechanic, ...(request.type === 'mixed' ? { questionType: type } : {}),
-        ...(mechanic === 'tiles' ? { tiles: { parts: term.match(/.{1,3}/gu), extras: ['xy', 'zz', 'qq'] } } : {}), prompt: mechanic === 'typed' ? question : question.replace(/ \([^)]*\)$/, ''),
-        expectedAnswer: term, acceptedAlternatives: [], distractors: mechanic === 'standard' ? Array.from({ length: trainingChoiceCount(request, word) - 1 }, (_, j) => incorrect[j] ?? `option ${j + 1}`) : [],
-        explanation: language === 'en' ? 'Illustrative previous answer.' : 'Beispiel für eine frühere Antwort.' };
-    })
-  };
+      return { wordId: word.id, answerMechanic: mechanic, questionType: type,
+        ...(mechanic === 'tiles' ? { tiles: { parts: term.match(/[^\s]{1,3}/gu), extras: ['xy', 'zz', 'qq'] } } : {}), prompt: mechanic === 'typed' ? question : question.replace(/ \([^)]*\)$/, ''),
+        expectedAnswer: term, ...(mechanic === 'standard' ? { distractors: Array.from({ length: trainingChoiceCount(request, word) - 1 }, (_, j) => incorrect[j] ?? `option ${j + 1}`) } : {}),
+        explanation: kind === 'gold' ? (language === 'en' ? 'Illustrative previous answer.' : 'Beispiel für eine frühere Antwort.') : type === 'gap' ? definition.replace(/ \([^)]*\)$/, '') : '' };
+    });
   const test = { id: 'example-test', language, queue: makeAIQueue(request, JSON.stringify(response)), gold: { unlockedAt: '2026-01-01T12:00:00Z' } };
   const next = goldRequest(test, 'example-gold');
   return { prompt: goldPrompt(test, next), request: next };

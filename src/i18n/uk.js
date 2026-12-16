@@ -339,6 +339,7 @@ export default Object.freeze({
   "Choose the word matching the definition.": "Обери слово, яке підпадає під пояснення.",
   "Choose the word or expression matching the image.": "Обери слово або вираз, який відповідає зображенню.",
   "Choose the word or expression that fits the blank.": "Обери слово або вираз, який підходить до пропуску.",
+  "Space": "Пробіл",
   "Clear": "Очистити",
   "Clear search": "Очистити пошук",
   "Close other tabs of this site and reload the page.": "Закрий інші вкладки цього сайту та онови сторінку.",

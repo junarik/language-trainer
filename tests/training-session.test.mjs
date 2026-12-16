@@ -98,7 +98,7 @@ for (const language of ['de', 'en']) {
     test(`AI ${language}/${mode}: lifecycle without the manual test page`, async () => {
       const { run, nodes, events, calls } = runtime(language);
       const { request, raw } = fixture(language, mode);
-      assert.match(buildAIPrompt(request), /session/);
+      assert.doesNotMatch(buildAIPrompt(request), /session/);
       run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
       assert.equal(nodes.get('trainingSession').hidden, false);
       assert.equal(nodes.get('aiTraining').hidden, true);

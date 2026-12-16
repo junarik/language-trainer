@@ -23,16 +23,16 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
       <summary><span>{group.label}</span><small>{progress.done}/{progress.total}</small></summary>
       <div className="architecture-group-items">
         {group.subgroups ? group.subgroups.map(renderGroup) : group.items.map(node => <Button key={node.id} variant="selection"
-          className={`architecture-node ${complete(node) ? 'prompt-section-reviewed' : ''}`}
+          className={`architecture-node ${complete(node) ? 'prompt-section-reviewed' : ''} ${(node.inputExample !== undefined || node.outputExample !== undefined) ? 'architecture-preview-node' : ''}`}
           aria-pressed={node.id === item.id} onClick={() => onSelect(node.id)}>
-          <span>{node.title}</span>{node.inputExample !== undefined ? <small>Preview only</small> : <small>{complete(node) ? 'Reviewed' : `${count(node).total - count(node).done} unread`}</small>}
+          <span>{node.title}</span>{node.inputExample !== undefined ? <small>Preview only</small> : node.outputExample !== undefined ? <small>Included in prompt</small> : <small>{complete(node) ? 'Reviewed' : `${count(node).total - count(node).done} unread`}</small>}
         </Button>)}
       </div>
     </details>;
   }
   return <Card as="section" className="prompt-explorer training-prompt-architecture lt-core-ui">
     <div className="architecture-heading">
-      <div><h3 className="prompt-reader-title">Prompt blocks</h3><p>Reusable instructions, input interpretation and output requirements. Input JSON includes a separate, local input example. Full prompts and complete response examples are in Prompts to AI.</p></div>
+      <div><h3 className="prompt-reader-title">Prompt blocks</h3><p>Reusable instructions, input interpretation and output requirements. Input JSON has a local example; the Output JSON example is included in the AI prompt. Full prompts are in Prompts to AI.</p></div>
       <SelectField label="Study language" value={language} onChange={event => onLanguageChange(event.target.value)}>
         <option value="en">English (EN)</option><option value="de">Deutsch (DE)</option>
       </SelectField>
@@ -52,11 +52,15 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
         {renderGroup(groups[4])}
       </nav>
       <div className="prompt-explorer-detail">
-        <div className="prompt-explorer-detail-header"><strong>{item.title}</strong>{item.inputExample === undefined && <span>{count(item).done}/{count(item).total} reviewed</span>}</div>
+        <div className="prompt-explorer-detail-header"><strong>{item.title}</strong>{item.inputExample === undefined && item.outputExample === undefined && <span>{count(item).done}/{count(item).total} reviewed</span>}</div>
         {item.inputExample !== undefined ? <article className="architecture-input-example" id="training-prompt-input-data">
           <h4>Illustrative INPUT DATA — Standard Practice</h4>
           <p>Preview only — synthetic vocabulary generated with the real input builder for the selected study language. This example is not added to AI prompts or counted as a reviewable instruction.</p>
           <pre className="prompt-explorer-content prompt-code" tabIndex={0}>{item.inputExample}</pre>
+        </article> : item.outputExample !== undefined ? <article className="architecture-input-example" id="training-prompt-output-data">
+          <h4>Illustrative OUTPUT JSON — Standard Practice</h4>
+          <p>Shows examples of generated test exercises. Included in the AI prompt, adapted to the selected language and test settings. Not counted as a reviewable instruction.</p>
+          <pre className="prompt-explorer-content prompt-code" tabIndex={0}>{item.outputExample}</pre>
         </article> : <>
           <div className="architecture-description">{`${groups.find(group => group.items.includes(item)).detail}. Each block below is part of the actual AI prompt.`}</div>
           <div className="prompt-review-blocks">
@@ -66,7 +70,7 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
                 <div className="prompt-review-block-header"><span className="prompt-review-badge">{block.section || 'Instruction'}</span>
                   <Button size="small" aria-pressed={done} onClick={() => onToggleReviewed(block.text)}>{done ? 'Mark unread' : 'Mark reviewed'}</Button>
                 </div>
-                {done && hideReviewed ? <p className="prompt-review-collapsed">Reviewed — text collapsed</p> : <PromptInstructionText text={block.text} onOpenInputData={item.id === 'base:INPUT PROCESSING' ? () => onSelect('preview:input-data') : onOpenInputData && block.purposes.length ? () => onOpenInputData(block.purposes[0]) : undefined} onOpenOutputExample={onOpenOutputExample && block.purposes.length && item.id === 'base:OUTPUT FORMAT' ? () => onOpenOutputExample(block.purposes[0]) : undefined} />}
+                {done && hideReviewed ? <p className="prompt-review-collapsed">Reviewed — text collapsed</p> : <PromptInstructionText text={block.text} onOpenInputData={item.id === 'base:INPUT PROCESSING' ? () => onSelect('preview:input-data') : onOpenInputData && block.purposes.length ? () => onOpenInputData(block.purposes[0]) : undefined} onOpenOutputExample={item.id === 'base:OUTPUT FORMAT' ? () => onSelect('preview:output-data') : undefined} />}
                 <details className="prompt-review-references"><summary>Used by {block.contexts.length} {block.contexts.length === 1 ? 'configuration' : 'configurations'}</summary>
                   <ul className="architecture-contexts">{block.contexts.map(context => <li key={context}>{context}</li>)}</ul>
                 </details>

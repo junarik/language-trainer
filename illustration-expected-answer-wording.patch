@@ -1,0 +1,13 @@
+diff --git a/src/services/trainingPromptModules.js b/src/services/trainingPromptModules.js
+index 03cf24b..eb04fbb 100644
+--- a/src/services/trainingPromptModules.js
++++ b/src/services/trainingPromptModules.js
+@@ -24,7 +24,7 @@ export const QUESTION_TYPES = Object.freeze(Object.fromEntries([
+   questionModule('illustration', {
+     label: 'Visual Clue', title: 'VISUAL CLUE', name: 'Visual clue',
+     task: 'design an illustration that conveys the intended meaning of the target word or expression through visual context. Use situations, actions, objects, contrasts, facial expressions or visual metaphors as appropriate. Provide a strong, distinctive clue that requires the learner to infer the answer. Avoid generic scenes, isolated objects when a contextual scene is more informative, and any visible words, captions, labels or signs that reveal the answer. Keep the illustration visually coherent and focused on the intended meaning. Adapt its complexity to the target vocabulary.',
+-    answerRequirements: 'Use the target word or expression in its usual base form unless the visual context requires a different grammatical form. Do not give away the answer in the question text.',
++    answerRequirements: 'Fill the `expectedAnswer` field with the target word or expression in its usual base form unless the visual context requires a different grammatical form. Do not reveal the answer in the `prompt` field.',
+     outputRequirements: `For question type: "illustration", generate an SVG illustration representing the intended meaning of the target word and return it in svg.
+ Provide a neutral instruction in prompt without revealing the answer. Include svg only for illustration exercises.`
+   })

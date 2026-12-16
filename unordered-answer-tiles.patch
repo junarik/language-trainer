@@ -1,0 +1,111 @@
+diff --git a/src/services/aiTraining.js b/src/services/aiTraining.js
+index 207f997..c370229 100644
+--- a/src/services/aiTraining.js
++++ b/src/services/aiTraining.js
+@@ -150,7 +150,7 @@ export function parseAIExercises(raw, request, { requireSvg = false } = {}) {
+     }
+     const needsTiles = mechanic === 'tiles' && request.tileSource === 'ai';
+     if ((needsTiles || q.tiles !== undefined) && (mechanic !== 'tiles' || !validAnswerTiles(q.tiles, expectedAnswer, legacy))) {
+-      invalid(prefix + uiText("Invalid answer tiles. The ordered pieces must assemble the expected answer."));
++      invalid(prefix + uiText("Invalid answer tiles. The pieces must assemble the expected answer."));
+     }
+     const tiles = q.tiles === undefined ? undefined : {
+       parts: q.tiles.parts.map(part => part.normalize('NFC')),
+diff --git a/src/services/answerTiles.js b/src/services/answerTiles.js
+index a17f585..a86817e 100644
+--- a/src/services/answerTiles.js
++++ b/src/services/answerTiles.js
+@@ -1,4 +1,4 @@
+-// AI supplies the ordered solution and decoys; the UI only shuffles them.
++// AI supplies solution pieces and decoys; the UI only shuffles them.
+ // Keep validation independent of the prompt, storage and session renderer.
+ // New tiles use user-inserted spaces. Explicit separators are supported only
+ // for legacy imports and stored exercises.
+@@ -18,14 +18,33 @@ export function validAnswerTiles(tiles, answer, allowLegacy = false) {
+       extras.length > 300 || !extras.every(validPart) || parts.length + extras.length < 2) return false;
+   const normalized = parts.map(part => part.normalize('NFC'));
+   if (separator !== undefined) return normalized.join(separator) === expected;
+-  // Spaces can only be inserted between tiles, never inside one.
+-  let offset = 0;
+-  for (const part of normalized) {
++  // Every correct tile must be usable exactly once, without crossing a space.
++  if (normalized.reduce((sum, part) => sum + part.length, 0) !== expected.replace(/ /g, '').length) return false;
++  const counts = new Map();
++  for (const part of normalized) counts.set(part, (counts.get(part) || 0) + 1);
++  const pieces = [...counts.keys()];
++  const remaining = pieces.map(part => counts.get(part));
++  const failed = new Set();
++  // Bound ambiguous segmentation work for untrusted AI responses.
++  let budget = 50000;
++  function matches(offset) {
+     if (expected[offset] === ' ') offset++;
+-    if (!expected.startsWith(part, offset)) return false;
+-    offset += part.length;
++    if (offset === expected.length) return remaining.every(count => count === 0);
++    if (--budget < 0) return false;
++    const key = offset + ':' + remaining.join(',');
++    if (failed.has(key)) return false;
++    for (let i = 0; i < pieces.length; i++) {
++      if (!remaining[i] || !expected.startsWith(pieces[i], offset)) continue;
++      remaining[i]--;
++      const valid = matches(offset + pieces[i].length);
++      remaining[i]++;
++      if (valid) return true;
++      if (budget < 0) return false;
++    }
++    failed.add(key);
++    return false;
+   }
+-  return offset === expected.length;
++  return matches(0);
+ }
+ 
+ // Saved tests created before AI tile generation have no tiles property.
+diff --git a/src/services/trainingPromptModules.js b/src/services/trainingPromptModules.js
+index c9d7b5a..8eba35e 100644
+--- a/src/services/trainingPromptModules.js
++++ b/src/services/trainingPromptModules.js
+@@ -54,7 +54,7 @@ export const ANSWER_MECHANICS = Object.freeze(Object.fromEntries([
+   mechanicModule('tiles', {
+     label: 'Answer Tiles', introduction: 'For tiles (assemble the answer)',
+     task: 'decide how to divide the answer and whether to include extra tiles, based on what makes a meaningful challenge for the learner.',
+-    outputTask: 'include tiles.parts (ordered array of correct answer pieces) and tiles.extras (array of incorrect tiles, which may be empty). The parts must contain all non-space characters of expectedAnswer in their original order. Do not include spaces inside tiles. Provide at least two tiles in total.'
++    outputTask: 'split expectedAnswer into correct answer pieces and put them in tiles.parts in any order. Put any additional incorrect tiles in tiles.extras (which may be empty). Do not include spaces inside tiles. Provide at least two tiles in total.'
+   }),
+   mechanicModule('typed', {
+     label: 'Written Recall', introduction: 'For typed (written recall)',
+diff --git a/tests/ai-training.test.mjs b/tests/ai-training.test.mjs
+index 7c27442..c69988b 100644
+--- a/tests/ai-training.test.mjs
++++ b/tests/ai-training.test.mjs
+@@ -459,7 +459,7 @@ test('new tile exercises reject missing, malformed or impossible assemblies', ()
+   for (const change of [
+     q=>delete q.tiles,
+     q=>q.tiles=null,
+-    q=>q.tiles.parts.reverse(),
++    q=>q.tiles.parts=['re','luc','ta','xx'],
+     q=>{q.tiles.parts=['reluctant'];q.tiles.extras=[];},
+     q=>q.tiles.parts=['re','luc','ta',' nt'],
+     q=>q.tiles.extras='ing',
+@@ -668,7 +668,7 @@ test('new output requires distractors only for standard and rejects alternatives
+  test('new tiles require user-inserted reusable spaces and reject tiles spanning word boundaries', () => {
+   const r = request('gap', [{id:'tile',term:'take into account'}], 'en', 'tiles');
+   const q = modernQuestion(response(r).questions[0]);
+-  q.tiles = {parts:['ta','ke','into','ac','count'],extras:[]};
++  q.tiles = {parts:['count','into','ta','ac','ke'],extras:[]};
+   const word = makeAIQueue(r, JSON.stringify([q]))[0];
+   const {sandbox:s,controls} = tileRuntime('en',0);
+   s.tileParts = s.buildTiles(word);
+diff --git a/tests/training-prompt-architecture.test.mjs b/tests/training-prompt-architecture.test.mjs
+index 6c365f0..f0d9a72 100644
+--- a/tests/training-prompt-architecture.test.mjs
++++ b/tests/training-prompt-architecture.test.mjs
+@@ -202,7 +202,7 @@ test('mechanic blocks contain generation instructions without input assignments'
+       if (mechanic === 'tiles') {
+         const output = nodes.get(mechanic).blocks.find(block => block.section === 'OUTPUT FORMAT');
+         assert.match(output.text, /tiles\.parts.*tiles\.extras/);
+-        assert.match(output.text, /The parts must contain all non-space characters of expectedAnswer in their original order/);
++        assert.match(output.text, /tiles\.parts in any order/);
+         assert.doesNotMatch(output.text, /with spaces inserted|separator/);
+         assert.doesNotMatch(output.text, /empty distractors array/);
+         assert.ok(prompt.includes(output.text));

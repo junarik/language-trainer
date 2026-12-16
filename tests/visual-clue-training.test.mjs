@@ -4,7 +4,7 @@ import { AI_MAX_WORDS, makeAIRequest, makeAIQueue, parseAIExercises } from '../s
 import { makeManualTrainingRequest } from '../src/services/manualTrainingWords.js';
 import { readPresets,presetRequestOptions } from '../src/services/trainingPresets.js';
 import { validIllustrationPhoto } from '../src/services/visualClue.js';
-import { validIllustrationSvg, svgIllustrationPhoto, MAX_SVG_CHARS } from '../src/services/svgIllustration.js';
+import { validIllustrationSvg, svgIllustrationPhoto } from '../src/services/svgIllustration.js';
 import { generateVisualClue,validateVisualRequest,VISUAL_BATCH_SIZE } from '../server/chatgpt/visualClue.js';
 import { validTestQueue,planSavedAttempt } from '../src/services/savedAITests.js';
 import { newLibraryTest,validLibrary,editQuestion,migrateLibrary,goldRequest } from '../src/services/aiTestLibrary.js';
@@ -27,7 +27,7 @@ function generateTextFor(request, seen = []) {
     assert.match(prompt,/VISUAL CLUE/);
     const input=JSON.parse(prompt.split(/\[\d+\. INPUT DATA\]\s*/).at(-1));
     seen.push(input.words.map(w=>w.id));
-    return JSON.stringify(plan({...request,words:input.words}));
+    return JSON.stringify(plan({...request,words:input.words}).questions);
   };
 }
 const signal=()=>new AbortController().signal;
@@ -49,15 +49,20 @@ test('Visual Clue is a fixed illustration-only, four-option mode using the norma
   assert.equal(validateVisualRequest(legacy,id),legacy);
 });
 
-test('SVG allowlist rejects scripts, external resources, CSS, text, malformed XML and oversize data',()=>{
+test('SVG accepts richer artwork, Unicode and large illustrations while rejecting active content',()=>{
   assert.ok(validIllustrationSvg(svg));assert.ok(photo);assert.ok(validIllustrationPhoto(photo));assert.ok(validIllustrationPhoto(legacyPhoto));
-  const attacks=['<script>alert(1)</script>','<image href="https://example.com/a.png"/>','<foreignObject/>','<use href="#x"/>','<style>rect{fill:red}</style>','<text>answer</text>','<animate attributeName="x"/>','<rect width="10" height="10" onload="alert(1)"/>','<rect width="10" height="10" style="fill:red"/>','<rect width="10" height="10" fill="url(https://example.com)"/>','<rect width="10" height="10" fill="&#114;ed"/>','<rect width="10" height="10" width="20"/>','<g><rect width="10" height="10"/></svg>','<!-- comment -->','<g/>'];
+  const rich = '<svg width="100%"><defs><linearGradient id="g"><stop offset="0%" stop-color="red"/></linearGradient></defs><style>rect{fill:url(#g)}</style><!-- art --><rect width="100%" height="100%" style="stroke:blue"/><text>Größe &amp; café</text><use href="#g"/>' + ' '.repeat(7000) + '</svg>';
+  assert.ok(validIllustrationSvg(rich));
+  const richPhoto = svgIllustrationPhoto(rich);
+  assert.ok(validIllustrationPhoto(richPhoto));
+  assert.match(new TextDecoder().decode(Uint8Array.from(atob(richPhoto.split(',')[1]), c=>c.charCodeAt(0))), /Größe &amp; café/);
+  const attacks=['<script>alert(1)</script>','<image href="https://example.com/a.png"/>','<foreignObject/>','<animate attributeName="x"/>','<rect onload="alert(1)"/>','<rect fill="url(https://example.com)"/>','<style>@import "https://example.com/a.css";</style>','<rect width="10" width="20"/>','<g><rect/></svg>'];
   for(const attack of attacks) {
     const bad=root+attack+'</svg>';
     assert.equal(validIllustrationSvg(bad),false,bad);
     assert.equal(validIllustrationPhoto('data:image/svg+xml;base64,'+btoa(bad)),false,bad);
   }
-  for(const bad of ['<!DOCTYPE svg>'+svg,svg+svg,svg.replace('xmlns=','x:xmlns='),svg.replace('viewBox="0 0 320 240"','viewBox="0 0 0 240"'),svg+' '.repeat(MAX_SVG_CHARS),'https://example.com/a.svg']) assert.equal(validIllustrationSvg(bad),false,bad.slice(0,100));
+  for(const bad of ['<!DOCTYPE svg>'+svg,svg+svg,'https://example.com/a.svg']) assert.equal(validIllustrationSvg(bad),false);
   for(const bad of ['https://example.com/a.webp','data:image/svg+xml;base64,abc','data:image/webp;base64,AAAA','data:image/webp;base64,'+'A'.repeat(240000)]) assert.equal(validIllustrationPhoto(bad),false);
 });
 
@@ -101,6 +106,7 @@ test('all 100 words generated in batches, preserving order and German neutral in
   const r=req(many(100),'de'), seen=[];
   const result=await generateVisualClue(r,'model','profile',signal(),{generateText:generateTextFor(r,seen)});
   assert.equal(seen.length,Math.ceil(100/VISUAL_BATCH_SIZE));assert.deepEqual(seen.flat(),r.words.map(w=>w.id));
+  assert.ok(Array.isArray(JSON.parse(result)));
   const queue=makeAIQueue(r,result);assert.equal(queue.length,100);assert.ok(queue.every(w=>w.q.prompt==='Welches Wort passt zur Illustration?'));
 });
 

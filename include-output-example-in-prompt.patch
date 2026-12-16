@@ -1,0 +1,269 @@
+diff --git a/src/components/prompts/TrainingPromptArchitecture.jsx b/src/components/prompts/TrainingPromptArchitecture.jsx
+index b4f90ac..9fb0519 100644
+--- a/src/components/prompts/TrainingPromptArchitecture.jsx
++++ b/src/components/prompts/TrainingPromptArchitecture.jsx
+@@ -25,14 +25,14 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
+         {group.subgroups ? group.subgroups.map(renderGroup) : group.items.map(node => <Button key={node.id} variant="selection"
+           className={`architecture-node ${complete(node) ? 'prompt-section-reviewed' : ''} ${(node.inputExample !== undefined || node.outputExample !== undefined) ? 'architecture-preview-node' : ''}`}
+           aria-pressed={node.id === item.id} onClick={() => onSelect(node.id)}>
+-          <span>{node.title}</span>{(node.inputExample !== undefined || node.outputExample !== undefined) ? <small>Preview only</small> : <small>{complete(node) ? 'Reviewed' : `${count(node).total - count(node).done} unread`}</small>}
++          <span>{node.title}</span>{node.inputExample !== undefined ? <small>Preview only</small> : node.outputExample !== undefined ? <small>Included in prompt</small> : <small>{complete(node) ? 'Reviewed' : `${count(node).total - count(node).done} unread`}</small>}
+         </Button>)}
+       </div>
+     </details>;
+   }
+   return <Card as="section" className="prompt-explorer training-prompt-architecture lt-core-ui">
+     <div className="architecture-heading">
+-      <div><h3 className="prompt-reader-title">Prompt blocks</h3><p>Reusable instructions, input interpretation and output requirements. Input JSON and Output JSON include separate, local examples. Full prompts are in Prompts to AI.</p></div>
++      <div><h3 className="prompt-reader-title">Prompt blocks</h3><p>Reusable instructions, input interpretation and output requirements. Input JSON has a local example; the Output JSON example is included in the AI prompt. Full prompts are in Prompts to AI.</p></div>
+       <SelectField label="Study language" value={language} onChange={event => onLanguageChange(event.target.value)}>
+         <option value="en">English (EN)</option><option value="de">Deutsch (DE)</option>
+       </SelectField>
+@@ -59,7 +59,7 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
+           <pre className="prompt-explorer-content prompt-code" tabIndex={0}>{item.inputExample}</pre>
+         </article> : item.outputExample !== undefined ? <article className="architecture-input-example" id="training-prompt-output-data">
+           <h4>Illustrative OUTPUT JSON — Standard Practice</h4>
+-          <p>Preview only — one possible response to the illustrative input for the selected study language. This example is not added to AI prompts or counted as a reviewable instruction.</p>
++          <p>Shows examples of generated test exercises. Included in the AI prompt, adapted to the selected language and test settings. Not counted as a reviewable instruction.</p>
+           <pre className="prompt-explorer-content prompt-code" tabIndex={0}>{item.outputExample}</pre>
+         </article> : <>
+           <div className="architecture-description">{`${groups.find(group => group.items.includes(item)).detail}. Each block below is part of the actual AI prompt.`}</div>
+diff --git a/src/services/aiPrompts.js b/src/services/aiPrompts.js
+index 689ccb4..88cc26b 100644
+--- a/src/services/aiPrompts.js
++++ b/src/services/aiPrompts.js
+@@ -2,6 +2,7 @@
+ // Request creation and JSON validation live in aiTraining.js.
+ // Each fragment belongs to a reusable module; both the actual prompt and the
+ // architecture reader use this composition, never separate instruction copies.
++import { examples } from './trainingOutputExamples.js';
+ import { formatNumberedPrompt } from './numberedPrompt.js';
+ import { QUESTION_TYPES, ANSWER_MECHANICS, TEXT_QUESTION_TYPES } from './trainingPromptModules.js';
+ export { QUESTION_TYPES } from './trainingPromptModules.js';
+@@ -87,26 +88,46 @@ function answerRequirements(request, types) {
+ 
+ // [OUTPUT FORMAT] -- shared rules plus the configuration-specific response example.
+ const responseContract = text => fragment('response-contract', text);
++// Use synthetic vocabulary, never actual input IDs or words, in the example.
++export function trainingOutputExample(request, types = allowedTrainingQuestionTypes(request), mechanics = allowedTrainingAnswers(request)) {
++  const visual = request.type === 'illustration';
++  const german = request.language === 'de';
++  const visualSamples = german ? [
++    ['Regenschirm', 'noun', '', 'Schützt vor Regen.', ['Hut', 'Mantel', 'Schal', 'Handschuh', 'Stiefel', 'Rucksack', 'Koffer', 'Gürtel', 'Helm']],
++    ['Apfel', 'noun', '', 'Eine runde Obstfrucht.', ['Birne', 'Pflaume', 'Orange', 'Banane', 'Kirsche', 'Zitrone', 'Melone', 'Traube', 'Aprikose']]
++  ] : [
++    ['umbrella', 'noun', '', 'Protects against rain.', ['hat', 'coat', 'scarf', 'glove', 'boot', 'backpack', 'suitcase', 'belt', 'helmet']],
++    ['apple', 'noun', '', 'A round fruit.', ['pear', 'plum', 'orange', 'banana', 'cherry', 'lemon', 'melon', 'grape', 'apricot']]
++  ];
++  const svgSamples = [
++    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M10 55 Q50 -15 90 55 Z" fill="#3578aa"/><path d="M50 55 V82 Q50 95 63 85" fill="none" stroke="#333333" stroke-width="4"/><path d="M15 5 L10 18 M40 0 L35 13 M75 5 L70 18" stroke="#3578aa" stroke-width="2"/></svg>',
++    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M50 32 C15 8 5 48 22 75 Q36 95 50 85 Q65 95 80 75 C95 48 85 8 50 32 Z" fill="#ca3434"/><path d="M50 32 Q47 15 57 9" fill="none" stroke="#633b20" stroke-width="5"/><ellipse cx="68" cy="17" rx="13" ry="6" fill="#388342"/></svg>'
++  ];
++  const sampleTypes = ['gap', 'definition', 'definition', 'gap'];
++  return (visual ? visualSamples : examples[request.language]).map(([term, , gap, definition, incorrect], i) => {
++    const answerMechanic = mechanics[i % mechanics.length];
++    const questionType = types.includes(sampleTypes[i]) ? sampleTypes[i] : types[0];
++    const question = questionType === 'gap' ? gap : definition;
++    const standardWord = request.words.find(word => word.mechanic === 'standard') ?? request.words[0];
++    return {
++      wordId: `example-${i + 1}`, answerMechanic, questionType,
++      ...(answerMechanic === 'tiles' ? { tiles: { parts: term.match(/[^\s]{1,3}/gu), extras: ['xy', 'zz', 'qq'] } } : {}),
++      prompt: visual ? (german ? 'Welches Wort passt zum Bild?' : 'Which word matches the picture?') : answerMechanic === 'typed' ? question : question.replace(/ \([^)]*\)$/, ''),
++      expectedAnswer: term,
++      ...(answerMechanic === 'standard' ? { distractors: Array.from({ length: trainingChoiceCount(request, standardWord) - 1 }, (_, j) => incorrect[j]) } : {}),
++      explanation: questionType === 'definition' ? '' : definition.replace(/ \([^)]*\)$/, ''),
++      ...(visual ? { svg: svgSamples[i] } : {})
++    };
++  });
++}
+ function outputFormat(request, types, mechanics) {
+-  const first = request.words[0];
+-  const exampleMechanic = first.mechanic ?? mechanics[0];
+-  const example = [{
+-      wordId: first.id,
+-      answerMechanic: exampleMechanic,
+-      prompt: '...',
+-      expectedAnswer: '...',
+-      ...(exampleMechanic === 'standard' ? { distractors: Array.from({ length: trainingChoiceCount(request, first) - 1 }, (_, i) => `incorrect option ${i + 1}`) } : {}),
+-      explanation: '...',
+-      questionType: types[0],
+-      ...(request.type === 'illustration' ? { svg: '<complete SVG markup>' } : {}),
+-      ...(exampleMechanic === 'tiles' ? { tiles: { parts: ['...', '...'], extras: [] } } : {})
+-  }];
++  const example = trainingOutputExample(request, types, mechanics);
+   return [
+     responseContract("Return a JSON array containing all exercises of the test. Represent each exercise as a separate JSON object. Do not include additional text or Markdown fences.\n\nGenerate one exercise per input word and copy its id to wordId.\n\nEvery exercise must contain:\n- wordId\n- answerMechanic\n- questionType\n- prompt\n- expectedAnswer\n- explanation\n\nInclude additional properties only when required by the selected question type or answer mechanic.\n\nDo not include any other properties."),
+     ...types.map(type => fragment(type, QUESTION_TYPES[type].outputRequirements)),
+     ...mechanics.map(mechanic => fragment(mechanic, ANSWER_MECHANICS[mechanic].outputRequirements)),
+     responseContract('Return the JSON directly as response text, not as a file.'),
+-    responseContract("The following structural example shows one entry for the first word. Replace placeholders with real content; the example does not assign a question or answer type to any word:"),
++    responseContract("The following JSON shows examples of generated test exercises. Use the actual input data, not the example words or IDs:"),
+     responseContract(JSON.stringify(example, null, 2)),
+   ];
+ }
+diff --git a/src/services/trainingOutputExamples.js b/src/services/trainingOutputExamples.js
+new file mode 100644
+index 0000000..d39ef73
+--- /dev/null
++++ b/src/services/trainingOutputExamples.js
+@@ -0,0 +1,14 @@
++export const examples = {
++  en: [
++    ['overcome', 'verb', 'She hopes to ___ her fear. (bare infinitive)', 'To successfully deal with a difficulty. (bare infinitive)', ['avoid', 'ignore', 'create', 'cause', 'increase', 'conceal', 'describe', 'measure', 'record']],
++    ['reluctant', 'adjective', 'He was ___ to leave his family. (adjective)', 'Unwilling to do something. (adjective)', ['eager', 'delighted', 'determined', 'prepared', 'happy', 'excited', 'ready', 'keen', 'thrilled']],
++    ['disparity', 'noun', 'There is a large ___ in income between the groups. (singular noun)', 'A significant inequality or difference. (singular noun)', ['similarity', 'agreement', 'balance', 'connection', 'pattern', 'trend', 'increase', 'reduction', 'average']],
++    ['foster', 'verb', 'The project aims to ___ cooperation. (bare infinitive)', 'To encourage the development of something. (bare infinitive)', ['prevent', 'restrict', 'oppose', 'disrupt', 'undermine', 'hinder', 'delay', 'block', 'discourage']]
++  ],
++  de: [
++    ['überwinden', 'verb', 'Sie möchte ihre Angst ___. (Infinitiv)', 'Eine Schwierigkeit erfolgreich bewältigen. (Infinitiv)', ['vermeiden', 'ignorieren', 'verursachen', 'verstärken', 'verbergen', 'beschreiben', 'messen', 'erzeugen', 'vergrößern']],
++    ['zögerlich', 'adjective', 'Er reagierte ___ auf die Einladung. (Adverbialform)', 'Unsicher und nicht sofort entschlossen. (Grundform)', ['entschlossen', 'begeistert', 'selbstbewusst', 'freudig', 'energisch', 'tatkräftig', 'mutig', 'eifrig', 'zuversichtlich']],
++    ['Unterschied', 'noun', 'Der ___ zwischen den Ergebnissen ist groß. (Nominativ Singular, ohne Artikel)', 'Das Merkmal, das zwei Dinge voneinander unterscheidet. (Nominativ Singular, ohne Artikel)', ['Vorteil', 'Zusammenhang', 'Ausgleich', 'Einklang', 'Konsens', 'Trend', 'Mittelwert', 'Zuwachs', 'Rückgang']],
++    ['fördern', 'verb', 'Das Projekt soll die Zusammenarbeit ___. (Infinitiv)', 'Die Entwicklung von etwas unterstützen. (Infinitiv)', ['verhindern', 'begrenzen', 'erschweren', 'blockieren', 'hemmen', 'stören', 'untergraben', 'verzögern', 'behindern']]
++  ]
++};
+diff --git a/src/services/trainingPromptPreview.js b/src/services/trainingPromptPreview.js
+index c313ee9..8df85d4 100644
+--- a/src/services/trainingPromptPreview.js
++++ b/src/services/trainingPromptPreview.js
+@@ -1,4 +1,5 @@
+-import { trainingChoiceCount } from './aiPrompts.js';
++import { examples } from './trainingOutputExamples.js';
++import { trainingChoiceCount, trainingOutputExample } from './aiPrompts.js';
+ import { AI_TYPES, buildAIPrompt, makeAIQueue } from './aiTraining.js';
+ import { makeManualTrainingRequest } from './manualTrainingWords.js';
+ import { presetRequestOptions } from './trainingPresets.js';
+@@ -66,20 +67,7 @@ export function createTrainingPurposePreview(purpose, language, presets) {
+ // Synthetic vocabulary only. Never read a dictionary, previous session, photo,
+ // profile or account token to construct a preview. The production builders
+ // remain the sole source of instructions and JSON schemas.
+-const examples = {
+-  en: [
+-    ['overcome', 'verb', 'She hopes to ___ her fear. (bare infinitive)', 'To successfully deal with a difficulty. (bare infinitive)', ['avoid', 'ignore', 'create']],
+-    ['reluctant', 'adjective', 'He was ___ to leave his family. (adjective)', 'Unwilling to do something. (adjective)', ['eager', 'delighted', 'determined']],
+-    ['disparity', 'noun', 'There is a large ___ in income between the groups. (singular noun)', 'A significant inequality or difference. (singular noun)', ['similarity', 'agreement', 'balance']],
+-    ['foster', 'verb', 'The project aims to ___ cooperation. (bare infinitive)', 'To encourage the development of something. (bare infinitive)', ['prevent', 'restrict', 'oppose']]
+-  ],
+-  de: [
+-    ['überwinden', 'verb', 'Sie möchte ihre Angst ___. (Infinitiv)', 'Eine Schwierigkeit erfolgreich bewältigen. (Infinitiv)', ['vermeiden', 'ignorieren', 'verursachen']],
+-    ['zögerlich', 'adjective', 'Er reagierte ___ auf die Einladung. (Adverbialform)', 'Unsicher und nicht sofort entschlossen. (Grundform)', ['entschlossen', 'begeistert', 'selbstbewusst']],
+-    ['Unterschied', 'noun', 'Der ___ zwischen den Ergebnissen ist groß. (Nominativ Singular, ohne Artikel)', 'Das Merkmal, das zwei Dinge voneinander unterscheidet. (Nominativ Singular, ohne Artikel)', ['Vorteil', 'Zusammenhang', 'Ausgleich']],
+-    ['fördern', 'verb', 'Das Projekt soll die Zusammenarbeit ___. (Infinitiv)', 'Die Entwicklung von etwas unterstützen. (Infinitiv)', ['verhindern', 'begrenzen', 'erschweren']]
+-  ]
+-};
++
+ 
+ export function createTrainingPromptPreview(kind, mode, language, config) {
+   if (!Object.hasOwn(examples, language)) throw new RangeError('Unsupported study language');
+@@ -94,7 +82,7 @@ export function createTrainingPromptPreview(kind, mode, language, config) {
+   const request = makeManualTrainingRequest(words, {
+     ...options, language, requestId: 'example-training'
+   }, new Date('2026-01-01T12:00:00Z'), () => 0);
+-  if (kind === 'training' && mode !== 'new') return { prompt: buildAIPrompt(request), request };
++  if (kind === 'training') return { prompt: buildAIPrompt(request), request, outputExample: JSON.stringify(trainingOutputExample(request), null, 2) };
+ 
+   // Model a previously generated test with valid illustrative questions, using
+   // the real response parser to avoid inventing a second queue format.
+@@ -108,7 +96,6 @@ export function createTrainingPromptPreview(kind, mode, language, config) {
+         expectedAnswer: term, ...(mechanic === 'standard' ? { distractors: Array.from({ length: trainingChoiceCount(request, word) - 1 }, (_, j) => incorrect[j] ?? `option ${j + 1}`) } : {}),
+         explanation: kind === 'gold' ? (language === 'en' ? 'Illustrative previous answer.' : 'Beispiel für eine frühere Antwort.') : type === 'gap' ? definition.replace(/ \([^)]*\)$/, '') : '' };
+     });
+-  if (kind === 'training') return { prompt: buildAIPrompt(request), request, outputExample: JSON.stringify(response, null, 2) };
+   const test = { id: 'example-test', language, queue: makeAIQueue(request, JSON.stringify(response)), gold: { unlockedAt: '2026-01-01T12:00:00Z' } };
+   const next = goldRequest(test, 'example-gold');
+   return { prompt: goldPrompt(test, next), request: next };
+diff --git a/tests/ai-training.test.mjs b/tests/ai-training.test.mjs
+index 9efd279..d18d043 100644
+--- a/tests/ai-training.test.mjs
++++ b/tests/ai-training.test.mjs
+@@ -195,7 +195,9 @@ test('numbered prompt blocks are ordered and only required AI data is sent acros
+     assertPromptInput(sections, r);
+     const sample = JSON.parse(sections['11. OUTPUT FORMAT'].split('\n\n').at(-1));
+     assert.ok(Array.isArray(sample));
+-    assert.equal(sample[0].wordId, r.words[0].id);
++    assert.equal(sample[0].wordId, 'example-1');
++    assert.equal(sample.length, 4);
++    assert.ok(sample.every(q => !r.words.some(w => w.id === q.wordId)));
+     assert.equal(sample[0].answerMechanic, r.allowedAnswers[0].mode);
+     assert.equal((sample[0].distractors?.length ?? 0), r.allowedAnswers[0].mode === 'standard' ? r.allowedAnswers.find(entry => entry.mode === 'standard').conditions.choiceCount - 1 : 0);
+   }
+@@ -219,7 +221,10 @@ test('one complete output example describes every supported text configuration w
+     if (question.answerMechanic === 'tiles') {
+       assert.deepEqual(Object.keys(question.tiles).sort(), ['extras', 'parts']);
+     }
+-    assert.match(output, /the example does not assign a question or answer type/);
++    assert.match(output, /shows examples of generated test exercises/);
++    assert.match(output, /Use the actual input data, not the example words or IDs/);
++    assert.deepEqual(new Set(example.map(q => q.answerMechanic)), new Set(r.allowedAnswers.map(a => a.mode)));
++    assert.deepEqual(new Set(example.map(q => q.questionType)), new Set(r.allowedQuestionTypes));
+     // Fill the array with real response content and validate it.
+     assert.equal(parse(r, generated.questions).length, 1);
+     if (type === 'mixed' && mode === 'mixed') {
+diff --git a/tests/training-prompt-architecture.test.mjs b/tests/training-prompt-architecture.test.mjs
+index 97e39ec..2d9de17 100644
+--- a/tests/training-prompt-architecture.test.mjs
++++ b/tests/training-prompt-architecture.test.mjs
+@@ -74,7 +74,7 @@ test('a dedicated input example article displays the full synthetic payload with
+   assert.match(component, /<pre[^>]*>\{item\.inputExample\}<\/pre>/);
+   assert.match(component, /item\.inputExample !== undefined \? <article/);
+   assert.match(component, /item\.inputExample === undefined && item\.outputExample === undefined && <span>/);
+-  assert.match(component, /node\.outputExample !== undefined\) \? <small>Preview only/);
++  assert.match(component, /node\.inputExample !== undefined \? <small>Preview only<\/small> : node\.outputExample !== undefined \? <small>Included in prompt/);
+   assert.match(component, /find\(node => node\.blocks\.length > 0 && !complete\(node\)\)/);
+   assert.match(component, /item\.id === 'base:INPUT PROCESSING' \? \(\) => onSelect\('preview:input-data'\)/);
+ });
+@@ -333,8 +333,8 @@ test('all training purposes omit partial JSON fragments and keep only their actu
+       assert.deepEqual(data.words.map(word => word.id), request.words.map(word => word.id));
+       const example = JSON.parse(sections.find(section => section.id === 'OUTPUT FORMAT').blocks.find(block => block.sample).text);
+       const question = example[0];
+-      assert.equal(example.length, 1);
+-      assert.equal(question.answerMechanic, request.words[0].mechanic ?? request.allowedAnswers[0].mode);
++      assert.equal(example.length, request.type === 'illustration' ? 2 : 4);
++      assert.equal(question.answerMechanic, request.allowedAnswers[0].mode);
+       assert.equal(Object.hasOwn(question, 'svg'), request.type === 'illustration');
+       assert.ok(request.allowedQuestionTypes.includes(question.questionType));
+       if (id.startsWith('gold:')) {
+@@ -390,7 +390,7 @@ test('output example hyperlinks point to the existing complete response example
+       assert.equal(samples.length, 1);
+       const json = JSON.parse(samples[0].text);
+       assert.ok(Array.isArray(json));
+-      assert.equal(json[0].wordId, request.words[0].id);
++      assert.equal(json[0].wordId, 'example-1');
+       assert.equal(json[0].answerMechanic, request.allowedAnswers[0].mode);
+       assert.equal(Object.hasOwn(json[0], 'tiles'), request.allowedAnswers[0].mode === 'tiles');
+     }
+@@ -400,7 +400,7 @@ test('output example hyperlinks point to the existing complete response example
+   assert.match(read('src/components/prompts/TrainingPromptArchitecture.jsx'), /onOpenOutputExample=\{item.id === 'base:OUTPUT FORMAT' \? \(\) => onSelect\('preview:output-data'\)/);
+   assert.match(read('src/pages/AIPrompts.jsx'), /setTrainingPreviewSection\('output-example-link'\)/);
+   assert.match(read('src/components/prompts/TrainingFullPrompt.jsx'), /initialSection === 'output-example-link'\) jumpTo\(outputExample\)/);
+-  assert.match(read('src/components/prompts/TrainingPromptArchitecture.jsx'), /Input JSON and Output JSON include separate, local examples/);
++  assert.match(read('src/components/prompts/TrainingPromptArchitecture.jsx'), /Input JSON has a local example; the Output JSON example is included in the AI prompt/);
+   const reader = read('src/components/prompts/TrainingFullPrompt.jsx');
+   assert.match(reader, /id: 'training-prompt-output-example', ref: outputExample/);
+   assert.match(reader, /onClick=\{\(\) => jumpTo\(outputExample\)\}/);
+@@ -419,7 +419,7 @@ test('training full-prompt tiles preserve every purpose and jump to the real res
+         const expected = reviewSections(splitTrainingPrompt(prompt)).find(s => s.id === 'OUTPUT FORMAT').blocks.find(b => b.sample);
+         assert.equal(output.text, expected.text, id);
+         assert.equal(output.json, true);
+-        assert.equal(JSON.parse(output.text)[0].wordId, request.words[0].id);
++        assert.equal(JSON.parse(output.text)[0].wordId, 'example-1');
+         assert.ok(output.index < findPromptInputDataHeading(prompt).index);
+       } else if (id === 'image') {
+         assert.equal(output.json, true);
+@@ -456,7 +456,7 @@ test('training full prompt explicitly labels sample input data only in the reade
+   }
+ });
+ 
+-test('output preview is a complete local response to the illustrative input', () => {
++test('output preview displays the same complete example sent in the AI prompt', () => {
+   for (const language of ['en', 'de']) {
+     const base = createTrainingPromptArchitecture(language)[0];
+     const output = base.subgroups.find(group => group.id === 'output').items.at(-1);
+@@ -470,7 +470,7 @@ test('output preview is a complete local response to the illustrative input', ()
+     assert.equal(makeAIQueue(request, outputExample).length, request.words.length);
+     assert.deepEqual(new Set(response.map(q => q.answerMechanic)), new Set(['standard', 'tiles']));
+     assert.deepEqual(reviewProgress([output], new Set()), {total: 0, done: 0});
+-    assert.ok(!prompt.includes(outputExample));
++    assert.ok(prompt.includes(outputExample));
+     assert.equal(buildAIPrompt(request), prompt);
+   }
+ });

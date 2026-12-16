@@ -339,6 +339,7 @@ export default Object.freeze({
   "Choose the word matching the definition.": "Wähle das Wort, das zur Definition passt.",
   "Choose the word or expression matching the image.": "Wähle das Wort oder den Ausdruck, der zum Bild passt.",
   "Choose the word or expression that fits the blank.": "Wähle das Wort oder den Ausdruck, der in die Lücke passt.",
+  "Space": "Leerzeichen",
   "Clear": "Leeren",
   "Clear search": "Suche leeren",
   "Close other tabs of this site and reload the page.": "Schließe andere Tabs dieser Website und lade die Seite neu.",

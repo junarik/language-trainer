@@ -1,0 +1,33 @@
+diff --git a/src/components/prompts/TrainingPromptArchitecture.jsx b/src/components/prompts/TrainingPromptArchitecture.jsx
+index 43e6490..b4f90ac 100644
+--- a/src/components/prompts/TrainingPromptArchitecture.jsx
++++ b/src/components/prompts/TrainingPromptArchitecture.jsx
+@@ -23,7 +23,7 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
+       <summary><span>{group.label}</span><small>{progress.done}/{progress.total}</small></summary>
+       <div className="architecture-group-items">
+         {group.subgroups ? group.subgroups.map(renderGroup) : group.items.map(node => <Button key={node.id} variant="selection"
+-          className={`architecture-node ${complete(node) ? 'prompt-section-reviewed' : ''}`}
++          className={`architecture-node ${complete(node) ? 'prompt-section-reviewed' : ''} ${(node.inputExample !== undefined || node.outputExample !== undefined) ? 'architecture-preview-node' : ''}`}
+           aria-pressed={node.id === item.id} onClick={() => onSelect(node.id)}>
+           <span>{node.title}</span>{(node.inputExample !== undefined || node.outputExample !== undefined) ? <small>Preview only</small> : <small>{complete(node) ? 'Reviewed' : `${count(node).total - count(node).done} unread`}</small>}
+         </Button>)}
+diff --git a/src/components/prompts/training-prompt-architecture.css b/src/components/prompts/training-prompt-architecture.css
+index 9df7bf0..cbc19ee 100644
+--- a/src/components/prompts/training-prompt-architecture.css
++++ b/src/components/prompts/training-prompt-architecture.css
+@@ -13,6 +13,15 @@
+ .training-prompt-architecture .architecture-group summary small { margin-left: auto; color: var(--muted); font-weight: 500; }
+ .training-prompt-architecture .architecture-group-items { display: grid; gap: 4px; padding: 3px 0 0 10px; }
+ .trainer-shell .training-prompt-architecture .architecture-node { justify-content: space-between; gap: 8px; font-size: 12px; }
++/* Local examples are visually distinct from actual AI instructions. */
++.trainer-shell .training-prompt-architecture .prompt-explorer-sections .lt-button.architecture-preview-node[aria-pressed='false'] {
++  background: #edf7f0;
++  border-color: #d7eadc;
++  color: #346348;
++}
++.trainer-shell .training-prompt-architecture .prompt-explorer-sections .lt-button.architecture-preview-node[aria-pressed='false']:not(:disabled):hover {
++  background: #e2f1e7;
++}
+ .training-prompt-architecture .architecture-node small { flex: none; font-size: 10px; color: var(--muted); }
+ .training-prompt-architecture .architecture-description { color: var(--muted); font-size: 12px; line-height: 1.5; padding: 12px 15px 0; }
+ .training-prompt-architecture .architecture-contexts { margin: 8px 0; padding-left: 20px; font-size: 12px; }

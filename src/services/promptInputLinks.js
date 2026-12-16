@@ -17,14 +17,14 @@ export function findTrainingPromptOutputTarget(prompt) {
     const next = /^\[\d{2,}\. [^\r\n\]]+\]\r?$/m.exec(prompt.slice(start));
     const end = next ? start + next.index : prompt.length;
     const body = prompt.slice(start, end);
-    // The complete response example is the last standalone JSON object in
+    // The complete response example is the last standalone JSON object or array in
     // this section.
     for (const block of body.split(/\r?\n[ \t]*\r?\n+/).reverse()) {
       const text = block.trim();
-      if (!text.startsWith('{')) continue;
+      if (!/^[{\[]/.test(text)) continue;
       try {
         const value = JSON.parse(text);
-        if (value && typeof value === 'object' && !Array.isArray(value)) {
+        if (value && typeof value === 'object') {
           return { index: start + body.lastIndexOf(text), text, json: true };
         }
       } catch { /* Non-JSON instruction text is not the response example. */ }

@@ -115,7 +115,7 @@ test('deleted test is not revived by migration; old history and dictionary links
 test('manual editing uses strict exercise validation and retain target/mechanic',()=>{
   const fields={prompt:'Water covering land that is usually dry.',expectedAnswer:'flood',alternatives:['inundation'],distractors:[],note:'A natural hazard.'};
   const next=editQuestion(initial,0,fields);
-  assert.equal(next[0].q.prompt,fields.prompt);assert.equal(next[0].term,'flood');assert.deepEqual(next[0].q.answers,['flood','inundation']);assert.equal(next[1],initial.queue[1]);
+  assert.equal(next[0].q.prompt,fields.prompt);assert.equal(next[0].term,'flood');assert.deepEqual(next[0].q.answers,['flood']);assert.equal(next[1],initial.queue[1]);
   assert.equal(editQuestion(initial,0,{...fields,expectedAnswer:'a flood'})[0].q.answers[0],'a flood');
   assert.throws(()=>editQuestion(initial,0,{...fields,prompt:''}));
   assert.equal(next[0].q.autoMechanic, initial.queue[0].q.autoMechanic);

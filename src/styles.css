@@ -1372,6 +1372,10 @@ nav {
   padding: 9px 13px;
   white-space: pre;
 }
+.tile-space-btn {
+  min-width: 5rem;
+  border-style: dashed;
+}
 .tile-bank .tile-btn:disabled {
   opacity: 0.25;
 }

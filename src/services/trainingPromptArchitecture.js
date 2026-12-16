@@ -25,7 +25,7 @@ const GROUPS = [
 
 export function createTrainingPromptArchitecture(language, presets = { new: {}, written: {} }) {
   const nodes = new Map();
-  let inputExample;
+  let inputExample, outputExample;
   function collect(owner, title, body, context, purpose) {
     // Review response instructions here as well; variable JSON samples stay in the full prompt.
     if (owner === 'response-contract') owner = 'base';
@@ -54,6 +54,7 @@ export function createTrainingPromptArchitecture(language, presets = { new: {}, 
         ...presets, written: { ...presets.written, type }
       } : presets);
       const context = type ? `${label} (${type})` : label;
+      if (id === 'standard') outputExample = preview.outputExample;
       if (preview.request) {
         for (const { title, fragments } of exercisePromptSections(preview.request)) {
           // Display the real synthetic Standard Practice payload separately from reviewable instructions.
@@ -78,7 +79,8 @@ export function createTrainingPromptArchitecture(language, presets = { new: {}, 
     const subgroups = BASE_SUBGROUPS.map(({ sections, ...subgroup }) => ({ ...subgroup,
       items: [
         ...sections.map(section => publicNode(baseItems.find(node => node.id === `base:${section}`))),
-        ...(subgroup.id === 'input' ? [{ id: 'preview:input-data', title: 'Illustrative INPUT DATA', blocks: [], inputExample }] : [])
+        ...(subgroup.id === 'input' ? [{ id: 'preview:input-data', title: 'Illustrative INPUT DATA', blocks: [], inputExample }] : []),
+        ...(subgroup.id === 'output' ? [{ id: 'preview:output-data', title: 'Illustrative OUTPUT JSON', blocks: [], outputExample }] : [])
       ]
     }));
     return { ...group, subgroups, items: subgroups.flatMap(subgroup => subgroup.items) };

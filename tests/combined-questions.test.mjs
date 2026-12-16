@@ -136,7 +136,7 @@ for (const [name, components] of [
 });
 
 
-test('AI exercises use existing yellow alternative grading, including English nouns', () => {
+test('AI exercises accept only the target answer, including English nouns', () => {
   for (const [language, type, term, alternative, incorrect, prompt] of [
     ['en', 'definition', 'exhaustion', 'fatigue', 'excitement', 'A state of extreme tiredness.'],
     ['de', 'gap', 'abbauen', 'reduzieren', 'aufbauen', 'Wir müssen Stress ___.']
@@ -154,7 +154,7 @@ test('AI exercises use existing yellow alternative grading, including English no
       const [w] = makeAIQueue(request,JSON.stringify(response));
       const q = w.q, accepted = grader.answersFor(w,q), marked = grader.markedAlternatives(accepted,q.correctAlternatives);
       assert.equal(grader.answerVerdict(accepted,term,true,false,marked,q),'exact');
-      assert.equal(grader.answerVerdict(accepted,alternative,true,false,marked,q),'alternative');
+      assert.equal(grader.answerVerdict(accepted,alternative,true,false,marked,q),'wrong');
       assert.equal(grader.answerVerdict(accepted,incorrect,true,false,marked,q),'wrong');
       if (answerMode === 'standard') assert.equal(grader.answerVerdict(accepted,term,false,false,marked,q),'exact');
     }
