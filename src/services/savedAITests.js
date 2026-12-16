@@ -1,5 +1,6 @@
+import { validIllustrationPhoto, isVisualClueQueue } from './visualClue.js';
 import { validStoredAnswerTiles } from './answerTiles.js';
-import { LIBRARY_KEY, stageOf, freshGoldQueue, awardWordMedals, medalKind, medalLabel, retireGoldTest } from './goldMastery.js';
+import { LIBRARY_KEY, stageOf, freshGoldQueue, awardWordMedals, medalKind, medalLabel, retireGoldTest, isVisualGoldQueue } from './goldMastery.js';
 
 // A test is identified independently of its attempts. Keep a complete snapshot
 // in history so replay and learning-data backups need no new IndexedDB store.
@@ -9,11 +10,12 @@ const strings = value => Array.isArray(value) && value.every(string);
 export function validTestQueue(queue) {
   return Array.isArray(queue) && queue.length > 0 && queue.length <= 100 && queue.every(w =>
     w && text(w.id) && text(w.term) && strings(w.tags) && (w.extraInfo === undefined || string(w.extraInfo)) &&
+    (w.intendedMeaning === undefined || (text(w.intendedMeaning) && w.intendedMeaning.length <= 1000)) &&
     (w.partOfSpeech === undefined || string(w.partOfSpeech)) && w.q &&
-    ['gap','definition'].includes(w.q.type) && text(w.q.prompt) && strings(w.q.answers) && w.q.answers.length > 0 && w.q.answers.every(text) &&
+    ['gap','definition','photo'].includes(w.q.type) && text(w.q.prompt) && strings(w.q.answers) && w.q.answers.length > 0 && w.q.answers.every(text) &&
     strings(w.q.distractors) && string(w.q.note) && ['standard','tiles','typed'].includes(w.q.autoMechanic) &&
     (w.q.correctAlternatives === undefined || strings(w.q.correctAlternatives)) &&
-    validStoredAnswerTiles(w.q) && !w.q.photo && !w.q.components && !w.q.secondaryType);
+    validStoredAnswerTiles(w.q) && (w.q.type === 'photo' ? validIllustrationPhoto(w.q.photo) : !w.q.photo) && !w.q.components && !w.q.secondaryType);
 }
 export function validSavedTest(test, language) {
   return ['de','en'].includes(language) && test?.version === 1 && test.language === language && (test.stage === undefined || test.stage === 'gold') && text(test.id) && (test.revision === undefined || (Number.isSafeInteger(test.revision) && test.revision > 0)) && validTestQueue(test.queue);
@@ -74,7 +76,7 @@ export function progressGold(library, record, language) {
   if (!replayable(record,language) || !perfectFullAttempt(record)) return null;
   const test = library?.find(t => !t.deleted && t.id === record.savedTest.id && t.language === language &&
     (t.revision || 1) === (record.savedTest.revision || 1));
-  if (!test) return null;
+  if (!test || isVisualClueQueue(test.queue)) return null;
   if (stageOf(record.savedTest) === 'standard') {
     if (test.gold || !sameTestQueue(test.queue,record.savedTest.queue)) return null;
     return {test, gold:{unlockedAt:record.finishedAt}, unlocked:true};
@@ -106,7 +108,14 @@ export function planSavedAttempt(history, words, record, language, library = [])
     const next = {...t,gold:progress.gold,change:t.change+1,updatedAt:record.finishedAt};
     return progress.mastered ? retireGoldTest(next) : next;
   }) : null;
-  const merged = progress?.mastered ? {...awardWordMedals(words,progress.test,record.finishedAt),medalLabel:medalLabel(medalKind(progress.test.queue))} : {};
+  // Visual Clue has no second Gold Challenge. Reward only an exact, full
+  // attempt of the current saved illustration-only revision. Keep it playable.
+  const visual = !progress && replayable(record,language) && stageOf(record.savedTest) === 'standard' && perfectFullAttempt(record)
+    ? library.find(t => !t.deleted && t.id === record.savedTest.id && t.language === language &&
+      (t.revision || 1) === (record.savedTest.revision || 1) && isVisualGoldQueue(t.queue) && sameTestQueue(t.queue,record.savedTest.queue))
+    : null;
+  const rewardTest = progress?.mastered ? progress.test : visual;
+  const merged = rewardTest ? {...awardWordMedals(words,rewardTest,record.finishedAt),medalLabel:medalLabel(medalKind(rewardTest.queue))} : {};
   return {...base, history:[...history,record], ...merged, unlocked:!!progress?.unlocked, mastered:!!progress?.mastered, libraryToWrite, recordToWrite:record};
 }
 // One transaction reads current history/dictionary and commits both together.

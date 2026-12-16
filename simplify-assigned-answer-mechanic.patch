@@ -1,0 +1,8 @@
+diff --git a/src/services/aiPrompts.js b/src/services/aiPrompts.js
+--- a/src/services/aiPrompts.js
++++ b/src/services/aiPrompts.js
+@@ -64,3 +64,3 @@
+ function answerMechanics(request) {
+-  return ['For each input word, generate the answer according to its specified answer mechanic, following the corresponding instructions below.', ...MODE_MECHANICS[request.answerMode].map(mode => MECHANICS[mode])].join('\n\n');
++  return ['Follow the assigned answer mechanic for each word.', ...MODE_MECHANICS[request.answerMode].map(mode => MECHANICS[mode])].join('\n\n');
+ }

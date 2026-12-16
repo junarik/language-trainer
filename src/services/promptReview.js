@@ -1,5 +1,5 @@
 // Build a review index from actual generated text, not a second set of prompt
-// instructions. A block is shared/reviewed only when its text is identical.
+// instructions. Identical instruction paragraphs share a review mark.
 export function promptPurposes(kinds) {
   return kinds.flatMap(kind => kind.options
     ? kind.options.map(option => ({ ...option, labelTemplate: kind.labelTemplate }))
@@ -41,8 +41,25 @@ export function buildPromptReviewIndex(kinds, buildPreview, splitPrompt, languag
 }
 
 // Only synthetic preview instruction strings are saved, never learner data.
-// Exact text is the identity: an edited instruction is automatically unread.
-export const PROMPT_REVIEW_KEY = 'language-trainer-prompt-reviews-v1';
+// The exact text is the shared key, independent of purpose or section.
+export const PROMPT_REVIEW_KEY = 'language-trainer-prompt-reviews-v3';
+const LEGACY_REVIEW_KEY = 'language-trainer-prompt-reviews-v2';
+
+// Read purpose-specific marks once, only until the shared store has been saved.
+export function readLegacyPromptReviews(storage) {
+  try {
+    const target = storage ?? globalThis.localStorage;
+    if (target?.getItem(PROMPT_REVIEW_KEY) != null) return [];
+    const saved = JSON.parse(target?.getItem(LEGACY_REVIEW_KEY) || '[]');
+    if (!Array.isArray(saved)) return [];
+    return saved.flatMap(key => {
+      try {
+        const pair = JSON.parse(key);
+        return Array.isArray(pair) && pair.length === 2 && pair.every(value => typeof value === 'string') ? [pair] : [];
+      } catch { return []; }
+    });
+  } catch { return []; }
+}
 
 export function readPromptReviews(storage) {
   try {
@@ -53,7 +70,10 @@ export function readPromptReviews(storage) {
 
 export function savePromptReviews(reviewed, storage) {
   try {
-    (storage ?? globalThis.localStorage)?.setItem(PROMPT_REVIEW_KEY, JSON.stringify([...reviewed]));
+    const target = storage ?? globalThis.localStorage;
+    target?.setItem(PROMPT_REVIEW_KEY, JSON.stringify([...reviewed]));
+    // Remove the old store only after the new one has been written successfully.
+    target?.removeItem?.(LEGACY_REVIEW_KEY);
   } catch { /* Preview remains usable when browser storage is unavailable. */ }
 }
 

@@ -11,6 +11,7 @@
 .trainer-shell .training-settings-link:not(:disabled):hover {background:transparent;text-decoration:underline;}
 .training-preset-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
 .training-mode-card {--mode-bg:#e8f8f3;--mode-ink:#087c6e;display:flex;flex-direction:column;min-width:0;min-height:226px;padding:17px;border-radius:16px;background:var(--mode-bg);color:var(--mode-ink);border:1px solid color-mix(in srgb,var(--mode-ink) 10%,transparent);}
+.training-mode-illustration {--mode-bg:#f3ecff;--mode-ink:#684aaf;}
 .training-mode-written {--mode-bg:#eaf5ff;--mode-ink:#2669ad;}
 .training-mode-new {--mode-bg:#fff6e2;--mode-ink:#9b6714;}
 #aiTraining .training-mode-card h3 {font-size:19px;color:#192637;line-height:1.2;margin:0 0 6px;letter-spacing:-.025em;}
@@ -21,16 +22,11 @@
 .trainer-shell .training-mode-card > button {display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;margin-top:7px;min-height:44px;padding:8px 11px;background:#fff;border:1px solid #ffffffb3;color:#263545;font-size:13px;line-height:1.3;text-align:left;}
 .trainer-shell .training-mode-card > button:not(:disabled):hover {background:#fff;border-color:var(--mode-ink);color:var(--mode-ink);}
 .trainer-shell .training-mode-card > button:disabled {opacity:.65;cursor:not-allowed;}
-.preset-form {padding:0 0 15px;}
-.preset-form-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
-.preset-form-grid label {display:block;min-width:0;}
-.preset-form-grid :is(input,select) {display:block;width:100%;margin-top:5px;}
-.preset-form-actions {justify-content:flex-end;align-items:center;flex-wrap:wrap;}
 #aiTraining .ai-flow-heading {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;}
 #aiTraining .ai-flow-heading h2 {margin:0;}
 #aiTraining .ai-flow-heading .actions {margin:0;}
 @media (max-width:1500px) and (min-width:1300px), (max-width:1050px) {.training-preset-grid {grid-template-columns:repeat(2,minmax(0,1fr));}}
-@media(max-width:520px){.training-preset-grid,.preset-form-grid {grid-template-columns:minmax(0,1fr);}.training-hero-art {width:88px;}.training-mode-card {min-height:180px;}.training-mode-art {width:76px;}.training-hero {gap:6px;}.training-hero p {font-size:13px;}}
+@media(max-width:520px){.training-preset-grid {grid-template-columns:minmax(0,1fr);}.training-hero-art {width:88px;}.training-mode-card {min-height:180px;}.training-mode-art {width:76px;}.training-hero {gap:6px;}.training-hero p {font-size:13px;}}
 
 .training-word-source {background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 16px;}
 #aiTraining .training-word-source h3 {margin:0 0 10px;font-size:15px;}
@@ -40,14 +36,22 @@
 .training-source-input {margin-top:14px;}
 .training-source-label {margin-bottom:8px;font-weight:650;}
 .training-manual-rows {display:grid;align-content:start;gap:7px;max-height:min(340px,42vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:2px 6px 2px 2px;}
-.training-manual-row {display:grid;grid-template-columns:30px minmax(0,1fr) 36px;gap:8px;align-items:center;}
+.training-manual-row {display:grid;grid-template-columns:30px minmax(0,1fr) auto 36px;gap:8px;align-items:center;}
 .training-row-number {display:grid;place-items:center;min-height:30px;border-radius:7px;background:#f0f3f5;color:var(--muted);font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;}
 #aiTraining .training-manual-row input {width:100%;min-width:0;min-height:40px;padding:8px 12px;font:inherit;}
 .trainer-shell .training-remove-row {width:36px;min-height:36px;padding:0;display:grid;place-items:center;font-size:19px;font-weight:400;color:var(--muted);background:#fff;}
 .trainer-shell .training-remove-row:not(:disabled):hover {color:var(--red);}
 .trainer-shell .training-remove-row:disabled {opacity:.4;}
 .trainer-shell .training-add-row {margin-top:8px;min-height:36px;padding:6px 12px;color:var(--green-dark);background:var(--green-soft);font-size:13px;}
-@media (max-width:520px) {.training-manual-row {grid-template-columns:25px minmax(0,1fr) 36px;gap:5px;}#aiTraining .training-manual-row input {font-size:16px;}}
+@media (max-width:520px) {.training-manual-row {grid-template-columns:25px minmax(0,1fr) auto 36px;gap:5px;}#aiTraining .training-manual-row input {font-size:16px;}}
+#aiTraining .training-meaning-input {grid-column:2 / -2;}
+.trainer-shell .training-meaning-toggle {font-size:12px;min-height:36px;white-space:normal;}
+@media (max-width:520px) {
+  .training-manual-row {grid-template-columns:25px minmax(0,1fr) 36px;}
+  .training-meaning-toggle {grid-column:2;grid-row:2;justify-self:start;}
+  .training-remove-row {grid-column:3;grid-row:1;}
+  #aiTraining .training-meaning-input {grid-row:3;grid-column:2 / -1;}
+}
 .training-source-count {margin-top:6px;color:var(--green-dark);font-size:13px;font-weight:650;}
 .training-source-input .bad {margin-top:6px;}
 
@@ -65,3 +69,12 @@
 .trainer-shell .training-dictionary-parts button {font-size:12px;padding:7px 10px;min-height:34px;transition:background .18s ease,border-color .18s ease,color .18s ease;}
 .trainer-shell .training-dictionary-parts button[aria-pressed=true] {background:var(--green-soft);color:var(--green-dark);border-color:var(--lt-accent-border);}
 @media (prefers-reduced-motion:reduce) {.trainer-shell .training-dictionary-parts button {transition:none;}}
+
+/* One set of dictionary controls for all practice cards. */
+.training-dictionary-settings {min-width:0;margin:16px 0 0;padding:12px 0 0;border:0;border-top:1px solid var(--line);}
+.training-dictionary-settings legend {padding:0 6px 0 0;font-weight:650;font-size:14px;}
+.training-dictionary-settings .hint {margin:0 0 10px;}
+.training-dictionary-settings-grid {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:12px;align-items:end;}
+.training-dictionary-settings-grid label {display:grid;gap:5px;min-width:0;font-size:13px;font-weight:600;}
+.training-dictionary-settings-grid :is(input,select) {width:100%;min-width:0;margin:0;}
+@media (max-width:620px) {.training-dictionary-settings-grid {grid-template-columns:minmax(0,1fr);}.training-reset-selection {justify-self:start;}}

@@ -42,3 +42,7 @@
   .is-generating .training-mode-art *, .training-generation-track > span { animation: none !important; }
   .training-generation-track > span { width: 36%; transform: translateX(90%); opacity: .65; }
 }
+
+#globalGenerationStatus:empty { display: none; }
+.global-generation-status { display: flex; align-items: center; gap: 4px; }
+.trainer-shell .global-generation-status button { min-height: 34px; padding: 5px 10px; font-size: 12px; }

@@ -1,11 +1,12 @@
 import { uiText } from "../i18n/index.js";
 import React from 'react'
+import './dictionary.css'
 export default function Dictionary () {
   return (
     <section id='dictionary' role='tabpanel' aria-labelledby='dictionaryTab'>
       <div className='card'>
         <div className='list-head dictionary-head'>
-          <h2>
+          <h2 id='dictionaryHeading' tabIndex={-1}>
             {uiText("My words") + " "}
             <span id='count' className='muted'></span>
           </h2>
@@ -50,6 +51,20 @@ export default function Dictionary () {
           {uiText("The dictionary is empty.")}
         </p>
         <div id='wordList'></div>
+        <div id='dictionaryPagination' className='dictionary-pagination' role='navigation' aria-label={uiText("Dictionary pagination")} hidden>
+          <div className='dictionary-pagination-meta'>
+            <span id='dictionaryPageRange' role='status'></span>
+            <label htmlFor='dictionaryPageSize'>
+              {uiText("Words per page")}
+              <select id='dictionaryPageSize' defaultValue='25'>
+                <option value='25'>25</option>
+                <option value='50'>50</option>
+                <option value='100'>100</option>
+              </select>
+            </label>
+          </div>
+          <div id='dictionaryPageButtons' className='dictionary-page-buttons'></div>
+        </div>
       </div>
     </section>
   )

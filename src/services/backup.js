@@ -1,4 +1,5 @@
 import { validMedals } from './goldMastery.js';
+import { validSvgIllustrationPhoto } from './svgIllustration.js';
 import { ASSESSMENT_KEY, validAssessmentLibrary } from './assessments/model.js';
 import { COURSE_LIBRARY_KEY, validCourseLibrary } from './lessons/curriculum.js';
 import { LIBRARY_KEY, validLibrary } from './aiTestLibrary.js';
@@ -6,8 +7,9 @@ import { validSavedTest, validTestQueue, MISTAKE_PRACTICE_MODE } from './savedAI
 import { STUDY_DATABASES as DATABASES, studyStorageKey as key } from "./studyLanguage.js";
 import { uiText } from "../i18n/index.js";
 import { isQuestionType, migrateStoredWords, combinationError } from './questionTypes.js';
-// Separate learning data and application settings backups, both v1.
-export const BACKUP_VERSION = 1;
+import { readGlobalPreferences, validateGlobalPreferences, globalPreferenceKeys, writeGlobalPreferences, readLearningState, validateLearningState, learningStateKeys, writeLearningState, assertNoPendingGeneration, captureRaw, restoreRaw } from './backupLocalState.js';
+// v2 adds portable browser state; existing v1 and legacy files remain readable.
+export const BACKUP_VERSION = 2;
 const FORMAT = 'language-trainer-data';
 const STORES = ['dictionary', 'testHistory'];
 const own = (o,k) => Object.hasOwn(o,k);
@@ -18,7 +20,7 @@ const strings = v => Array.isArray(v) && v.every(str);
 const date = v => str(v) && Number.isFinite(Date.parse(v));
 const optionalDate = v => v == null || date(v);
 const integer = v => Number.isSafeInteger(v) && v >= 0;
-const photo = v => str(v) && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v);
+const photo = v => validSvgIllustrationPhoto(v) || (str(v) && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v));
 function fail(message) { throw new Error(message); }
 function assert(condition, message) { if (!condition) fail(message); }
 function languages(selection) {
@@ -48,6 +50,7 @@ function validateLanguage(d, lang) {
   for (const w of d.words) {
     assert(text(w.term) && strings(w.tags) && Array.isArray(w.questions) && optionalDate(w.createdAt), uiText("{0}: invalid word {1}.", lang, w.id));
     assert(validMedals(w.medals), uiText("Invalid word medals."));
+    assert(w.intendedMeaning === undefined || (text(w.intendedMeaning) && w.intendedMeaning.length <= 1000), uiText("Invalid intended meaning."));
     assert(w.extraInfo === undefined || str(w.extraInfo), uiText("{0}: invalid word forms for {1}.", lang, w.term));
     const term = w.term.trim().replace(/\s+/g,' ').toLowerCase();
     assert(!terms.has(term), uiText("{0}: duplicate word {1}.", lang, w.term));
@@ -88,18 +91,30 @@ function validateLanguage(d, lang) {
     }
   }
 }
+// Read either half of an older combined v2 backup through the corresponding panel.
+function unwrapCombined(value, field) {
+  if(value?.format !== 'language-trainer-full') return value;
+  assert(value.version===2 && date(value.exportedAt) && obj(value.data) && obj(value.settings), 'Invalid old combined backup.');
+  noSpecialKeys(value);
+  return value[field];
+}
 export function validateBackup(data) {
+  data=unwrapCombined(data,'data');
   const legacy = data?.format === 'language-trainer-backup' && [1,2,3].includes(data.version);
-  assert(obj(data) && (legacy || (data.format === FORMAT && data.version === 1)) && date(data.exportedAt) && obj(data.languages), uiText("A learning data file is required, not settings."));
+  assert(obj(data) && (legacy || (data.format === FORMAT && [1,2].includes(data.version))) && date(data.exportedAt) && obj(data.languages), uiText("A learning data file is required, not settings."));
   noSpecialKeys(data);
   const result = {};
   for (const lang of ['de','en']) {
     const d = data.languages[lang];
     validateLanguage(d,lang.toUpperCase());
+    if (data.version === 2 && !legacy) {
+      assert(d.testLibrary !== undefined && d.courseLibrary !== undefined && d.assessmentLibrary !== undefined, 'Incomplete learning backup.');
+      validateLearningState(d.progress,lang,d);
+    }
     // Legacy full backups may contain preferences. Never restore them here.
-    result[lang] = {words:d.words,testHistory:d.testHistory,...(d.testLibrary === undefined ? {} : {testLibrary:d.testLibrary}), ...(d.courseLibrary === undefined ? {} : {courseLibrary:d.courseLibrary}), ...(d.assessmentLibrary === undefined ? {} : {assessmentLibrary:d.assessmentLibrary})};
+    result[lang] = {words:d.words,testHistory:d.testHistory,...(d.testLibrary === undefined ? {} : {testLibrary:d.testLibrary}), ...(d.courseLibrary === undefined ? {} : {courseLibrary:d.courseLibrary}), ...(d.assessmentLibrary === undefined ? {} : {assessmentLibrary:d.assessmentLibrary}), ...(!legacy && data.version===2 ? {progress:d.progress} : {})};
   }
-  return {format:FORMAT,version:BACKUP_VERSION,exportedAt:data.exportedAt,languages:result};
+  return {format:FORMAT,version:legacy?1:data.version,exportedAt:data.exportedAt,languages:result};
 }
 function openDatabase(name, createVersion = null) {
   return new Promise((resolve,reject) => {
@@ -156,7 +171,8 @@ function replaceDatabase(db, dictionary, records, library, courses, assessments)
 }
 function snapshotLanguage(lang, state) {
   if (state.dictionary !== undefined) assert(obj(state.dictionary) && Array.isArray(state.dictionary.words), uiText("Invalid dictionary {0}.", lang));
-  return { words: migrateStoredWords(state.dictionary?.words ?? []).words, testHistory: state.testHistory, ...(state.testLibrary === undefined ? {} : {testLibrary:state.testLibrary}), courseLibrary: state.courseLibrary ?? {version:1,courses:[]}, assessmentLibrary: state.assessmentLibrary ?? {version:1,assessments:[]} };
+  const data = { words: migrateStoredWords(state.dictionary?.words ?? []).words, testHistory: state.testHistory, testLibrary: state.testLibrary ?? [], courseLibrary: state.courseLibrary ?? {version:1,courses:[]}, assessmentLibrary: state.assessmentLibrary ?? {version:1,assessments:[]} };
+  return {...data,progress:readLearningState(lang,data)};
 }
 async function readLanguage(lang) {
   const db = await openDatabase(DATABASES[lang]);
@@ -167,7 +183,7 @@ function envelope(format, de, en) {
   return { format, version: BACKUP_VERSION, exportedAt: new Date().toISOString(), languages: { de, en } };
 }
 export async function createBackup() {
-  return envelope(FORMAT, await readLanguage('de'), await readLanguage('en'));
+  return validateBackup(envelope(FORMAT, await readLanguage('de'), await readLanguage('en')));
 }
 export function downloadBackup(backup, prefix = backup.format) {
   const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -180,6 +196,10 @@ export function downloadBackup(backup, prefix = backup.format) {
 export async function restoreBackup(data, selection, schemaVersion, beforeWrite = downloadBackup) {
   data = validateBackup(data);
   const selected = languages(selection);
+  assertNoPendingGeneration();
+  const localKeys = () => selected.flatMap(lang=>learningStateKeys(lang));
+  const rawBefore=captureRaw(localKeys());
+  let localTouched=false;
   assert([1, 3].includes(schemaVersion), uiText("Unknown app schema version."));
   const handles = new Map(), previous = new Map(), committed = [];
   try {
@@ -191,15 +211,21 @@ export async function restoreBackup(data, selection, schemaVersion, beforeWrite 
       snapshot[lang] = snapshotLanguage(lang, state);
       previous.set(lang, state);
     }
-    await beforeWrite(envelope(FORMAT, snapshot.de, snapshot.en), 'language-trainer-data-before-import');
+    const previousData=validateBackup(envelope(FORMAT,snapshot.de,snapshot.en));
+    await beforeWrite(previousData,'language-trainer-data-before-import');
     for (const lang of selected) {
       if (!handles.get(lang)) handles.set(lang, await openDatabase(DATABASES[lang], schemaVersion));
       const d = data.languages[lang];
       await replaceDatabase(handles.get(lang), { words: d.words }, d.testHistory, d.testLibrary, d.courseLibrary ?? previous.get(lang).courseLibrary, d.assessmentLibrary ?? previous.get(lang).assessmentLibrary);
       committed.push(lang);
     }
+    localTouched=true;
+    // Old files did not contain drafts. Clear the replaced languages' caches
+    // rather than resuming attempts against unrelated restored tests.
+    for(const lang of selected) writeLearningState(lang,data.languages[lang].progress??{checkpoint:null,assessmentDrafts:{}});
   } catch (error) {
     const failures = [];
+    if(localTouched) try { restoreRaw(rawBefore,localKeys()); } catch { failures.push('browser state'); }
     for (const lang of committed.reverse()) {
       const old = previous.get(lang);
       try { await replaceDatabase(handles.get(lang), old.dictionary, old.testHistory, old.testLibrary, old.courseLibrary, old.assessmentLibrary); }
@@ -211,6 +237,75 @@ export async function restoreBackup(data, selection, schemaVersion, beforeWrite 
     }
     throw error;
   } finally { for (const db of handles.values()) db?.close(); }
+}
+
+// A dictionary-only import never replaces history, saved tests, drafts or preferences.
+const wordKey = term => term.normalize('NFC').trim().replace(/\s+/gu,' ').toLowerCase();
+export function mergeBackupWords(existing, incoming) {
+  const ids=new Set(existing.map(w=>w.id));
+  const terms=new Set(existing.map(w=>wordKey(w.term)));
+  const words=[...existing];
+  let added=0,skipped=0;
+  for(const word of incoming) {
+    const term=wordKey(word.term);
+    if(terms.has(term)) { skipped++; continue; }
+    let id=word.id;
+    while(ids.has(id)) id+='-import';
+    words.push(id===word.id?word:{...word,id});
+    ids.add(id);terms.add(term);added++;
+  }
+  return {words,added,skipped};
+}
+function writeDictionary(db,value) {
+  checkSchema(db);
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction(['dictionary'],'readwrite');
+    tx.oncomplete=()=>resolve();
+    tx.onabort=()=>reject(tx.error || new Error(uiText("Write to {0} cancelled.",db.name)));
+    try {
+      const store=tx.objectStore('dictionary');
+      if(value===undefined)store.delete('current');else store.put(value,'current');
+    } catch(error) { tx.abort();reject(error); }
+  });
+}
+export async function appendBackupWords(data,selection,schemaVersion,beforeWrite=downloadBackup) {
+  data=validateBackup(data);
+  const selected=languages(selection);
+  assertNoPendingGeneration();
+  assert([1,3].includes(schemaVersion),uiText("Unknown app schema version."));
+  const handles=new Map(),previous=new Map(),committed=[];
+  let added=0,skipped=0;
+  try {
+    const snapshot={};
+    for(const lang of ['de','en']) {
+      const db=await openDatabase(DATABASES[lang]);
+      handles.set(lang,db);
+      const state=await readDatabase(db);
+      snapshot[lang]=snapshotLanguage(lang,state);previous.set(lang,state.dictionary);
+    }
+    await beforeWrite(validateBackup(envelope(FORMAT,snapshot.de,snapshot.en)),'language-trainer-data-before-import');
+    for(const lang of selected) {
+      const dictionary=previous.get(lang);
+      const merged=mergeBackupWords(dictionary?.words??[],data.languages[lang].words);
+      added+=merged.added;skipped+=merged.skipped;
+      if(!merged.added)continue;
+      if(!handles.get(lang))handles.set(lang,await openDatabase(DATABASES[lang],schemaVersion));
+      await writeDictionary(handles.get(lang),{...dictionary,words:merged.words});
+      committed.push(lang);
+    }
+    return {added,skipped};
+  } catch(error) {
+    const failures=[];
+    for(const lang of committed.reverse()) {
+      try { await writeDictionary(handles.get(lang),previous.get(lang)); }
+      catch { failures.push(lang); }
+    }
+    if(failures.length) {
+      const e=new Error(uiText("Could not roll back changes for {0}. Use the data-before-import backup.",failures.join(', ')));
+      e.rollbackFailed=true;throw e;
+    }
+    throw error;
+  } finally { for(const db of handles.values())db?.close(); }
 }
 
 // Settings backups use readable JSON objects, not JSON strings inside JSON.
@@ -270,12 +365,13 @@ function writeRawSettings(lang, raw) {
   }
 }
 export function createSettingsBackup() {
-  return envelope(SETTINGS_FORMAT,decodeSettings(readRawSettings('de')),decodeSettings(readRawSettings('en')));
+  return validateSettingsBackup({...envelope(SETTINGS_FORMAT,decodeSettings(readRawSettings('de')),decodeSettings(readRawSettings('en'))),global:readGlobalPreferences()});
 }
 export function validateSettingsBackup(data) {
+  data=unwrapCombined(data,'settings');
   assert(obj(data) && obj(data.languages) && date(data.exportedAt), uiText("Invalid settings JSON."));
   const legacy = data.format === 'language-trainer-backup' && [1,2,3].includes(data.version);
-  assert(legacy || (data.format === SETTINGS_FORMAT && data.version === 1), uiText("A settings file is required, not learning data."));
+  assert(legacy || (data.format === SETTINGS_FORMAT && [1,2].includes(data.version)), uiText("A settings file is required, not learning data."));
   noSpecialKeys(data);
   const result = {};
   for (const lang of ['de','en']) {
@@ -288,34 +384,37 @@ export function validateSettingsBackup(data) {
     }
     noSpecialKeys(groups);
     assert(Object.keys(groups).length > 0, uiText("No settings groups for {0}.", lang.toUpperCase()));
+    if(!legacy&&data.version===2) assert(Object.keys(SETTINGS_KEYS).every(group=>own(groups,group)), "Incomplete settings backup.");
     for (const [group,value] of Object.entries(groups)) {
       assert(own(SETTINGS_KEYS,group), uiText("Unknown group {0}.", group));
       validateSettingGroup(group,value);
     }
     result[lang] = groups;
   }
-  return {format: SETTINGS_FORMAT, version: BACKUP_VERSION, exportedAt: data.exportedAt, languages: result};
+  const version=legacy?1:data.version;
+  return {format: SETTINGS_FORMAT, version, exportedAt: data.exportedAt, languages: result,...(version===2?{global:validateGlobalPreferences(data.global)}:{})};
+}
+function settingsStorageKeys(selected) {
+  return selected.flatMap(lang=>Object.values(SETTINGS_KEYS).map(base=>key(base,lang)));
+}
+function applySettings(data,selected,includeGlobal) {
+  for(const lang of selected) {
+    const raw=Object.fromEntries(Object.entries(data.languages[lang]).map(([group,value])=>[group,value===null?null:JSON.stringify(value)]));
+    writeRawSettings(lang,raw);
+  }
+  if(includeGlobal&&data.global) writeGlobalPreferences(data.global);
 }
 export async function restoreSettingsBackup(data, selection, beforeWrite = downloadBackup) {
-  data = validateSettingsBackup(data);
-  const selected = languages(selection), previous = {}, touched = [];
-  for (const lang of ['de','en']) previous[lang] = readRawSettings(lang);
-  await beforeWrite(envelope(SETTINGS_FORMAT,decodeSettings(previous.de),decodeSettings(previous.en)), 'language-trainer-settings-before-import');
-  try {
-    for (const lang of selected) {
-      touched.push(lang);
-      const raw = Object.fromEntries(Object.entries(data.languages[lang]).map(([group,value])=>[group,value===null?null:JSON.stringify(value)]));
-      writeRawSettings(lang,raw);
-    }
-  } catch (error) {
-    const failures=[];
-    for (const lang of touched.reverse()) {
-      try { writeRawSettings(lang,previous[lang]); } catch { failures.push(lang); }
-    }
-    if (failures.length) {
-      const e = new Error(uiText("Could not roll back settings for {0}. Use the settings-before-import backup.", failures.join(', ')));
-      e.rollbackFailed=true; throw e;
-    }
+  data=validateSettingsBackup(data);
+  assertNoPendingGeneration();
+  const selected=languages(selection), includeGlobal=selection==='all'&&!!data.global;
+  const keys=[...settingsStorageKeys(selected),...(includeGlobal?globalPreferenceKeys():[])];
+  const previous=captureRaw(keys);
+  await beforeWrite(createSettingsBackup(),'language-trainer-settings-before-import');
+  try { applySettings(data,selected,includeGlobal); }
+  catch(error) {
+    try { restoreRaw(previous,keys); }
+    catch { const e=new Error('Could not roll back preferences. Use the settings-before-import backup.'); e.rollbackFailed=true; throw e; }
     throw error;
   }
 }

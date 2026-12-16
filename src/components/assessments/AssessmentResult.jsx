@@ -26,7 +26,7 @@ export default function AssessmentResult({ assessment }) {
             <strong>{uiText(medal.label)}</strong>
             <p>{uiText('{0} of {1} selected words passed', passed, assessment.words.length)}</p>
             <small>{passed > 0
-              ? uiText('Passed words qualify for this medal. Existing medals are not duplicated.')
+              ? uiText('Passed words earn this medal, even if they already have a medal of this type.')
               : uiText('No words qualified for this medal.')}</small>
           </div>
         </div>

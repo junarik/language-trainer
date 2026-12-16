@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { uiLocale, uiText } from '../i18n/index.js';
 import { readStudyLanguage } from '../services/studyLanguage.js';
 import { readPresets } from '../services/trainingPresets.js';
-import { readPromptReviews, savePromptReviews } from '../services/promptReview.js';
-import { TRAINING_PROMPT_KINDS, createTrainingPurposePreview, splitTrainingPrompt } from '../services/trainingPromptPreview.js';
+import { savePromptReviews } from '../services/promptReview.js';
+import { readCurrentPromptReviews } from '../services/currentPromptReviews.js';
+import { TRAINING_PROMPT_KINDS, createTrainingPurposePreview, splitTrainingReviewPrompt } from '../services/trainingPromptPreview.js';
 import { LESSON_PROMPT_KINDS, createLessonPromptPreview } from '../services/lessons/promptPreview.js';
 import { ASSESSMENT_PROMPT_KINDS, createAssessmentPromptPreview } from '../services/assessments/promptPreview.js';
 import { LEVELS, MAX_UNITS } from '../services/lessons/curriculum.js';
@@ -11,6 +12,7 @@ import { ASSESSMENT_DURATIONS } from '../services/assessments/sampling.js';
 import { TOPICS, TOPIC_LABELS } from '../services/assessments/policy.js';
 import { splitStructuredPrompt } from '../services/structuredPromptPreview.js';
 import PromptExplorer from '../components/prompts/PromptExplorer.jsx';
+import TrainingPromptArchitecture from '../components/prompts/TrainingPromptArchitecture.jsx';
 import { Button, SelectField } from '../components/ui/index.js';
 import './ai-prompts.css';
 
@@ -21,7 +23,7 @@ const families = [
     detail: 'Practice, Gold Challenge and image extraction',
     icon: 'M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z',
     kinds: TRAINING_PROMPT_KINDS,
-    split: splitTrainingPrompt
+    split: splitTrainingReviewPrompt
   },
   {
     id: 'lessons',
@@ -89,9 +91,13 @@ const levels = LEVELS.map(level => [level, level]);
 export default function AIPrompts() {
   const [active, setActive] = useState(false);
   const [familyId, setFamilyId] = useState('training');
+  const [trainingView, setTrainingView] = useState('architecture');
+  const [trainingPreviewTarget, setTrainingPreviewTarget] = useState(null);
+  const [trainingPreviewSection, setTrainingPreviewSection] = useState('all');
+  const [architectureModule, setArchitectureModule] = useState('base:ROLE & LANGUAGE');
   const [language, setLanguage] = useState(readStudyLanguage);
   const [presets, setPresets] = useState(readPresets);
-  const [reviewed, setReviewed] = useState(readPromptReviews);
+  const [reviewed, setReviewed] = useState(readCurrentPromptReviews);
   const [hideReviewed, setHideReviewed] = useState(true);
   const [writtenType, setWrittenType] = useState('saved');
   const [lessonLevel, setLessonLevel] = useState('A2');
@@ -101,6 +107,13 @@ export default function AIPrompts() {
   const [topic, setTopic] = useState(TOPICS.ielts[0]);
   const family = families.find(item => item.id === familyId);
   useEffect(() => { savePromptReviews(reviewed); }, [reviewed]);
+
+  function openTrainingInputData(purpose) {
+    if (!purpose) return;
+    setTrainingPreviewTarget(purpose);
+    setTrainingPreviewSection('input-data-link');
+    setTrainingView('preview');
+  }
 
   function toggleReviewed(text) {
     setReviewed(previous => {
@@ -153,7 +166,19 @@ export default function AIPrompts() {
 
       <PromptFamilyPicker selected={familyId} onSelect={setFamilyId} />
 
-      {active && <PromptExplorer key={familyId}
+      {active && familyId === 'training' && <div className="architecture-view-switch" role="group" aria-label="Training prompt view">
+        <Button variant="selection" aria-pressed={trainingView === 'architecture'} onClick={() => setTrainingView('architecture')}>Prompt Blocks</Button>
+        <Button variant="selection" aria-pressed={trainingView === 'preview'} onClick={() => { setTrainingPreviewTarget(null); setTrainingPreviewSection('all'); setTrainingView('preview'); }}>Prompts to AI</Button>
+      </div>}
+      {active && familyId === 'training' && trainingView === 'architecture' && <TrainingPromptArchitecture
+        language={language} onLanguageChange={setLanguage} presets={writtenType === 'saved' ? presets : { ...presets, written: { ...presets.written, type: writtenType } }}
+        selected={architectureModule} onSelect={setArchitectureModule} onOpenInputData={openTrainingInputData}
+        reviewed={reviewed} onToggleReviewed={toggleReviewed} hideReviewed={hideReviewed} onHideReviewedChange={setHideReviewed}
+      />}
+      {active && (familyId !== 'training' || trainingView === 'preview') && <PromptExplorer key={familyId}
+        initialKind={familyId === 'training' ? trainingPreviewTarget : null}
+        initialSection={familyId === 'training' ? trainingPreviewSection : null}
+        fullPromptOnly={familyId === 'training'}
         kinds={family.kinds}
         splitPrompt={family.split}
         buildPreview={buildPreview}
@@ -165,8 +190,13 @@ export default function AIPrompts() {
         onHideReviewedChange={setHideReviewed}
       >
         {kind => (familyId !== 'training' || kind === 'written' || kind.endsWith(':written')) && <div className="prompt-explorer-controls prompt-preview-context">
-          {familyId === 'training' && <PreviewSelect label="Written Recall question type (preview)" value={writtenType} onChange={setWrittenType}
-            options={[['saved', 'Use saved setting'], ['gap', 'Missing word'], ['definition', 'Word explanation'], ['mixed', 'Mixed question types']]} />}
+          {familyId === 'training' && <div className="training-written-variants" role="group" aria-label={uiText('Written Recall question type (preview)')}>
+            <strong>{uiText('Written Recall question type (preview)')}</strong>
+            <div className="training-purpose-variant-grid">
+              {[['saved', 'Use saved setting'], ['gap', 'Missing word'], ['definition', 'Word explanation'], ['mixed', 'Mixed question types']].map(([value, label]) =>
+                <Button key={value} variant="selection" aria-pressed={writtenType === value} onClick={() => setWrittenType(value)}>{uiText(label)}</Button>)}
+            </div>
+          </div>}
           {familyId === 'lessons' && <>
             <PreviewSelect label="Language level" value={lessonLevel} onChange={setLessonLevel} options={levels} />
             <PreviewSelect label="Number of units" value={unitCount} onChange={value => setUnitCount(Number(value))}

@@ -6,8 +6,8 @@ export default function TrainingGenerationStatus({ status, busy, onCancel, onMan
   if (status.phase === 'loading') return <div className="training-generation-status">
     <div className="training-generation-track" aria-hidden="true"><span /></div>
     <div className="training-generation-actions">
-      <span role="status">{uiText('Generating your test with ChatGPT…')}</span>
-      <button type="button" className="training-generation-cancel" onClick={onCancel}>{uiText('Cancel')}</button>
+      <span role="status">{status.message || uiText(status.saving ? 'Saving generated test…' : 'Generating your test with ChatGPT…')}</span>
+      <button type="button" className="training-generation-cancel" disabled={status.saving} onClick={onCancel}>{uiText('Cancel')}</button>
     </div>
   </div>;
   return <div className="training-generation-status training-generation-error">

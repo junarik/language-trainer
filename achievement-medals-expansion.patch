@@ -1,0 +1,254 @@
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index 0b95e3f..e8af85f 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -1753,21 +1753,23 @@ async function finish () {
+   $('restartTest').hidden = retired || (globalReview && !remaining)
+   $('restartTest').textContent = uiText(globalReview ? 'Continue reviewing' : 'Retake test')
+   $('backToSetup').textContent = uiText(globalReview ? 'Back to Review Mistakes' : aiSession.stage === 'gold' ? 'My Tests' : 'Test setup')
++  const earnedMedal = saved.mastered || saved.awarded > 0
+   $('resultSaveStatus').textContent = globalReview
+     ? remaining ? uiText('{0} words still need practice.', remaining) : uiText('All mistakes cleared!')
+     : !fullAttempt
+     ? saved.reviewSaved ? uiText("Mistake review saved with the original attempt. No new test was created.") : uiText("Mistake review complete. No new test was created.")
+-    : saved.mastered ? uiText("{0} earned! {1} new words and {2} new medals in your dictionary.", uiText(saved.medalLabel), saved.added, saved.awarded) + ' ' + uiText('The completed test has been removed from My Tests.')
++    : earnedMedal ? uiText("{0} earned! {1} new words and {2} new medals in your dictionary.", uiText(saved.medalLabel), saved.added, saved.awarded) + (retired ? ' ' + uiText('The completed test has been removed from My Tests.') : '')
+     : saved.unlocked ? uiText("Gold Challenge unlocked! Try new questions for the same words.")
+     : uiText("Saved to test history.")
+   const goldAction = $('resultGoldAction')
+   const goldTest = testLibrary.find(t => t.id === aiSession.testId && !t.deleted && t.revision === (aiSession.revision || 1))
+   goldAction.hidden = !(fullAttempt && goldTest?.gold && !globalReview && aiSession.stage !== 'gold')
+-  $('goldReward').hidden = !saved.mastered
+-  if (saved.mastered) {
++  $('goldReward').hidden = !earnedMedal
++  if (earnedMedal) {
++    const medal = window.languageTrainerMedals.find(type => type.label === saved.medalLabel)
+     $('goldRewardTitle').textContent = uiText(saved.medalLabel)
+-    $('rewardMedal').className = 'reward-medal word-medal word-medal-' + (saved.medalLabel === 'Written Gold' ? 'written' : 'standard')
+-    $('rewardMedalFace').textContent = saved.medalLabel === 'Written Gold' ? '✎' : '★'
++    $('rewardMedal').className = 'reward-medal word-medal word-medal-' + medal.kind
++    $('rewardMedalFace').textContent = medal.symbol
+     $('goldRewardCount').textContent = uiText('{0} new words · {1} new medals', saved.added, saved.awarded)
+   }
+   window.dispatchEvent(new CustomEvent('trainer:word-followup', { detail: null }))
+@@ -1775,8 +1777,8 @@ async function finish () {
+   $('testResult').hidden = false
+   const alternativeCount = roundAnswers.filter(a => a.verdict === 'alternative').length
+   const markedCount = roundAnswers.filter(a => a.correctAlternative).length
+-  showPerfect(!saved.mastered && answered > 0 && answered === queue.length && correct === answered && !alternativeCount)
+-  if (saved.mastered) playCelebration()
++  showPerfect(!earnedMedal && answered > 0 && answered === queue.length && correct === answered && !alternativeCount)
++  if (earnedMedal) playCelebration()
+   $('score').textContent = uiText("Exact: {0} · Correct alternatives: {1} · Acceptable: {2} · Mistakes: {3}. Completed: {4} of {5}.", correct - alternativeCount - markedCount, markedCount, alternativeCount, errors.length, answered, queue.length)
+   $('mistakes').replaceChildren()
+   $('retryMistakes').hidden = retired || globalReview || !errors.length
+diff --git a/src/components/training/gold-challenge.css b/src/components/training/gold-challenge.css
+index 6af07eb..93bfddc 100644
+--- a/src/components/training/gold-challenge.css
++++ b/src/components/training/gold-challenge.css
+@@ -58,3 +58,12 @@
+ /* Assessment medal uses a checkmark and an independent teal ribbon. */
+ .word-medal-assessment::before { background:#18857a; }
+ .word-medal-assessment .word-medal-face { background:radial-gradient(circle,#fff 0 53%,#91c7b9 56%,#e0f5ed 74%,#77aa9d 100%); border-color:#79ada0; color:#17695c; }
++
++/* New medal ribbons and matching dictionary collection tiles. */
++.word-medal-visual::before {background:#bb7042;}
++.word-medal-all-types::before {background:#535fb0;}
++.word-medal-lesson::before {background:#4582b0;}
++.word-medal-lesson .word-medal-face {background:radial-gradient(circle,#fff 0 53%,#98bdd7 56%,#e0f0fb 74%,#79a6c5 100%);border-color:#82accb;color:#326286;}
++#dictionary .dictionary-medal-list .dictionary-medal-tile-visual {--medal-tile-top:#fff7ec;--medal-tile-bottom:#f7e4cd;--medal-tile-edge:#d9b794;--medal-tile-ink:#92552f;}
++#dictionary .dictionary-medal-list .dictionary-medal-tile-all-types {--medal-tile-top:#f6f5ff;--medal-tile-bottom:#e2e5f8;--medal-tile-edge:#b6bce4;--medal-tile-ink:#5159a0;}
++#dictionary .dictionary-medal-list .dictionary-medal-tile-lesson {--medal-tile-top:#f3faff;--medal-tile-bottom:#dcebf7;--medal-tile-edge:#abcbe0;--medal-tile-ink:#326286;}
+diff --git a/src/i18n/de.js b/src/i18n/de.js
+index 4f92177..8fa5f68 100644
+--- a/src/i18n/de.js
++++ b/src/i18n/de.js
+@@ -919,6 +919,13 @@ export default Object.freeze({
+   "Gold Challenge results": "Ergebnisse der Gold-Challenge",
+   "Standard Gold": "Standard-Gold",
+   "Written Gold": "Schreib-Gold",
++  "Visual Gold": "Visuelles Gold",
++  "Lesson Medal": "Lektionsmedaille",
++  "All-Round Gold": "Allround-Gold",
++  "All question types": "Alle Fragetypen",
++  "Complete a full Visual Clue test with 100% exact answers. Every word in the test earns this medal.": "Schließe einen vollständigen Test mit visuellen Hinweisen mit 100 % exakten Antworten ab. Jedes Wort des Tests erhält diese Medaille.",
++  "A future reward for vocabulary learned after completing a lesson.": "Eine zukünftige Belohnung für Vokabeln, die nach Abschluss einer Lektion gelernt wurden.",
++  "A future Gold reward for a test covering every supported question type.": "Eine zukünftige Goldbelohnung für einen Test mit allen unterstützten Fragetypen.",
+   "Gold earned": "Gold erhalten",
+   "Unlocked": "Freigeschaltet",
+   "Locked": "Gesperrt",
+diff --git a/src/i18n/uk.js b/src/i18n/uk.js
+index 7151ede..f02223e 100644
+--- a/src/i18n/uk.js
++++ b/src/i18n/uk.js
+@@ -919,6 +919,13 @@ export default Object.freeze({
+   "Gold Challenge results": "Результати золотого випробування",
+   "Standard Gold": "Стандартне золото",
+   "Written Gold": "Письмове золото",
++  "Visual Gold": "Візуальне золото",
++  "Lesson Medal": "Медаль за урок",
++  "All-Round Gold": "Універсальне золото",
++  "All question types": "Усі типи запитань",
++  "Complete a full Visual Clue test with 100% exact answers. Every word in the test earns this medal.": "Пройди повний тест «Візуальна підказка» зі 100% точних відповідей. Кожне слово тесту отримує цю медаль.",
++  "A future reward for vocabulary learned after completing a lesson.": "Майбутня нагорода за слова, вивчені після завершення уроку.",
++  "A future Gold reward for a test covering every supported question type.": "Майбутня золота нагорода за тест, що охоплює всі підтримувані типи запитань.",
+   "Gold earned": "Золото здобуто",
+   "Unlocked": "Розблоковано",
+   "Locked": "Заблоковано",
+diff --git a/src/pages/Achievements.jsx b/src/pages/Achievements.jsx
+index bbcd38d..e96b843 100644
+--- a/src/pages/Achievements.jsx
++++ b/src/pages/Achievements.jsx
+@@ -37,7 +37,7 @@ export default function Achievements() {
+     <div className="achievement-grid">
+       {CURRENT_MEDAL_TYPES.map(type => <article key={type.kind} className={`achievement-card achievement-${type.kind}`}>
+         <span className={`word-medal word-medal-${type.kind} achievement-medal`} aria-hidden="true"><span className="word-medal-face">{type.symbol}</span></span>
+-        <div><p className="achievement-mode">{uiText(type.mode)}</p><h3>{uiText(type.label)}</h3><p>{uiText(type.description)}</p></div>
++        <div><p className="achievement-mode">{uiText(type.mode)}{type.planned && <span className="achievement-planned">{uiText('Coming later')}</span>}</p><h3>{uiText(type.label)}</h3><p>{uiText(type.description)}</p></div>
+       </article>)}
+     </div>
+     <div className="card achievement-info"><h3>{uiText('Your medals stay with your words')}</h3><p>{uiText('Words can earn the same medal type again in a new successful test. Completing a Gold Challenge removes the test, not your medals or learning history.')}</p><p>{uiText('Platinum and Diamond are retired. Previously earned medals remain in your dictionary.')}</p><button type="button" className="primary" onClick={()=>window.languageTrainer?.showTab('dictionary')}>{uiText('View my dictionary')} →</button></div>
+diff --git a/src/pages/achievements.css b/src/pages/achievements.css
+index 3346d05..635ce5c 100644
+--- a/src/pages/achievements.css
++++ b/src/pages/achievements.css
+@@ -6,7 +6,7 @@
+ .achievement-card {display:flex;gap:20px;align-items:center;padding:24px;border:1px solid #e8d8ae;border-radius:16px;background:linear-gradient(145deg,#fffdf5,#fff4d6);animation:achievement-enter .35s ease-out both;transition:box-shadow .2s,transform .2s;}
+ .achievement-card.achievement-written {background:linear-gradient(145deg,#fbfaff,#eee9fa);border-color:#e2d9f1;animation-delay:.06s;}
+ .achievement-card:hover {transform:translateY(-2px);box-shadow:0 6px 20px #3341550c;}
+-.achievement-card .achievement-medal {transform:scale(1.65);margin:14px;}
++.achievement-card .achievement-medal {align-self:center;transform:translateY(4px) scale(1.65);margin:14px;flex-shrink:0;}
+ .achievement-card h3 {margin:4px 0 8px;font-size:20px;color:var(--ink);}
+ .achievement-card p {margin:0;line-height:1.55;}
+ .achievement-mode {font-size:12px;font-weight:700;color:var(--muted);}
+@@ -20,7 +20,11 @@
+ @media(max-width:720px){.achievement-grid{grid-template-columns:1fr;}.achievement-card{padding:18px;}.achievements-art{width:80px;}}
+ @media(prefers-reduced-motion:reduce){.achievement-card,.achievement-info{animation:none;transition:none;}.achievement-card:hover{transform:none;}}
+ .achievement-card.achievement-assessment {
+-  grid-column: 1 / -1;
+   background: linear-gradient(145deg, #f7fffc, #e0f1ec);
+   border-color: #b6dcd0;
+ }
++
++.achievement-card.achievement-visual {background:linear-gradient(145deg,#fff9f0,#fcebdc);border-color:#e8cbb1;}
++.achievement-card.achievement-all-types {background:linear-gradient(145deg,#f7f5ff,#e6e9fa);border-color:#cdd3ef;}
++.achievement-card.achievement-lesson {background:linear-gradient(145deg,#f5fbff,#e1effa);border-color:#bfd9eb;}
++.achievement-planned {display:inline-block;margin-inline-start:8px;padding:2px 6px;border:1px solid currentColor;border-radius:6px;font-size:10px;font-weight:650;vertical-align:middle;}
+diff --git a/src/services/goldMastery.js b/src/services/goldMastery.js
+index de4fab5..cc2aa74 100644
+--- a/src/services/goldMastery.js
++++ b/src/services/goldMastery.js
+@@ -1,13 +1,19 @@
+ // A challenge belongs to a test revision, never to a second library entry.
+ export const LIBRARY_KEY = 'ai-test-library-v1';
+ export const stageOf = snapshot => snapshot?.stage === 'gold' ? 'gold' : 'standard';
+-export const medalKind = queue => queue.every(w => w.q.autoMechanic === 'typed') ? 'written' : 'standard';
++// Visual Clue is a dedicated illustration-only test; do not classify mixed photo/text queues as Visual Gold.
++export const isVisualGoldQueue = queue => Array.isArray(queue) && queue.length > 0 && queue.every(w => w?.q?.type === 'photo' && w.q.autoMechanic === 'standard');
++export const medalKind = queue => isVisualGoldQueue(queue) ? 'visual' : queue.every(w => w.q.autoMechanic === 'typed') ? 'written' : 'standard';
+ export const GOLD_MEDAL_TYPES = Object.freeze([
+   Object.freeze({kind:'standard', label:'Standard Gold', symbol:'★', mode:'Standard Practice', description:'Complete Standard Practice with 100% exact answers, then complete its Gold Challenge with 100% on new questions.'}),
+   Object.freeze({kind:'written', label:'Written Gold', symbol:'✎', mode:'Written Recall', description:'Complete Written Recall with 100% exact answers, then complete its Gold Challenge with 100% typed answers on new questions.'}),
+ ]);
+ export const ASSESSMENT_MEDAL = Object.freeze({kind:'assessment', label:'Assessment Medal', symbol:'✓', mode:'AI Assessments', description:'Successfully demonstrate knowledge of a word in a timed assessment. Only words actually assessed and passed earn this medal.'});
+-export const CURRENT_MEDAL_TYPES = Object.freeze([...GOLD_MEDAL_TYPES, ASSESSMENT_MEDAL]);
++export const VISUAL_GOLD_MEDAL = Object.freeze({kind:'visual', label:'Visual Gold', symbol:'▧', mode:'Visual Clue', description:'Complete a full Visual Clue test with 100% exact answers. Every word in the test earns this medal.'});
++export const LESSON_MEDAL = Object.freeze({kind:'lesson', label:'Lesson Medal', symbol:'▤', mode:'AI Lessons', planned:true, description:'A future reward for vocabulary learned after completing a lesson.'});
++export const ALL_TYPES_MEDAL = Object.freeze({kind:'all-types', label:'All-Round Gold', symbol:'✦', mode:'All question types', planned:true, description:'A future Gold reward for a test covering every supported question type.'});
++// Keep the existing assessment eligibility list (GOLD_MEDAL_TYPES) unchanged.
++export const CURRENT_MEDAL_TYPES = Object.freeze([...GOLD_MEDAL_TYPES, VISUAL_GOLD_MEDAL, ALL_TYPES_MEDAL, ASSESSMENT_MEDAL, LESSON_MEDAL]);
+ // Historical awards remain valid and visible on existing dictionary words.
+ export const MEDAL_TYPES = Object.freeze([...CURRENT_MEDAL_TYPES,
+   Object.freeze({kind:'platinum',label:'Platinum',symbol:'✧',mode:'AI Assessments',description:'Historical assessment medal. No longer awarded.'}),
+diff --git a/src/services/savedAITests.js b/src/services/savedAITests.js
+index 3d85ea0..174e0dc 100644
+--- a/src/services/savedAITests.js
++++ b/src/services/savedAITests.js
+@@ -1,6 +1,6 @@
+ import { validIllustrationPhoto, isVisualClueQueue } from './visualClue.js';
+ import { validStoredAnswerTiles } from './answerTiles.js';
+-import { LIBRARY_KEY, stageOf, freshGoldQueue, awardWordMedals, medalKind, medalLabel, retireGoldTest } from './goldMastery.js';
++import { LIBRARY_KEY, stageOf, freshGoldQueue, awardWordMedals, medalKind, medalLabel, retireGoldTest, isVisualGoldQueue } from './goldMastery.js';
+ 
+ // A test is identified independently of its attempts. Keep a complete snapshot
+ // in history so replay and learning-data backups need no new IndexedDB store.
+@@ -108,7 +108,14 @@ export function planSavedAttempt(history, words, record, language, library = [])
+     const next = {...t,gold:progress.gold,change:t.change+1,updatedAt:record.finishedAt};
+     return progress.mastered ? retireGoldTest(next) : next;
+   }) : null;
+-  const merged = progress?.mastered ? {...awardWordMedals(words,progress.test,record.finishedAt),medalLabel:medalLabel(medalKind(progress.test.queue))} : {};
++  // Visual Clue has no second Gold Challenge. Reward only an exact, full
++  // attempt of the current saved illustration-only revision. Keep it playable.
++  const visual = !progress && replayable(record,language) && stageOf(record.savedTest) === 'standard' && perfectFullAttempt(record)
++    ? library.find(t => !t.deleted && t.id === record.savedTest.id && t.language === language &&
++      (t.revision || 1) === (record.savedTest.revision || 1) && isVisualGoldQueue(t.queue) && sameTestQueue(t.queue,record.savedTest.queue))
++    : null;
++  const rewardTest = progress?.mastered ? progress.test : visual;
++  const merged = rewardTest ? {...awardWordMedals(words,rewardTest,record.finishedAt),medalLabel:medalLabel(medalKind(rewardTest.queue))} : {};
+   return {...base, history:[...history,record], ...merged, unlocked:!!progress?.unlocked, mastered:!!progress?.mastered, libraryToWrite, recordToWrite:record};
+ }
+ // One transaction reads current history/dictionary and commits both together.
+diff --git a/tests/saved-ai-tests.test.mjs b/tests/saved-ai-tests.test.mjs
+index 0e1600c..0dd10ee 100644
+--- a/tests/saved-ai-tests.test.mjs
++++ b/tests/saved-ai-tests.test.mjs
+@@ -150,7 +150,7 @@ test('already-owned medals still retire a perfect Gold test; history and backup
+   assert.equal(validLibrary(playable,'de'),false);
+ });
+ test('the achievements catalog has English explanations and preserves existing Gold translations',()=>{
+-  assert.deepEqual(MEDAL_TYPES.map(m=>m.kind),['standard','written','assessment','platinum','diamond']);
++  assert.deepEqual(MEDAL_TYPES.map(m=>m.kind),['standard','written','visual','all-types','assessment','lesson','platinum','diamond']);
+   for(const medal of MEDAL_TYPES)for(const locale of ['de','uk']) {
+     if (medal.kind !== 'assessment') assert.notEqual(translate(locale,medal.label),medal.label);
+     assert.ok(translate(locale,medal.description).trim());
+diff --git a/tests/visual-gold-medals.test.mjs b/tests/visual-gold-medals.test.mjs
+new file mode 100644
+index 0000000..4527581
+--- /dev/null
++++ b/tests/visual-gold-medals.test.mjs
+@@ -0,0 +1,45 @@
++import {test} from 'node:test';
++import assert from 'node:assert/strict';
++import { CURRENT_MEDAL_TYPES, GOLD_MEDAL_TYPES, validMedals, summarizeMedals, medalKind } from '../src/services/goldMastery.js';
++import { planSavedAttempt } from '../src/services/savedAITests.js';
++import { svgIllustrationPhoto } from '../src/services/svgIllustration.js';
++import {translate} from '../src/i18n/index.js';
++const date='2026-12-15T12:00:00.000Z';
++const photo=svgIllustrationPhoto('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="20" fill="#abc"/></svg>');
++const queue=[{id:'word-1',term:'circle',tags:[],q:{type:'photo',photo,prompt:'Which word matches the illustration?',answers:['circle'],distractors:['square','triangle','oval'],note:'A round shape.',autoMechanic:'standard'}}];
++const savedTest={version:1,id:'visual-1',language:'en',revision:1,queue};
++const library=[{...savedTest,change:1}];
++const answer={term:'circle',prompt:queue[0].q.prompt,ok:true,verdict:'exact'};
++const record=(id,changes={})=>({id,mode:'ai-training',savedTest,fullAttempt:true,total:1,answered:1,correct:1,answers:[answer],finishedAt:date,...changes});
++const run=(attempt,history=[],words=[],tests=library)=>planSavedAttempt(history,words,attempt,'en',tests);
++
++test('Visual Gold is awarded after a perfect full illustrated test, without retiring or unlocking it',()=>{
++  assert.ok(photo); const result=run(record('attempt-1'));
++  assert.equal(result.medalLabel,'Visual Gold');assert.equal(result.awarded,1);assert.equal(result.added,1);
++  assert.equal(result.words[0].medals[0].kind,'visual');assert.equal(result.words[0].medals[0].earnedAt,date);
++  assert.equal(result.unlocked,false);assert.equal(result.mastered,false);assert.equal(result.libraryToWrite,null);
++  assert.ok(validMedals(result.words[0].medals));
++  const repeated=run(record('attempt-2'),result.history,result.words);
++  assert.equal(repeated.awarded,0);assert.equal(repeated.words[0].medals.length,1);
++  const second={...savedTest,id:'visual-2'};
++  const next=run(record('attempt-3',{savedTest:second}),repeated.history,repeated.words,[{...second,change:1}]);
++  assert.equal(next.awarded,1);assert.equal(summarizeMedals(next.words[0].medals)[0].count,2);
++});
++test('No visual reward for partial, imperfect, alternative, historical, deleted, gold or mixed tests',()=>{
++  for(const candidate of [record('partial',{answered:0,correct:0,answers:[]}),record('wrong',{correct:0,answers:[{...answer,ok:false,verdict:'wrong'}]}),record('alternative',{answers:[{...answer,verdict:'alternative'}]}),record('review',{fullAttempt:false}),record('old',{savedTest:{...savedTest,revision:2}}),record('gold',{savedTest:{...savedTest,stage:'gold'}})]) assert.equal(run(candidate).awarded,0,candidate.id);
++  assert.equal(run(record('deleted'),[],[],[{...library[0],deleted:true}]).awarded,0);
++  const mixed=[...queue,{...queue[0],id:'word-2',term:'oval',q:{...queue[0].q,type:'definition',photo:undefined,prompt:'An elongated circle.',answers:['oval']}}];
++  const mixedTest={...savedTest,queue:mixed};
++  const attempt=record('mixed',{savedTest:mixedTest,total:2,answered:2,correct:2,answers:[answer,{...answer,term:'oval',prompt:mixed[1].q.prompt}]});
++  assert.equal(run(attempt,[],[],[mixedTest]).awarded,0);
++  assert.notEqual(medalKind(mixed),'visual');
++});
++test('Six visible medal types, future rewards marked planned, existing assessment eligibility unchanged',()=>{
++  assert.equal(CURRENT_MEDAL_TYPES.length,6);
++  assert.deepEqual(CURRENT_MEDAL_TYPES.filter(m=>m.planned).map(m=>m.kind),['all-types','lesson']);
++  assert.deepEqual(GOLD_MEDAL_TYPES.map(m=>m.kind),['standard','written']);
++  for(const medal of CURRENT_MEDAL_TYPES.filter(m=>['visual','lesson','all-types'].includes(m.kind))) {
++    assert.ok(validMedals([{kind:medal.kind,earnedAt:date,testId:'fixture',revision:1}]));
++    for(const locale of ['de','uk']) {assert.notEqual(translate(locale,medal.label),medal.label);assert.notEqual(translate(locale,medal.description),medal.description);}
++  }
++});

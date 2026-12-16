@@ -1,0 +1,297 @@
+diff --git a/src/components/prompts/PromptExplorer.jsx b/src/components/prompts/PromptExplorer.jsx
+index 9124b25..bd23fec 100644
+--- a/src/components/prompts/PromptExplorer.jsx
++++ b/src/components/prompts/PromptExplorer.jsx
+@@ -3,7 +3,8 @@ import { uiText } from '../../i18n/index.js';
+ import { formatPromptSection } from '../../services/structuredPromptPreview.js';
+ import { buildPromptReviewIndex, promptPurposes, reviewProgress } from '../../services/promptReview.js';
+ import { Button, Card, SelectField } from '../ui/index.js';
+-import PromptInstructionText from './PromptInstructionText.jsx';
++import PromptInstructionText, { InputDataLinks } from './PromptInstructionText.jsx';
++import { findPromptInputDataHeading } from '../../services/promptInputLinks.js';
+ import './prompt-explorer.css';
+ 
+ // The instruction text is intentionally not translated: show exactly what AI
+@@ -15,12 +16,13 @@ const sectionLabels = {
+   'GOLD CHALLENGE': 'Additional instructions', text: 'Prompt text'
+ };
+ 
+-export default function PromptExplorer({ kinds, buildPreview, splitPrompt, language, onLanguageChange, reviewed, onToggleReviewed, hideReviewed, onHideReviewedChange, initialSection, children }) {
++export default function PromptExplorer({ kinds, buildPreview, splitPrompt, language, onLanguageChange, reviewed, onToggleReviewed, hideReviewed, onHideReviewedChange, initialSection, initialKind, linkInputData, children }) {
+   const id = useId();
+-  const [kind, setKind] = useState(kinds[0].options?.[0].id || kinds[0].id);
++  const [kind, setKind] = useState(initialKind || kinds[0].options?.[0].id || kinds[0].id);
+   const [sectionId, setSectionId] = useState(initialSection ?? null);
+   const [copyStatus, setCopyStatus] = useState('');
+   const content = useRef(null);
++  const inputDataHeading = useRef(null);
+   const copySequence = useRef(0);
+   const purposes = useMemo(() => promptPurposes(kinds), [kinds]);
+   const index = useMemo(() => buildPromptReviewIndex(kinds, buildPreview, splitPrompt, language), [kinds, buildPreview, splitPrompt, language]);
+@@ -40,12 +42,25 @@ export default function PromptExplorer({ kinds, buildPreview, splitPrompt, langu
+   function sharedReferences(block) {
+     return (index.references.get(block.text) || []).filter(ref => ref.purpose !== kind);
+   }
+-  const full = sectionId === 'all' || !section;
++  const full = sectionId === 'all' || sectionId === 'input-data-link' || !section;
++  const inputHeading = linkInputData ? findPromptInputDataHeading(preview.prompt) : null;
++  function openInputData() {
++    if (!inputHeading) return;
++    if (sectionId === 'input-data-link') jumpToInputData();
++    else setSectionId('input-data-link');
++  }
++  function jumpToInputData() {
++    inputDataHeading.current?.focus({ preventScroll: true });
++    inputDataHeading.current?.scrollIntoView({ block: 'start' });
++  }
+   useEffect(() => {
+     copySequence.current++;
+     setCopyStatus('');
+   }, [preview]);
+-  useEffect(() => { if (content.current) content.current.scrollTop = 0; }, [preview, sectionId]);
++  useEffect(() => {
++    if (content.current) content.current.scrollTop = 0;
++    if (sectionId === 'input-data-link') jumpToInputData();
++  }, [preview, sectionId]);
+   function selectKind(id, targetSection = null) {
+     const nextSections = index.previews.get(id).sections;
+     const unread = nextSections.find(item => hasUnread(item));
+@@ -158,7 +173,12 @@ export default function PromptExplorer({ kinds, buildPreview, splitPrompt, langu
+                 <strong>{heading || uiText('Full prompt')}</strong>
+                 <Button size="small" onClick={copyPrompt}>{uiText('Copy full prompt')}</Button>
+               </div>
+-              {full ? <pre ref={content} tabIndex={0} className="prompt-explorer-content prompt-code">{preview.prompt}</pre> : (
++              {full ? <pre ref={content} tabIndex={0} className="prompt-explorer-content prompt-code">{inputHeading ? <>
++                <InputDataLinks text={preview.prompt.slice(0, inputHeading.index)} onOpenInputData={openInputData} />
++                <span id="training-prompt-input-data" ref={inputDataHeading} tabIndex={-1} className="prompt-input-data-target">{inputHeading.text}</span>
++                {preview.prompt.slice(inputHeading.index + inputHeading.text.length, inputHeading.end)}
++                <InputDataLinks text={preview.prompt.slice(inputHeading.end)} onOpenInputData={openInputData} />
++              </> : preview.prompt}</pre> : (
+                 <div ref={content} className="prompt-review-blocks" tabIndex={0}>
+                   {section.blocks.map(block => {
+                     if (block.sample) {
+@@ -191,7 +211,7 @@ export default function PromptExplorer({ kinds, buildPreview, splitPrompt, langu
+                         })}
+                       </details>}
+                       {done && hideReviewed ? <p className="prompt-review-collapsed">{uiText('Reviewed — text collapsed')}</p> : (
+-                        <PromptInstructionText text={block.text} />
++                        <PromptInstructionText text={block.text} onOpenInputData={inputHeading ? openInputData : undefined} />
+                       )}
+                     </article>;
+                   })}
+diff --git a/src/components/prompts/PromptInstructionText.jsx b/src/components/prompts/PromptInstructionText.jsx
+index 9c39d18..fffa4f3 100644
+--- a/src/components/prompts/PromptInstructionText.jsx
++++ b/src/components/prompts/PromptInstructionText.jsx
+@@ -1,9 +1,18 @@
+ import React from 'react';
+ 
++// The anchor is reader-only. The transmitted and review-tracked text stays intact.
++export function InputDataLinks({ text, onOpenInputData }) {
++  if (!onOpenInputData) return text;
++  return text.split(/(\bINPUT DATA\b)/g).map((part, index) => part === 'INPUT DATA'
++    ? <a key={index} className="prompt-input-data-link" href="#training-prompt-input-data"
++        onClick={event => { event.preventDefault(); onOpenInputData(); }}>{part}</a>
++    : part);
++}
++
+ // Render exactly the transmitted instruction. The example is embedded in the
+ // same text (and reviewed with it), never fetched from another preview.
+-export default function PromptInstructionText({ text }) {
++export default function PromptInstructionText({ text, onOpenInputData }) {
+   const match = /\n((?:Input|Output) JSON example \(partial, illustrative only\):)\n([^\n]+)$/.exec(text);
+-  if (!match) return <pre className="prompt-explorer-content">{text}</pre>;
+-  return <pre className="prompt-explorer-content">{text.slice(0, match.index)}{'\n'}<span className="prompt-inline-json-label">{match[1]}</span>{'\n'}<code className="prompt-inline-json">{match[2]}</code></pre>;
++  if (!match) return <pre className="prompt-explorer-content"><InputDataLinks text={text} onOpenInputData={onOpenInputData} /></pre>;
++  return <pre className="prompt-explorer-content"><InputDataLinks text={text.slice(0, match.index)} onOpenInputData={onOpenInputData} />{'\n'}<span className="prompt-inline-json-label">{match[1]}</span>{'\n'}<code className="prompt-inline-json">{match[2]}</code></pre>;
+ }
+diff --git a/src/components/prompts/TrainingPromptArchitecture.jsx b/src/components/prompts/TrainingPromptArchitecture.jsx
+index ad5cc44..c20ced2 100644
+--- a/src/components/prompts/TrainingPromptArchitecture.jsx
++++ b/src/components/prompts/TrainingPromptArchitecture.jsx
+@@ -5,7 +5,7 @@ import { reviewProgress } from '../../services/promptReview.js';
+ import PromptInstructionText from './PromptInstructionText.jsx';
+ import './training-prompt-architecture.css';
+ 
+-export default function TrainingPromptArchitecture({ language, onLanguageChange, presets, reviewed, onToggleReviewed, hideReviewed, onHideReviewedChange, selected, onSelect }) {
++export default function TrainingPromptArchitecture({ language, onLanguageChange, presets, reviewed, onToggleReviewed, hideReviewed, onHideReviewedChange, selected, onSelect, onOpenInputData }) {
+   const groups = useMemo(() => createTrainingPromptArchitecture(language, presets), [language, presets]);
+   const items = groups.flatMap(group => group.items);
+   const item = items.find(node => node.id === selected) || items[0];
+@@ -61,7 +61,7 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
+               <div className="prompt-review-block-header"><span className="prompt-review-badge">{block.section || 'Instruction'}</span>
+                 <Button size="small" aria-pressed={done} onClick={() => onToggleReviewed(block.text)}>{done ? 'Mark unread' : 'Mark reviewed'}</Button>
+               </div>
+-              {done && hideReviewed ? <p className="prompt-review-collapsed">Reviewed — text collapsed</p> : <PromptInstructionText text={block.text} />}
++              {done && hideReviewed ? <p className="prompt-review-collapsed">Reviewed — text collapsed</p> : <PromptInstructionText text={block.text} onOpenInputData={onOpenInputData ? () => onOpenInputData(block.purposes[0]) : undefined} />}
+               <details className="prompt-review-references"><summary>Used by {block.contexts.length} {block.contexts.length === 1 ? 'configuration' : 'configurations'}</summary>
+                 <ul className="architecture-contexts">{block.contexts.map(context => <li key={context}>{context}</li>)}</ul>
+               </details>
+diff --git a/src/components/prompts/prompt-explorer.css b/src/components/prompts/prompt-explorer.css
+index e421644..000b116 100644
+--- a/src/components/prompts/prompt-explorer.css
++++ b/src/components/prompts/prompt-explorer.css
+@@ -220,3 +220,9 @@
+ /* Inline reference text belongs to the prompt, so only its presentation changes. */
+ .prompt-explorer .prompt-inline-json-label { display: block; margin-top: 10px; color: var(--muted); font-size: 11px; }
+ .prompt-explorer .prompt-inline-json { display: block; padding: 8px 10px; margin-top: 4px; background: var(--blue-soft); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
++
++/* Reader-only hyperlinks to the actual payload in Full prompt. */
++.prompt-explorer .prompt-input-data-link { color: var(--green-dark); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
++.prompt-explorer .prompt-input-data-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
++.prompt-explorer .prompt-input-data-target { scroll-margin-top: 12px; }
++.prompt-explorer .prompt-input-data-target:focus { background: var(--blue-soft); outline: 2px solid var(--green-dark); }
+diff --git a/src/pages/AIPrompts.jsx b/src/pages/AIPrompts.jsx
+index 2be5e7b..a52baea 100644
+--- a/src/pages/AIPrompts.jsx
++++ b/src/pages/AIPrompts.jsx
+@@ -92,6 +92,7 @@ export default function AIPrompts() {
+   const [active, setActive] = useState(false);
+   const [familyId, setFamilyId] = useState('training');
+   const [trainingView, setTrainingView] = useState('architecture');
++  const [trainingPreviewTarget, setTrainingPreviewTarget] = useState(null);
+   const [architectureModule, setArchitectureModule] = useState('base:ROLE & LANGUAGE');
+   const [language, setLanguage] = useState(readStudyLanguage);
+   const [presets, setPresets] = useState(readPresets);
+@@ -106,6 +107,12 @@ export default function AIPrompts() {
+   const family = families.find(item => item.id === familyId);
+   useEffect(() => { savePromptReviews(reviewed); }, [reviewed]);
+ 
++  function openTrainingInputData(purpose) {
++    if (!purpose) return;
++    setTrainingPreviewTarget(purpose);
++    setTrainingView('preview');
++  }
++
+   function toggleReviewed(text) {
+     setReviewed(previous => {
+       const next = new Set(previous);
+@@ -159,15 +166,17 @@ export default function AIPrompts() {
+ 
+       {active && familyId === 'training' && <div className="architecture-view-switch" role="group" aria-label="Training prompt view">
+         <Button variant="selection" aria-pressed={trainingView === 'architecture'} onClick={() => setTrainingView('architecture')}>Prompt Blocks</Button>
+-        <Button variant="selection" aria-pressed={trainingView === 'preview'} onClick={() => setTrainingView('preview')}>Prompts to AI</Button>
++        <Button variant="selection" aria-pressed={trainingView === 'preview'} onClick={() => { setTrainingPreviewTarget(null); setTrainingView('preview'); }}>Prompts to AI</Button>
+       </div>}
+       {active && familyId === 'training' && trainingView === 'architecture' && <TrainingPromptArchitecture
+         language={language} onLanguageChange={setLanguage} presets={writtenType === 'saved' ? presets : { ...presets, written: { ...presets.written, type: writtenType } }}
+-        selected={architectureModule} onSelect={setArchitectureModule}
++        selected={architectureModule} onSelect={setArchitectureModule} onOpenInputData={openTrainingInputData}
+         reviewed={reviewed} onToggleReviewed={toggleReviewed} hideReviewed={hideReviewed} onHideReviewedChange={setHideReviewed}
+       />}
+       {active && (familyId !== 'training' || trainingView === 'preview') && <PromptExplorer key={familyId}
+-        initialSection={familyId === 'training' ? 'all' : null}
++        initialKind={familyId === 'training' ? trainingPreviewTarget : null}
++        initialSection={familyId === 'training' ? (trainingPreviewTarget ? 'input-data-link' : 'all') : null}
++        linkInputData={familyId === 'training'}
+         kinds={family.kinds}
+         splitPrompt={family.split}
+         buildPreview={buildPreview}
+diff --git a/src/services/promptInputLinks.js b/src/services/promptInputLinks.js
+new file mode 100644
+index 0000000..4125018
+--- /dev/null
++++ b/src/services/promptInputLinks.js
+@@ -0,0 +1,9 @@
++// Find the real numbered input payload, never an illustrative inline example.
++// Section numbering can change as new blocks are added.
++export function findPromptInputDataHeading(prompt) {
++  const match = /^\[\d{2,}\. INPUT DATA\]\r?$/m.exec(prompt);
++  if (!match) return null;
++  const afterHeading = match.index + match[0].length;
++  const next = /^\[\d{2,}\. [^\r\n\]]+\]\r?$/m.exec(prompt.slice(afterHeading));
++  return { index: match.index, text: match[0], end: next ? afterHeading + next.index : prompt.length };
++}
+diff --git a/src/services/trainingPromptArchitecture.js b/src/services/trainingPromptArchitecture.js
+index 188a388..0f302f9 100644
+--- a/src/services/trainingPromptArchitecture.js
++++ b/src/services/trainingPromptArchitecture.js
+@@ -20,7 +20,7 @@ const GROUPS = [
+ 
+ export function createTrainingPromptArchitecture(language, presets = { new: {}, written: {} }) {
+   const nodes = new Map();
+-  function collect(owner, title, body, context) {
++  function collect(owner, title, body, context, purpose) {
+     const section = title.split(' — ')[0];
+     const id = owner === 'base' ? `base:${section}` : owner;
+     const blocks = reviewSections([{ id, title, body }])[0].blocks.filter(block => !block.sample);
+@@ -30,11 +30,12 @@ export function createTrainingPromptArchitecture(language, presets = { new: {},
+     for (const block of blocks) {
+       let entry = node.byText.get(block.text);
+       if (!entry) {
+-        entry = { ...block, id: `${id}:${node.blocks.length}`, section, contexts: [] };
++        entry = { ...block, id: `${id}:${node.blocks.length}`, section, contexts: [], purposes: [] };
+         node.byText.set(block.text, entry);
+         node.blocks.push(entry);
+       }
+       if (!entry.contexts.includes(context)) entry.contexts.push(context);
++      if (!entry.purposes.includes(purpose)) entry.purposes.push(purpose);
+     }
+   }
+   for (const { id, label } of promptPurposes(TRAINING_PROMPT_KINDS)) {
+@@ -47,14 +48,14 @@ export function createTrainingPromptArchitecture(language, presets = { new: {},
+       const context = type ? `${label} (${type})` : label;
+       if (preview.request) {
+         for (const { title, fragments } of exercisePromptSections(preview.request)) {
+-          for (const { module, text } of fragments) collect(module, title, text, context);
++          for (const { module, text } of fragments) collect(module, title, text, context, id);
+         }
+         if (owner === 'gold' || owner === 'regenerate') {
+           const extension = splitTrainingPrompt(preview.prompt).at(-1);
+-          collect(owner, extension.title, extension.body, context);
++          collect(owner, extension.title, extension.body, context, id);
+         }
+       } else {
+-        for (const section of splitTrainingReviewPrompt(preview.prompt)) collect(owner, section.title, section.body, context);
++        for (const section of splitTrainingReviewPrompt(preview.prompt)) collect(owner, section.title, section.body, context, id);
+       }
+     }
+   }
+diff --git a/tests/shared-ui.test.mjs b/tests/shared-ui.test.mjs
+index bc5fa9d..87eda44 100644
+--- a/tests/shared-ui.test.mjs
++++ b/tests/shared-ui.test.mjs
+@@ -33,7 +33,7 @@ test('AI Prompts uses the shared controls, retaining native options and the read
+   assert.match(reader, /<optgroup key=\{item.id\}/);
+   assert.match(reader, /variant="selection"[\s\S]*aria-pressed=/);
+   assert.match(reader, /navigator\.clipboard\.writeText\(preview\.prompt\)/);
+-  assert.match(reader, /full \? <pre[^>]*>\{preview\.prompt\}<\/pre>/);
++  assert.match(reader, /full \? <pre[^>]*>[\s\S]*?: preview\.prompt\}<\/pre>/);
+   assert.match(reader, /formatPromptSection\(\{ body: block\.text, json: true \}\)/);
+   assert.match(reader, /role="status">\{copyStatus\}/);
+   assert.match(page, /<PromptFamilyPicker selected=\{familyId\} onSelect=\{setFamilyId\}/);
+diff --git a/tests/training-prompt-architecture.test.mjs b/tests/training-prompt-architecture.test.mjs
+index ccd122a..e6ea4ad 100644
+--- a/tests/training-prompt-architecture.test.mjs
++++ b/tests/training-prompt-architecture.test.mjs
+@@ -245,3 +245,30 @@ test('all base JSON references are generic placeholders, while specialized modul
+   }
+   assert.deepEqual(genericTexts[0], genericTexts[1]);
+ });
++
++test('INPUT DATA hyperlinks resolve to the real payload in the matching training purpose, not inline examples', async () => {
++  const { findPromptInputDataHeading } = await import('../src/services/promptInputLinks.js');
++  for (const language of ['en', 'de']) {
++    const groups = createTrainingPromptArchitecture(language);
++    const linked = groups.flatMap(group => group.items).flatMap(node => node.blocks).filter(block => /\bINPUT DATA\b/.test(block.text));
++    assert.ok(linked.length >= 2); // Base role and Gold Challenge reference.
++    for (const block of linked) {
++      const { prompt, request } = createTrainingPurposePreview(block.purposes[0], language, { new: {}, written: {} });
++      assert.ok(prompt.includes(block.text));
++      const target = findPromptInputDataHeading(prompt);
++      assert.ok(target);
++      assert.match(target.text, /^\[\d+\. INPUT DATA\]$/);
++      const input = JSON.parse(prompt.slice(target.index + target.text.length, target.end));
++      assert.equal(input.language, language);
++      assert.deepEqual(input.words.map(word => word.id), request.words.map(word => word.id));
++    }
++  }
++  assert.equal(findPromptInputDataHeading('Use INPUT DATA.\n{ "words": [] }'), null);
++  assert.equal(findPromptInputDataHeading('Use INPUT DATA.\n[12. INPUT DATA]\n\n{}').text, '[12. INPUT DATA]');
++  const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
++  assert.match(read('src/components/prompts/PromptInstructionText.jsx'), /href="#training-prompt-input-data"/);
++  assert.match(read('src/components/prompts/PromptExplorer.jsx'), /id="training-prompt-input-data" ref=\{inputDataHeading\}/);
++  assert.match(read('src/components/prompts/PromptExplorer.jsx'), /scrollIntoView\(\{ block: 'start' \}\)/);
++  assert.match(read('src/components/prompts/TrainingPromptArchitecture.jsx'), /onOpenInputData\(block.purposes\[0\]\)/);
++  assert.match(read('src/pages/AIPrompts.jsx'), /initialKind=\{familyId === 'training' \? trainingPreviewTarget : null\}/);
++});

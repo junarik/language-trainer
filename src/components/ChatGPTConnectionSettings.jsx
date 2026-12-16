@@ -1,4 +1,6 @@
 import React,{useEffect,useState} from 'react';
+import ModelGuidance from './ModelGuidance.jsx';
+import {recommendedModels,resolveRecommendedModel} from './modelGuidance.js';
 import {uiText} from '../i18n/index.js';
 import {chatgptStatus,chatgptCall,connectionMessage,announceConnection,watchConnection,MODEL_KEY} from '../services/chatgptConnection.js';
 
@@ -7,7 +9,7 @@ export default function ChatGPTConnectionSettings(){
   async function refresh(){ const state=await chatgptStatus();setStatus(state);return state; }
   useEffect(()=>{refresh();return watchConnection(refresh);},[]);
   useEffect(()=>{if(!status?.pending)return;const id=setInterval(async()=>{const state=await refresh();if(!state.pending){announceConnection();clearInterval(id);}},2000);return()=>clearInterval(id);},[status?.pending]);
-  useEffect(()=>{let alive=true;setModels([]);setModel('');if(status?.connected)chatgptCall('models').then(list=>{if(!alive)return;setModels(list);setModel((list.find(m=>m.slug===localStorage.getItem(MODEL_KEY))||list[0])?.slug||'');}).catch(e=>{if(alive)setError(e.message);});return()=>{alive=false;};},[status?.activeId,status?.connected]);
+  useEffect(()=>{let alive=true;setModels([]);setModel('');if(status?.connected)chatgptCall('models').then(list=>{if(!alive)return;const options=recommendedModels(list);const chosen=resolveRecommendedModel(list,localStorage.getItem(MODEL_KEY));setModels(options);setModel(chosen?.slug||'');if(chosen)localStorage.setItem(MODEL_KEY,chosen.slug);}).catch(e=>{if(alive)setError(e.message);});return()=>{alive=false;};},[status?.activeId,status?.connected]);
   async function action(name,body={}){setBusy(true);setError('');try{await chatgptCall(name,body);await refresh();announceConnection();}catch(e){setError(e.message);}finally{setBusy(false);}}
   async function connect(profileId){
     const popup=window.open('about:blank','_blank');if(!popup){setError(uiText('Allow pop-ups to connect ChatGPT.'));return;}
@@ -22,6 +24,7 @@ export default function ChatGPTConnectionSettings(){
         <a href='https://chatgpt.com/settings/usage' target='_blank' rel='noopener noreferrer'>{uiText('Manage usage')}</a>
       </div>
       {status.connected&&models.length>0&&<label>{uiText('AI model')}<select value={model} onChange={e=>{setModel(e.target.value);localStorage.setItem(MODEL_KEY,e.target.value);}}>{models.map(m=><option value={m.slug} key={m.slug}>{m.name}</option>)}</select></label>}
+      {status.connected && <ModelGuidance model={models.find(item => item.slug === model)} models={models} />}
       {status.error&&<p role='alert' className='bad'>{connectionMessage(status.error)}</p>}
     </>}{error&&<p role='alert' className='bad'>{error}</p>}</div>;
 }

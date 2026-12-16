@@ -1,0 +1,374 @@
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index 4ca64d6..820460a 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -887,12 +887,18 @@ function photoPreview (q) {
+ // The dictionary is an achievement collection, not a second test library.
+ function renderWordMedal (medal) {
+   const type = window.languageTrainerMedals.find(type => type.kind === medal.kind)
+-  const label = uiText(type.label)
++  const count = medal.count || 1
++  const label = uiText(type.label) + (count > 1 ? ` ×${count}` : '')
+   const mark = element('span', '', 'word-medal word-medal-' + medal.kind)
+   mark.setAttribute('role','img')
+   mark.setAttribute('aria-label',label)
+   mark.title = label
+   mark.append(element('span', type.symbol, 'word-medal-face'))
++  if (count > 1) {
++    const badge = element('span', `×${count}`, 'dictionary-medal-count')
++    badge.setAttribute('aria-hidden', 'true')
++    mark.append(badge)
++  }
+   return mark
+ }
+ function render () {
+@@ -938,15 +944,15 @@ function render () {
+     details.open = openWords.has(w.id)
+     const summary = element('summary')
+     const summaryStats = element('span', '', 'dictionary-word-stats')
+-    const medals = Array.isArray(w.medals) ? w.medals.filter(m => window.languageTrainerMedals.some(type => type.kind === m?.kind)) : []
+-    for (const medal of medals) summaryStats.append(renderWordMedal(medal))
++    const medals = window.languageTrainerSummarizeMedals(w.medals)
++    for (const medal of medals.slice(0, 3)) summaryStats.append(renderWordMedal(medal))
+     summary.append(term, summaryStats)
+     const medalList = element('div', '', 'dictionary-medal-list')
+     details.append(summary, medalList)
+     if (!medals.length) medalList.append(element('p', uiText('No medals earned yet.'), 'hint'))
+     for (const medal of medals) {
+       const type = window.languageTrainerMedals.find(type => type.kind === medal.kind)
+-      const detail = element('div', '', 'word-medal-detail')
++      const detail = element('div', '', 'dictionary-medal-tile dictionary-medal-tile-' + medal.kind)
+       detail.append(renderWordMedal(medal), element('strong', uiText(type.label)))
+       medalList.append(detail)
+     }
+diff --git a/src/components/assessments/AssessmentResult.jsx b/src/components/assessments/AssessmentResult.jsx
+index 2bd2eeb..bc0d37c 100644
+--- a/src/components/assessments/AssessmentResult.jsx
++++ b/src/components/assessments/AssessmentResult.jsx
+@@ -26,7 +26,7 @@ export default function AssessmentResult({ assessment }) {
+             <strong>{uiText(medal.label)}</strong>
+             <p>{uiText('{0} of {1} selected words passed', passed, assessment.words.length)}</p>
+             <small>{passed > 0
+-              ? uiText('Passed words qualify for this medal. Existing medals are not duplicated.')
++              ? uiText('Passed words earn this medal, even if they already have a medal of this type.')
+               : uiText('No words qualified for this medal.')}</small>
+           </div>
+         </div>
+diff --git a/src/loadLegacy.js b/src/loadLegacy.js
+index f4be6d4..e42020d 100644
+--- a/src/loadLegacy.js
++++ b/src/loadLegacy.js
+@@ -1,4 +1,4 @@
+-import { MEDAL_TYPES } from "./services/goldMastery.js";
++import { MEDAL_TYPES, summarizeMedals } from "./services/goldMastery.js";
+ import * as learningStreak from "./services/learningStreak.js";
+ import { navigationPageIds } from "./services/navigationPages.js";
+ import * as studyLanguage from "./services/studyLanguage.js";
+@@ -25,6 +25,7 @@ export function loadLegacy() {
+   window.languageTrainerMistakes = mistakeReview;
+   window.languageTrainerStreak = learningStreak;
+   window.languageTrainerMedals = MEDAL_TYPES;
++  window.languageTrainerSummarizeMedals = summarizeMedals;
+   window.languageTrainerQuestionTypes = Object.freeze({ getQuestionTypes, migrateStoredWords, questionComponents, combinedPrompt, questionParts, questionPhotos });
+   if (!loading) {
+     loading = (async () => {
+@@ -35,7 +36,7 @@ export function loadLegacy() {
+           if (file === 'script.js') legacyUrl.searchParams.set('ui', 'word-info-correct-alternatives-1');
+           if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'multi-question-components-2');
+           legacyUrl.searchParams.set('trainingSession', '7');
+-          legacyUrl.searchParams.set('dictionary', 'knowledge-base-2');
++          legacyUrl.searchParams.set('dictionary', 'medal-tiles-3');
+           legacyUrl.searchParams.set('i18n', '1');
+           legacyUrl.searchParams.set('settingsPages', '4');
+           legacyUrl.searchParams.set('testLibrary', '6');
+diff --git a/src/pages/Achievements.jsx b/src/pages/Achievements.jsx
+index 71836bf..0e5b7a5 100644
+--- a/src/pages/Achievements.jsx
++++ b/src/pages/Achievements.jsx
+@@ -40,6 +40,6 @@ export default function Achievements() {
+         <div><p className="achievement-mode">{uiText(type.mode)}</p><h3>{uiText(type.label)}</h3><p>{uiText(type.description)}</p></div>
+       </article>)}
+     </div>
+-    <div className="card achievement-info"><h3>{uiText('Your medals stay with your words')}</h3><p>{uiText('Each word can earn one medal of each type. Completing a Gold Challenge removes the test, not your medals or learning history.')}</p><p>{uiText('Platinum and Diamond are retired. Previously earned medals remain in your dictionary.')}</p><button type="button" className="primary" onClick={()=>window.languageTrainer?.showTab('dictionary')}>{uiText('View my dictionary')} →</button></div>
++    <div className="card achievement-info"><h3>{uiText('Your medals stay with your words')}</h3><p>{uiText('Words can earn the same medal type again in a new successful test. Completing a Gold Challenge removes the test, not your medals or learning history.')}</p><p>{uiText('Platinum and Diamond are retired. Previously earned medals remain in your dictionary.')}</p><button type="button" className="primary" onClick={()=>window.languageTrainer?.showTab('dictionary')}>{uiText('View my dictionary')} →</button></div>
+   </section>;
+ }
+diff --git a/src/services/assessments/rewards.js b/src/services/assessments/rewards.js
+index a6115c1..1f96ad9 100644
+--- a/src/services/assessments/rewards.js
++++ b/src/services/assessments/rewards.js
+@@ -1,5 +1,6 @@
+ import { validAssessment, OPEN, answerReady } from './model.js';
+ import { medalForSubmission } from './policy.js';
++import { hasMedalAward } from '../goldMastery.js';
+ 
+ // A word must be explicitly tested and passed, not merely mentioned in a text.
+ export function passedAssessmentWords(a) {
+@@ -16,11 +17,12 @@ export function passedAssessmentWords(a) {
+ export function awardAssessmentMedals(words, assessment, earnedAt) {
+     const kind = medalForSubmission(assessment);
+     const passed = new Map(passedAssessmentWords(assessment).map(w=>[w.id,w.term]));
++    const medal = {kind,earnedAt,testId:assessment.id,revision:assessment.revision};
+     let awarded = 0;
+     const next = words.map(w=>{
+-        if (!kind || passed.get(w.id) !== w.term || w.medals?.some(m=>m.kind===kind)) return w;
++        if (!kind || passed.get(w.id) !== w.term || hasMedalAward(w.medals, medal)) return w;
+         awarded++;
+-        return {...w,medals:[...(w.medals||[]),{kind,earnedAt,testId:assessment.id,revision:assessment.revision}]};
++        return {...w,medals:[...(w.medals||[]),medal]};
+     });
+     return {words:awarded?next:words,awarded};
+ }
+diff --git a/src/services/backup-format.md b/src/services/backup-format.md
+index 96f14f9..c97fe41 100644
+--- a/src/services/backup-format.md
++++ b/src/services/backup-format.md
+@@ -18,3 +18,5 @@ Import validates before writing, creates a before-import backup, replaces data i
+ Learning data import defaults to **Add new words only**, which appends dictionary entries and their medals while skipping matching terms (case and whitespace insensitive). Existing entries, history, tests, courses, assessments, saved progress and settings remain unchanged. Choose **Replace learning data** for a complete restore. Both modes create a learning-data backup before writing.
+ 
+ Tests: `node --test tests/full-backup.test.mjs` and existing compatibility tests. Browser smoke test: export learning data and settings separately, import into a separate test origin, verify both study languages, saved tests, progress, courses, assessments and preferences, and verify that the before-import files can restore the prior data.
++
++Medals are stored as individual award records (`kind`, `earnedAt`, `testId`, `revision`). Multiple awards of the same kind are valid when they come from different test identities or revisions. Repeated records of the same award are rejected. Existing single-award backups are still valid.
+diff --git a/src/services/goldMastery.js b/src/services/goldMastery.js
+index 19056fe..b5f1e66 100644
+--- a/src/services/goldMastery.js
++++ b/src/services/goldMastery.js
+@@ -32,11 +32,34 @@ export function freshGoldQueue(original, gold) {
+       (next.q.autoMechanic !== 'standard' || next.q.distractors.length === 3);
+   });
+ }
++// Each award has its own identity. Replaying a write must not create another
++// medal, but a different successful test (or revision) can earn the same kind.
++const awardKey = medal => JSON.stringify([medal.kind, medal.testId, medal.revision]);
++export const hasMedalAward = (medals, award) => (medals || []).some(m => awardKey(m) === awardKey(award));
+ export function validMedals(medals) {
+-  return medals === undefined || (Array.isArray(medals) && medals.length <= MEDAL_TYPES.length &&
+-    new Set(medals.map(m => m?.kind)).size === medals.length && medals.every(m => m &&
+-      MEDAL_TYPES.some(type => type.kind === m.kind) && date(m.earnedAt) && typeof m.testId === 'string' && !!m.testId &&
+-      Number.isSafeInteger(m.revision) && m.revision > 0));
++  return medals === undefined || (Array.isArray(medals) && medals.every(m => m &&
++    MEDAL_TYPES.some(type => type.kind === m.kind) && date(m.earnedAt) && typeof m.testId === 'string' && !!m.testId &&
++    Number.isSafeInteger(m.revision) && m.revision > 0) &&
++    new Set(medals.map(awardKey)).size === medals.length);
++}
++// Show one tile per kind, ordered by the most recent award of that kind.
++// Counts include every distinct award; old backups with one per kind still work.
++export function summarizeMedals(medals) {
++  const groups = new Map(), seen = new Set();
++  for (const [index, medal] of (Array.isArray(medals) ? medals : []).entries()) {
++    if (!medal || !MEDAL_TYPES.some(type => type.kind === medal.kind) || !date(medal.earnedAt)) continue;
++    const key = awardKey(medal);
++    if (seen.has(key)) continue;
++    seen.add(key);
++    const time = Date.parse(medal.earnedAt), group = groups.get(medal.kind);
++    if (!group) groups.set(medal.kind, {kind:medal.kind, count:1, earnedAt:medal.earnedAt, time, index});
++    else {
++      group.count++;
++      if (time >= group.time) Object.assign(group, {earnedAt:medal.earnedAt, time, index});
++    }
++  }
++  return [...groups.values()].sort((a,b) => b.time - a.time || b.index - a.index)
++    .map(({time,index,...group}) => group);
+ }
+ const parts = ['verb','noun','adjective','adverb','pronoun','preposition','conjunction','determiner','numeral','interjection','phrase','other'];
+ // Only invoked by the atomic attempt transaction after validating Gold success.
+@@ -55,7 +78,7 @@ export function awardWordMedals(words, test, earnedAt) {
+         existing = next[index] = {...existing, intendedMeaning: source.intendedMeaning};
+         meaningChanged = true;
+       }
+-      if (existing.medals?.some(m => m.kind === kind)) continue;
++      if (hasMedalAward(existing.medals, medal)) continue;
+       next[index] = {...existing, medals:[...(existing.medals || []), medal]};
+     } else {
+       let id = `ai-word:${test.id}:${i}`;
+diff --git a/src/styles.css b/src/styles.css
+index 77ff60e..c47e499 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -1798,6 +1798,74 @@ nav {
+ }
+ 
+ 
++/* Dictionary medal collection: compact, individually raised tiles. */
++#dictionary .dictionary-compact-row .dictionary-medal-list {
++  grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
++  gap: 10px;
++  padding: 12px;
++}
++#dictionary .dictionary-medal-list > .hint { grid-column: 1 / -1; margin: 0; }
++#dictionary .dictionary-medal-tile {
++  --medal-tile-top: #fff9e8;
++  --medal-tile-bottom: #f7e9c5;
++  --medal-tile-edge: #d9c18a;
++  --medal-tile-ink: #79551a;
++  display: flex;
++  flex-direction: column;
++  align-items: center;
++  justify-content: center;
++  gap: 10px;
++  min-width: 0;
++  min-height: 100px;
++  padding: 15px 8px 10px;
++  border: 1px solid var(--medal-tile-edge);
++  border-radius: 10px;
++  background: linear-gradient(160deg, var(--medal-tile-top), var(--medal-tile-bottom));
++  box-shadow: inset 0 2px 0 #ffffff9e, 0 3px 0 var(--medal-tile-edge);
++  color: var(--medal-tile-ink);
++  text-align: center;
++}
++#dictionary .dictionary-medal-tile-written {
++  --medal-tile-top: #fbf5ff; --medal-tile-bottom: #eae0f5;
++  --medal-tile-edge: #c5b0de; --medal-tile-ink: #684890;
++}
++#dictionary .dictionary-medal-tile-assessment {
++  --medal-tile-top: #effbf6; --medal-tile-bottom: #d6efe6;
++  --medal-tile-edge: #a4cdbf; --medal-tile-ink: #17695c;
++}
++#dictionary .dictionary-medal-tile-platinum {
++  --medal-tile-top: #f7fafc; --medal-tile-bottom: #e2e9ee;
++  --medal-tile-edge: #b6c4ce; --medal-tile-ink: #506778;
++}
++#dictionary .dictionary-medal-tile-diamond {
++  --medal-tile-top: #f3f8ff; --medal-tile-bottom: #dceaf8;
++  --medal-tile-edge: #aac3df; --medal-tile-ink: #3d6baf;
++}
++#dictionary .dictionary-medal-tile strong { font-size: 13px; line-height: 1.25; overflow-wrap: anywhere; }
++#dictionary .dictionary-medal-tile .word-medal { transform: scale(1.15); }
++#dictionary .dictionary-word-stats .word-medal { margin: 4px 8px 0 0; }
++#dictionary .dictionary-medal-count {
++  position: absolute;
++  top: -6px;
++  right: -9px;
++  z-index: 1;
++  min-width: 19px;
++  padding: 2px 4px;
++  border: 1px solid #fff;
++  border-radius: 999px;
++  background: #293d45;
++  color: #fff;
++  font-size: 10px;
++  font-weight: 800;
++  line-height: 1.1;
++  white-space: nowrap;
++  text-align: center;
++  font-variant-numeric: tabular-nums;
++}
++@media (max-width: 420px) {
++  #dictionary .dictionary-compact-row .dictionary-medal-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++}
++
+ /* History replay is independent of deleting an attempt. */
+ .history-retake {
+   color: #087d73;
+diff --git a/tests/dictionary-medal-awards.test.mjs b/tests/dictionary-medal-awards.test.mjs
+new file mode 100644
+index 0000000..15cb00a
+--- /dev/null
++++ b/tests/dictionary-medal-awards.test.mjs
+@@ -0,0 +1,25 @@
++import {test} from 'node:test';
++import assert from 'node:assert/strict';
++import {summarizeMedals,validMedals} from '../src/services/goldMastery.js';
++import {validateBackup} from '../src/services/backup.js';
++
++const award=(kind,testId,day,revision=1)=>({kind,testId,revision,earnedAt:`2026-12-${String(day).padStart(2,'0')}T12:00:00Z`});
++test('medal summaries count all distinct awards and sort by newest award per kind',()=>{
++  const medals=[award('standard','a',12),award('written','b',8),award('standard','c',2),award('assessment','d',11),award('diamond','e',10),award('written','f',9),award('platinum','g',1),award('standard','h',3)];
++  const snapshot=structuredClone(medals);
++  assert.deepEqual(summarizeMedals(medals).map(({kind,count})=>[kind,count]),[['standard',3],['assessment',1],['diamond',1],['written',2],['platinum',1]]);
++  assert.deepEqual(medals,snapshot);
++  assert.deepEqual(summarizeMedals(undefined),[]);
++  assert.deepEqual(summarizeMedals([medals[0],medals[0]]).map(m=>m.count),[1]);
++});
++test('backup permits repeated medal kinds but rejects repeated award identities',()=>{
++  const medals=Array.from({length:8},(_,i)=>award('standard',`test-${i}`,i+1));
++  medals.push(award('standard','test-0',10,2));
++  assert.equal(validMedals(medals),true);
++  assert.equal(validMedals([...medals,{...medals[0],earnedAt:medals[1].earnedAt}]),false);
++  const word={id:'w',term:'resilient',tags:[],partOfSpeech:'adjective',questions:[],medals};
++  const backup={format:'language-trainer-data',version:1,exportedAt:medals[0].earnedAt,languages:{en:{words:[word],testHistory:[]},de:{words:[],testHistory:[]}}};
++  assert.deepEqual(validateBackup(JSON.parse(JSON.stringify(backup))).languages.en.words[0].medals,medals);
++  backup.languages.en.words[0].medals.push(medals[0]);
++  assert.throws(()=>validateBackup(backup));
++});
+diff --git a/tests/dictionary-simplification.test.mjs b/tests/dictionary-simplification.test.mjs
+index 2868718..2446d24 100644
+--- a/tests/dictionary-simplification.test.mjs
++++ b/tests/dictionary-simplification.test.mjs
+@@ -6,7 +6,7 @@ import vm from 'node:vm';
+ import { makeAIRequest, makeAIQueue, buildAIPrompt } from '../src/services/aiTraining.js';
+ import { validateBackup } from '../src/services/backup.js';
+ import * as types from '../src/services/questionTypes.js';
+-import { MEDAL_TYPES } from '../src/services/goldMastery.js';
++import { MEDAL_TYPES, summarizeMedals } from '../src/services/goldMastery.js';
+ 
+ const date = '2026-12-10T12:00:00.000Z';
+ const photo = 'data:image/png;base64,iVBORw0KGgo=';
+@@ -60,7 +60,7 @@ test('deleted editor controls and handlers are absent from the active code', ()
+ test('real dictionary render supports term search, tag filtering, medal-only details and retained open cards', () => {
+   const node = (tag, text = '', cls = '') => ({ tag, text, cls, value: '', dataset: {}, children: [], classList: { add() {} }, setAttribute(key,value) { this[key]=value; }, append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; }, querySelectorAll() { return this.children.flatMap(n => n.children).filter(n => n.tag === 'details' && n.open); } });
+   const nodes = new Map(['wordList', 'dictionaryTag', 'dictionarySearch', 'clearDictionarySearch', 'count', 'empty'].map(id => [id, node('div')]));
+-  const context = vm.createContext({ uiText, uiLocale,  $: id => nodes.get(id), words: [legacyWord, {...newWord(),medals:[{kind:'standard',earnedAt:date,testId:'retired',revision:1},{kind:'written',earnedAt:date,testId:'another',revision:1}]}], window:{languageTrainerMedals:MEDAL_TYPES}, element: node, document: { createElement: node },
++  const context = vm.createContext({ uiText, uiLocale,  $: id => nodes.get(id), words: [legacyWord, {...newWord(),medals:[{kind:'standard',earnedAt:date,testId:'retired',revision:1},{kind:'written',earnedAt:date,testId:'another',revision:1},{kind:'assessment',earnedAt:date,testId:'assessment',revision:1},{kind:'diamond',earnedAt:date,testId:'legacy',revision:1},{kind:'standard',earnedAt:'2026-12-11T12:00:00Z',testId:'newer',revision:1}]}], window:{languageTrainerMedals:MEDAL_TYPES,languageTrainerSummarizeMedals:summarizeMedals}, element: node, document: { createElement: node },
+     renderDictionaryTags() {}, cleanPartOfSpeech: v => v, partOfSpeechOptions: () => [['verb','Verb'], ['noun','Nomen']], creationDate: v => v, dateText: String,
+     iconButton: (name) => node('button', name) });
+   vm.runInContext(section('function renderWordMedal (', 'function clearWordSearch ()'), context);
+@@ -73,9 +73,13 @@ test('real dictionary render supports term search, tag filtering, medal-only det
+   nodes.get('dictionaryTag').value = ''; nodes.get('dictionarySearch').value = 'HAUS'; context.render();
+   assert.equal(nodes.get('wordList').children[0].children[0].dataset.wordId, 'new-word');
+   const medals = nodes.get('wordList').children[0].children[0].children[1].children;
+-  assert.deepEqual(medals.map(n=>n.children[1].text), ['Standard Gold','Written Gold']);
++  assert.deepEqual(medals.map(n=>n.children[1].text), ['Standard Gold','Diamond','Assessment Medal','Written Gold']);
+   assert.ok(medals.every(n=>n.children[0].cls.includes('word-medal')));
+-  assert.ok(medals.every(n=>n.children.length===2));
++  assert.ok(medals.every(n=>n.children.length===2 && n.cls.includes('dictionary-medal-tile')));
++  const header = nodes.get('wordList').children[0].children[0].children[0].children[1].children;
++  assert.deepEqual(header.map(n=>n['aria-label']), ['Standard Gold ×2','Diamond','Assessment Medal']);
++  assert.equal(header[0].children[1].text, '×2');
++  assert.equal(medals[0].children[0].children[1].text, '×2');
+   nodes.get('dictionarySearch').value = 'missing'; context.render(); assert.equal(nodes.get('empty').hidden, false);
+ });
+ 
+diff --git a/tests/saved-ai-tests.test.mjs b/tests/saved-ai-tests.test.mjs
+index 8302e83..e5d5d9c 100644
+--- a/tests/saved-ai-tests.test.mjs
++++ b/tests/saved-ai-tests.test.mjs
+@@ -46,7 +46,7 @@ test('Gold requires the saved new questions and perfect full result; wrong, yell
+   assert.equal(earned.libraryToWrite[0].deleted,true);assert.equal(earned.libraryToWrite[0].queue,undefined);assert.equal(earned.libraryToWrite[0].gold.queue,undefined);
+   assert.equal(planSavedAttempt(earned.history,earned.words,goldRecord('3'),'de',earned.libraryToWrite).mastered,false);
+ });
+-test('medals preserve existing metadata and context, with no duplicate words or medals',()=>{
++test('medals preserve existing metadata and context, with no duplicate words or award events',()=>{
+   const old=[{id:'old',term:'In Betracht ziehen',tags:['existing'],partOfSpeech:'phrase',createdAt:date,questions:[{type:'definition',prompt:'old',answers:['old'],note:''}]}];
+   const result=awardWordMedals(old,testBase,date);
+   assert.equal(result.added,0); assert.equal(result.awarded,1); assert.equal(result.words.length,1);
+@@ -54,6 +54,9 @@ test('medals preserve existing metadata and context, with no duplicate words or
+   assert.deepEqual(result.words[0].questions,old[0].questions);
+   assert.equal(result.words[0].medals[0].testId,'test-1');
+   assert.equal(awardWordMedals(result.words,testBase,date).changed,false);
++  const repeat=awardWordMedals(result.words,{...testBase,id:'test-2'},date);
++  assert.equal(repeat.awarded,1); assert.equal(repeat.words[0].medals.length,2);
++  assert.equal(awardWordMedals(repeat.words,{...testBase,id:'test-2'},date).changed,false);
+   const standard={...testBase,queue:queue.map(w=>({...w,q:{...w.q,autoMechanic:'tiles'}}))};
+   const both=awardWordMedals(result.words,standard,date);
+   assert.equal(both.words.length,1);assert.deepEqual(both.words[0].medals.map(m=>m.kind),['written','standard']);
+diff --git a/tests/timed-assessments.test.mjs b/tests/timed-assessments.test.mjs
+index a40adcb..acd0426 100644
+--- a/tests/timed-assessments.test.mjs
++++ b/tests/timed-assessments.test.mjs
+@@ -103,6 +103,15 @@ test('partial submissions award only passed words; invented grades for blank res
+   assert.equal(a.status,'graded');assert.deepEqual(passedAssessmentWords(a).map(w=>w.id),s.material.items[0].wordIds);
+   const result=awardAssessmentMedals(words,a,stamp);assert.equal(result.awarded,1);assert.equal(result.words.find(w=>w.id===s.wordIds[0]).medals.at(-1).kind,'assessment');assert.equal(awardAssessmentMedals(result.words,a,stamp).awarded,0);
+ });
++test('a different passed assessment earns another medal of the same kind',()=>{
++  const base=gradeAll(updateAssessment(answerAll(start()),{kind:'submit',now:time+1000}));
++  const first=awardAssessmentMedals(words,base,stamp);
++  const second=awardAssessmentMedals(first.words,{...base,id:'another-assessment'},stamp);
++  assert.equal(second.awarded,first.awarded);
++  assert.equal(second.words.find(w=>w.id===base.words[0].id).medals.filter(m=>m.kind==='assessment').length,2);
++  assert.ok(second.words.every(w=>validMedals(w.medals)));
++  assert.equal(awardAssessmentMedals(second.words,{...base,id:'another-assessment'},stamp).awarded,0);
++});
+ test('individual word grades in grouped tasks cannot include foreign IDs',()=>{
+   const a=answerAll(start()),index=a.sections.length-1,s=a.sections[index],ids=s.wordIds;
+   assert.equal(validGrades([{points:1,feedback:'Partial.',passedWordIds:['foreign']}],s,true),false);

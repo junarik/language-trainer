@@ -1,16 +1,21 @@
 import PausedTraining from "../components/training/PausedTraining.jsx";
 import { uiText } from "../i18n/index.js";
+import { createPortal } from 'react-dom';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AI_TYPES, AI_MODES, AI_MAX_IMPORT_BYTES, makeAIRequest, buildAIPrompt, parseAIExercises } from '../services/aiTraining.js';
+import { AI_TYPES, AI_MODES, AI_MAX_WORDS, AI_MAX_IMPORT_BYTES, makeDictionaryTrainingRequest, buildAIPrompt, parseAIExercises } from '../services/aiTraining.js';
 import './AITraining.css';
-import { chatgptStatus, watchConnection, generateWithChatGPT, extractWordsWithChatGPT } from '../services/chatgptConnection.js';
+import { chatgptStatus, watchConnection, startGenerationJob, cancelGenerationJob, acknowledgeGenerationJob, connectionMessage, extractWordsWithChatGPT } from '../services/chatgptConnection.js';
+import { startVisualGenerationJob } from '../services/chatgptConnection.js';
 import TrainingPresetGrid from '../components/training/TrainingPresetGrid.jsx';
 import TrainingWordSource from '../components/training/TrainingWordSource.jsx';
+import TrainingPresetSettings from '../components/training/TrainingPresetSettings.jsx';
 import { parseManualTrainingWords, makeManualTrainingRequest } from '../services/manualTrainingWords.js';
 import { readWordImage, mergeExtractedWords, wordImageIssueMessage } from '../services/wordImageImport.js';
-import { readPresets, presetRequestOptions } from '../services/trainingPresets.js';
+import { readPresets, savePreset, normalizePreset, presetRequestOptions } from '../services/trainingPresets.js';
 import '../components/training/training-presets.css';
 import '../components/training/training-generation.css';
+import { readStudyLanguage } from '../services/studyLanguage.js';
+import { readPendingGeneration, persistPendingGeneration, clearPendingGeneration, followGeneration, waitForPoll } from '../services/generationManager.js';
 
 // Keep only metadata in React state; large photo blobs are never retained by this page.
 function metadata(data) {
@@ -24,13 +29,17 @@ export default function AITraining() {
   const [hasPaused, setHasPaused] = useState(false);
   const [source, setSource] = useState(null);
   const [configs, setConfigs] = useState(readPresets);
-  const [wordSource, setWordSource] = useState('dictionary');
+  const [wordSource, setWordSource] = useState('manual');
+  const [dictionaryCount, setDictionaryCount] = useState(() => String(configs.new.count));
+  const [settingsError, setSettingsError] = useState('');
   const [dictionaryParts, setDictionaryParts] = useState([]);
   const [manualDraft, setManualDraft] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const [photoNotice, setPhotoNotice] = useState('');
   const manual = wordSource === 'manual';
+  const validDictionaryCount = dictionaryCount.trim() !== '' && Number.isInteger(Number(dictionaryCount))
+    && Number(dictionaryCount) >= 1 && Number(dictionaryCount) <= AI_MAX_WORDS;
   const manualInput = useMemo(() => {
     try { return { words: parseManualTrainingWords(manualDraft), error: '' }; }
     catch (err) { return { words: [], error: err.message }; }
@@ -47,6 +56,7 @@ export default function AITraining() {
   const requestRef = useRef(null);
   const busyRef = useRef(false);
   const generationRef = useRef(null);
+  const [readyTest, setReadyTest] = useState(null);
   useEffect(() => {
     let alive = true, sequence = 0;
     const refresh = async () => {
@@ -54,11 +64,22 @@ export default function AITraining() {
       try { const data = await window.languageTrainer.aiTrainingSource(); if (alive && token === sequence) setSource(metadata(data)); }
       catch (err) { if (alive && token === sequence) {setSource(null);setError(err.message);} }
     };
-    const onTab = event => { const selected = event.detail === 'aiTraining' && !window.languageTrainer?.aiRunActive(); if (event.detail !== 'aiTraining' && generationRef.current) cancelGeneration(); setActive(selected); setHasPaused(!!window.languageTrainer?.hasPausedAI()); if (selected) {setConfigs(readPresets());refresh();} else sequence++; };
+    const onTab = event => { const selected = event.detail === 'aiTraining' && !window.languageTrainer?.aiRunActive(); setActive(selected); setHasPaused(!!window.languageTrainer?.hasPausedAI()); if (selected) {const saved = readPresets();setConfigs(saved);setDictionaryCount(String(saved.new.count));refresh();} else sequence++; };
     window.addEventListener('trainer:tab', onTab);
     // The legacy runtime restores a saved tab after initialization.
     if (!document.getElementById('aiTraining')?.hidden) {setActive(true);setHasPaused(!!window.languageTrainer?.hasPausedAI());refresh();}
     return () => {alive = false;generationRef.current?.abort();generationRef.current = null;window.removeEventListener('trainer:tab', onTab);};
+  }, []);
+  useEffect(() => {
+    const job = readPendingGeneration(readStudyLanguage());
+    if (!job) return;
+    const controller = new AbortController();
+    controller.job = job;
+    generationRef.current = controller;
+    busyRef.current = true;setBusy(true);setAutomatic(true);
+    requestRef.current = job.request;setRequest(job.request);
+    setGeneration({id:job.presetId, phase:'loading'});
+    finishGeneration(job, controller, false);
   }, []);
   const prompt = useMemo(() => request ? buildAIPrompt(request) : '', [request]);
   useEffect(() => { if (request && !automatic) document.getElementById('aiTraining')?.scrollIntoView?.({ block: 'start' }); }, [request, automatic]);
@@ -66,9 +87,18 @@ export default function AITraining() {
   function clearRequest() {
     requestRef.current = null;setRequest(null);resetImport();
   }
-  function cancelGeneration() {
+  async function cancelGeneration() {
     const controller = generationRef.current;
-    if (!controller) return;
+    if (!controller || controller.committing || controller.cancelling) return;
+    // Do not report cancellation until the server confirms it. If offline,
+    // keep the job recoverable and let the user try Cancel again.
+    if (controller.job) {
+      controller.cancelling = true;
+      try { await cancelGenerationJob(controller.job.id); }
+      catch (err) { controller.cancelling = false;setError(err.message);return; }
+      if (generationRef.current !== controller) return;
+      clearPendingGeneration(controller.job);
+    }
     generationRef.current = null;controller.abort();
     busyRef.current = false;setBusy(false);setGeneration(null);clearRequest();
   }
@@ -76,22 +106,100 @@ export default function AITraining() {
     if (busyRef.current || !requestRef.current) return;
     setGeneration(null);setAutomatic(false);resetImport();
   }
+  function failGeneration(controller, presetId, err) {
+    if (generationRef.current !== controller || controller.signal.aborted) return;
+    if (controller.job) {
+      clearPendingGeneration(controller.job);
+      acknowledgeGenerationJob(controller.job.id).catch(()=>{});
+    }
+    setGeneration({id:presetId, phase:'error', message:err.message, canUseManual:!!requestRef.current});
+  }
+  function releaseGeneration(controller) {
+    if (generationRef.current === controller) {
+      generationRef.current = null;busyRef.current = false;setBusy(false);
+    }
+  }
+  async function finishGeneration(job, controller, autoStart) {
+    const current = () => generationRef.current === controller && !controller.signal.aborted;
+    try {
+      const result = await followGeneration(job.id,controller.signal,{
+        onReconnect:()=>{if(current())setGeneration({id:job.presetId,phase:'loading',message:uiText('Waiting for the local server…')});}
+      });
+      if (!current()) return;
+      while (controller.cancelling) await waitForPoll(controller.signal, 100);
+      if (result.phase === 'cancelled') { clearPendingGeneration(job);clearRequest();setGeneration(null);return; }
+      if (result.phase === 'missing') throw Error(uiText('Generation is no longer available on the local server. Start a new test.'));
+      if (result.phase !== 'ready') throw Error(connectionMessage(result.error));
+      parseAIExercises(result.text,job.request);
+      // A reload can occur before IndexedDB has been opened. Keep the result
+      // on the server until it has been saved successfully in My Tests.
+      let id;
+      for (;;) {
+        if (!current()) return;
+        while (controller.cancelling) await waitForPoll(controller.signal,100);
+        controller.committing = true;
+        setGeneration({id:job.presetId, phase:'loading', saving:true});
+        try { id = await window.languageTrainer.saveGeneratedAI(job.request,result.text);break; }
+        catch (err) {
+          controller.committing = false;
+          if (!current()) return;
+          setGeneration({id:job.presetId, phase:'loading', message:err.message});
+          await waitForPoll(controller.signal,2000);
+        }
+      }
+      if (!current()) return;
+      clearPendingGeneration(job);
+      acknowledgeGenerationJob(job.id).catch(()=>{});
+      clearRequest();setGeneration(null);
+      let started = false;
+      if (autoStart) {try {started = window.languageTrainer.startGeneratedAI(id);} catch { /* the test is already saved */ }}
+      if (!started) setReadyTest(id);
+    } catch (err) { if (current()) failGeneration(controller,job.presetId,err); }
+    finally { releaseGeneration(controller); }
+  }
+  function updatePreferences(id, changes) {
+    try {
+      savePreset(id, changes);
+      setConfigs(readPresets());
+      setSettingsError('');
+      return true;
+    } catch {
+      setSettingsError(uiText('Could not save settings in this browser.'));
+      return false;
+    }
+  }
+  function updateDictionaryCount(value) {
+    setDictionaryCount(value);
+    const count = Number(value);
+    if (value.trim() && Number.isInteger(count) && count >= 1 && count <= AI_MAX_WORDS) {
+      if (!updatePreferences('new', { count })) setDictionaryCount(String(configs.new.count));
+    }
+  }
+  function resetDictionarySelection() {
+    const { count, period } = normalizePreset('new');
+    if (updatePreferences('new', { count, period })) {
+      setDictionaryCount(String(count));
+      setDictionaryParts([]);
+    }
+  }
   async function generate(presetId) {
-    if (busyRef.current || window.languageTrainer?.hasPausedAI() || !source || (manual && (manualInput.error || !manualInput.words.length))) return;
+    if (busyRef.current || window.languageTrainer?.hasPausedAI() || !source || (!manual && !validDictionaryCount) || (manual && (manualInput.error || !manualInput.words.length))) return;
     if (request && !automatic && !confirm(uiText("Create a new selection? The current prompt and imported exercises will be replaced."))) return;
+    const existing = readPendingGeneration(source.language);
+    if (existing) {setError(uiText('A generation is already pending. Reload this page to recover it.'));return;}
     const controller = new AbortController();
     generationRef.current = controller;
     const current = () => generationRef.current === controller && !controller.signal.aborted;
-    busyRef.current = true;setBusy(true);setAutomatic(true);clearRequest();
+    busyRef.current = true;setBusy(true);setAutomatic(true);clearRequest();setReadyTest(null);
     setGeneration({id:presetId, phase:'loading'});
     try {
       const data = await window.languageTrainer.aiTrainingSource();
       if (!current()) return;
       setSource(metadata(data));
-      const latest = readPresets();setConfigs(latest);
-      const config = presetRequestOptions(presetId, latest[presetId], dictionaryParts);
+      // Use the exact preferences displayed when Start practice was clicked.
+      const config = presetRequestOptions(presetId, configs[presetId], dictionaryParts);
       const options = {...config,language:data.language,requestId:globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`};
-      const next = manual ? makeManualTrainingRequest(manualInput.words, options) : makeAIRequest(data.words, options);
+      const next = manual ? makeManualTrainingRequest(manualInput.words, options) : makeDictionaryTrainingRequest(data.words, options);
       requestRef.current = next;setRequest(next);
       const state=await chatgptStatus(controller.signal);
       if (!current()) return;
@@ -100,19 +208,24 @@ export default function AITraining() {
         if (connection.connected) throw Error(uiText('Connect ChatGPT in Settings first.'));
         setAutomatic(false);setGeneration(null);return;
       }
-      const value=await generateWithChatGPT(buildAIPrompt(next),state.activeId,controller.signal);
+      const job = {id:next.requestId,presetId,request:next};
+      persistPendingGeneration(job);
+      controller.job = job;
+      try {
+        if (presetId === 'illustration') await startVisualGenerationJob(next,state.activeId,controller.signal);
+        else await startGenerationJob(job.id,buildAIPrompt(next),state.activeId,controller.signal);
+      }
+      catch (err) {
+        if (!current()) return;
+        // The submission response may have been lost. Check the original ID
+        // instead of sending a second potentially billable generation.
+        const result = await followGeneration(job.id,controller.signal);
+        if (result.phase === 'missing') throw err;
+      }
       if (!current()) return;
-      parseAIExercises(value,next);
-      if (document.getElementById('aiTraining')?.hidden) {cancelGeneration();return;}
-      // Starting the round owns persistence and validation. No ready screen,
-      // duplicate start button or stale generated request remains afterward.
-      await window.languageTrainer.startAI(next,value);
-      clearRequest();setGeneration(null);
-    } catch (err) {
-      if (current()) setGeneration({id:presetId, phase:'error', message:err.message, canUseManual:!!requestRef.current});
-    } finally {
-      if (current()) {generationRef.current = null;busyRef.current = false;setBusy(false);}
-    }
+      await finishGeneration(job,controller,true);
+    } catch (err) { if (current()) failGeneration(controller,presetId,err); }
+    finally { releaseGeneration(controller); }
   }
   async function importWordImage(file) {
     if (!file || busyRef.current || !manual || !source) return;
@@ -132,7 +245,14 @@ export default function AITraining() {
         const notice = result.added
           ? uiText('Added {0} words from the image. Review and edit the list before starting.', result.added)
           : uiText('All recognized words are already in your list.');
-        setPhotoNotice([notice, diagnostic].filter(Boolean).join(' '));
+        const meaningsNotice = result.meaningsAdded
+          ? uiText('Added meaning or context to {0} words. Review the imported meanings before starting.', result.meaningsAdded)
+          : '';
+        const conflictNotice = result.conflicts.length
+          ? uiText('Different meanings were not applied automatically. Review and edit if needed: {0}',
+            result.conflicts.map(({ word, intendedMeaning }) => `${word}: ${intendedMeaning}`).join('; '))
+          : '';
+        setPhotoNotice([notice, diagnostic, meaningsNotice, conflictNotice].filter(Boolean).join(' '));
       }
     } catch (err) {setPhotoError(err.message);}
     finally {busyRef.current = false;setPhotoBusy(false);}
@@ -163,7 +283,14 @@ export default function AITraining() {
     catch (err) {setError(err.message);}
     finally {busyRef.current = false;setBusy(false);}
   }
+  const generationTarget = document.getElementById('globalGenerationStatus');
+  const openReady = () => {if (readyTest) window.languageTrainer.openLibraryTest(readyTest);setReadyTest(null);};
   return <section id="aiTraining" role="tabpanel" aria-labelledby="aiTrainingTab" hidden={!active}>
+    {generationTarget && (generation || readyTest) && createPortal(
+      <div className="global-generation-status lt-core-ui" role="status">
+        {readyTest ? <><button type="button" onClick={openReady}>{uiText('AI test ready · My Tests')} →</button><button type="button" aria-label={uiText('Dismiss')} onClick={()=>setReadyTest(null)}>×</button></> :
+          <button type="button" onClick={()=>window.languageTrainer.showTab('aiTraining')}>{uiText(generation.phase === 'error' ? 'AI generation needs attention' : generation.saving ? 'Saving generated test…' : 'Generating AI test…')} →</button>}
+      </div>, generationTarget)}
     <>
       <PausedTraining prefix="training" />
       {error && <p className="bad ai-message" role="alert">{error}</p>}{notice && <p className="ai-message" role="status">{notice}</p>}
@@ -183,8 +310,13 @@ export default function AITraining() {
           connected={connection.connected} onConnect={()=>window.languageTrainer.showTab('settings')}
           source={source} configs={configs} dictionaryParts={dictionaryParts} busy={busy || photoBusy || hasPaused} onGenerate={generate}
           generation={generation} onCancel={cancelGeneration} onManual={useManualGeneration}
-          onSettings={() => {window.languageTrainer.showTab('trainingSettings');document.getElementById('trainingSettings')?.scrollIntoView?.({block:'start'});}}>
+          selectionInvalid={!manual && !validDictionaryCount}>
+          {settingsError && <p className="bad" role="alert">{settingsError}</p>}
           <TrainingWordSource mode={wordSource} onMode={setWordSource} draft={manualDraft}
+            dictionarySettings={<TrainingPresetSettings count={dictionaryCount} validCount={validDictionaryCount}
+              period={configs.new.period} onCount={updateDictionaryCount}
+              onPeriod={period => updatePreferences('new', { period })} onReset={resetDictionarySelection}
+              busy={busy || photoBusy} />}
             dictionaryParts={dictionaryParts} onDictionaryParts={setDictionaryParts}
             onDraft={setManualDraft} count={manualInput.words.length} error={manualInput.error}
             busy={busy || photoBusy} language={source?.language}

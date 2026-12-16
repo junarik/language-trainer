@@ -161,10 +161,7 @@ const examples = [
   ]
 ]
 function validPhoto (value) {
-  return (
-    typeof value === 'string' &&
-    /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value)
-  )
+  return questionPhotos({ type: 'photo', photo: value }).length === 1
 }
 function creationDate (value) {
   if (typeof value !== 'string' || !value.trim()) return null
@@ -389,6 +386,7 @@ function upgrade (w, enrich) {
     questions: qs,
     ...(Array.isArray(w.medals) ? {medals:w.medals} : {}),
     ...(typeof w.extraInfo === 'string' ? { extraInfo: w.extraInfo } : {}),
+    ...(typeof w.intendedMeaning === 'string' && w.intendedMeaning.trim() ? { intendedMeaning: w.intendedMeaning } : {}),
     ...(typeof w.partOfSpeech === 'string' ? { partOfSpeech: cleanPartOfSpeech(w.partOfSpeech) } : {}),
     createdAt: creationDate(w.createdAt),
     tags: Array.isArray(w.tags)
@@ -886,13 +884,64 @@ function photoPreview (q) {
 // The dictionary is an achievement collection, not a second test library.
 function renderWordMedal (medal) {
   const type = window.languageTrainerMedals.find(type => type.kind === medal.kind)
-  const label = uiText(type.label)
+  const count = medal.count || 1
+  const label = uiText(type.label) + (count > 1 ? ` ×${count}` : '')
   const mark = element('span', '', 'word-medal word-medal-' + medal.kind)
   mark.setAttribute('role','img')
-  mark.setAttribute('aria-label',label)
-  mark.title = label
+  const description = label + ' — ' + uiText(count > 1 ? 'Last earned:' : 'Earned:') + ' ' + new Date(medal.earnedAt).toLocaleDateString(uiLocale, { year: 'numeric', month: '2-digit', day: '2-digit' })
+  mark.setAttribute('aria-label',description)
+  mark.title = description
   mark.append(element('span', type.symbol, 'word-medal-face'))
+  if (count > 1) {
+    const badge = element('span', `×${count}`, 'dictionary-medal-count')
+    badge.setAttribute('aria-hidden', 'true')
+    mark.append(badge)
+  }
   return mark
+}
+// Pagination is presentation state only; the complete dictionary remains in words.
+let dictionaryPage = 1
+let dictionaryPreviousFilter = '', dictionaryPreviousQuery = ''
+function dictionaryPageNumbers (page, total) {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
+  const start = Math.max(2, Math.min(page - 1, total - 4))
+  const end = Math.min(total - 1, Math.max(page + 1, 5))
+  return [1, ...Array.from({ length: end - start + 1 }, (_, i) => start + i), total]
+}
+function showDictionaryPage (page) {
+  dictionaryPage = page
+  render()
+  const heading = $('dictionaryHeading')
+  heading.focus({ preventScroll: true })
+  heading.scrollIntoView({ block: 'start' })
+}
+function renderDictionaryPagination (count, pageSize, totalPages) {
+  $('dictionaryPagination').hidden = count === 0
+  $('dictionaryPageRange').textContent = count
+    ? uiText("Showing {0}–{1} of {2} words", (dictionaryPage - 1) * pageSize + 1, Math.min(dictionaryPage * pageSize, count), count)
+    : ''
+  const buttons = $('dictionaryPageButtons')
+  buttons.replaceChildren()
+  if (totalPages <= 1) return
+  const previous = makeButton(uiText("Previous"), () => showDictionaryPage(dictionaryPage - 1))
+  previous.disabled = dictionaryPage === 1
+  buttons.append(previous)
+  let last = 0
+  for (const page of dictionaryPageNumbers(dictionaryPage, totalPages)) {
+    if (page > last + 1) {
+      const gap = element('span', '…', 'dictionary-page-gap')
+      gap.setAttribute('aria-hidden', 'true')
+      buttons.append(gap)
+    }
+    const button = makeButton(String(page), () => showDictionaryPage(page))
+    button.setAttribute('aria-label', uiText("Page {0}", page))
+    if (page === dictionaryPage) button.setAttribute('aria-current', 'page')
+    buttons.append(button)
+    last = page
+  }
+  const next = makeButton(uiText("Next"), () => showDictionaryPage(dictionaryPage + 1))
+  next.disabled = dictionaryPage === totalPages
+  buttons.append(next)
 }
 function render () {
   const openWords = new Set(
@@ -908,6 +957,14 @@ function render () {
       (!filter || (w.tags || []).includes(filter)) &&
       (!query || searchText(w.term).includes(query))
   )
+  if (filter !== dictionaryPreviousFilter || query !== dictionaryPreviousQuery) dictionaryPage = 1
+  dictionaryPreviousFilter = filter
+  dictionaryPreviousQuery = query
+  const pageSize = Number($('dictionaryPageSize').value) || 25
+  const totalPages = Math.max(1, Math.ceil(visible.length / pageSize))
+  dictionaryPage = Math.max(1, Math.min(dictionaryPage, totalPages))
+  const start = (dictionaryPage - 1) * pageSize
+  const pageWords = visible.slice(start, start + pageSize)
   $('clearDictionarySearch').hidden = !$('dictionarySearch').value
   $('count').textContent = `(${visible.length})`
   $('empty').hidden = visible.length > 0
@@ -917,10 +974,11 @@ function render () {
     ? uiText("No words with this tag.")
     : uiText("The dictionary is empty.")
   $('wordList').replaceChildren()
-  for (const w of visible) {
+  for (const w of pageWords) {
     const row = element('div', '', 'word'),
       term = element('span', '', 'dictionary-word-identity')
     term.append(element('strong', w.term))
+    if (w.intendedMeaning) term.append(element('span', w.intendedMeaning, 'hint'))
     const pos = cleanPartOfSpeech(w.partOfSpeech)
     if (pos) term.append(element('span', partOfSpeechOptions().find(option => option[0] === pos)[1], 'lt-pos-badge'))
     term.append(element('span', uiText("Created:") + " " +
@@ -936,16 +994,29 @@ function render () {
     details.open = openWords.has(w.id)
     const summary = element('summary')
     const summaryStats = element('span', '', 'dictionary-word-stats')
-    const medals = Array.isArray(w.medals) ? w.medals.filter(m => window.languageTrainerMedals.some(type => type.kind === m?.kind)) : []
-    for (const medal of medals) summaryStats.append(renderWordMedal(medal))
+    const medals = window.languageTrainerSummarizeMedals(w.medals)
+    for (const medal of medals.slice(0, 3)) summaryStats.append(renderWordMedal(medal))
     summary.append(term, summaryStats)
     const medalList = element('div', '', 'dictionary-medal-list')
     details.append(summary, medalList)
     if (!medals.length) medalList.append(element('p', uiText('No medals earned yet.'), 'hint'))
     for (const medal of medals) {
       const type = window.languageTrainerMedals.find(type => type.kind === medal.kind)
-      const detail = element('div', '', 'word-medal-detail')
-      detail.append(renderWordMedal(medal), element('strong', uiText(type.label)))
+      const detail = element('div', '', 'dictionary-medal-tile dictionary-medal-tile-' + medal.kind)
+      const dates = element('div', '', 'dictionary-medal-dates')
+      dates.append(element('span', uiText('Earned:'), 'dictionary-medal-date-label'))
+      const history = element('ul', '', 'dictionary-medal-date-history')
+      if (medal.earnedDates.length > 1) history.setAttribute('tabindex', '0')
+      history.setAttribute('aria-label', uiText('Award dates (newest first)'))
+      for (const earnedAt of medal.earnedDates) {
+        const item = element('li')
+        const stamp = element('time', new Date(earnedAt).toLocaleDateString(uiLocale, { year: 'numeric', month: '2-digit', day: '2-digit' }))
+        stamp.setAttribute('datetime', earnedAt)
+        item.append(stamp)
+        history.append(item)
+      }
+      dates.append(history)
+      detail.append(renderWordMedal(medal), element('strong', uiText(type.label)), dates)
       medalList.append(detail)
     }
     const actions = element('div', '', 'actions')
@@ -966,6 +1037,7 @@ function render () {
     row.append(details, actions)
     $('wordList').append(row)
   }
+  renderDictionaryPagination(visible.length, pageSize, totalPages)
 }
 function searchText (value) {
   return value.normalize('NFC').trim().toLowerCase()
@@ -975,6 +1047,7 @@ function clearWordSearch () {
   render()
   $('dictionarySearch').focus()
 }
+$('dictionaryPageSize').addEventListener('change', () => showDictionaryPage(1))
 $('dictionaryTag').addEventListener('change', render)
 $('dictionarySearch').addEventListener('input', render)
 $('dictionarySearch').addEventListener('keydown', e => {
@@ -985,6 +1058,7 @@ $('dictionarySearch').addEventListener('keydown', e => {
 })
 $('clearDictionarySearch').addEventListener('click', clearWordSearch)
 function showTab (name) {
+  if (name === 'trainingSettings') name = 'aiTraining'
   // Old saved workspaces may point to a page that no longer exists.
   if (!TAB_NAMES.includes(name) || !$(name)) name = 'dictionary'
   // Finished results are already saved; leaving them must not block a new round.
@@ -1214,6 +1288,7 @@ function beginSavedLibraryTest (test) {
 }
 function clearAISession () {
   if (!aiSession) return
+  window.dispatchEvent(new CustomEvent('trainer:word-followup', { detail: null }))
   cancelDelay()
   aiSession = null
   attemptId = null
@@ -1467,6 +1542,7 @@ function publishRoundProgress () {
   } }))
 }
 function showQuestion () {
+  window.dispatchEvent(new CustomEvent('trainer:word-followup', { detail: null }))
   cancelDelay()
   checked = false
   alternativePending = false
@@ -1659,6 +1735,7 @@ function check (skip = false, acceptAlternative = false) {
   checked = true
   if (roundMode === 'tiles' && !$('tilePanel').hidden) renderTiles()
   const ok = verdict !== 'wrong'
+  const explanation = window.languageTrainerAI.cleanExerciseExplanation(q.note, combinedPrompt(q), accepted[0], w.term)
   if (verdict !== 'alternative') playAnswerSound(ok)
   if (ok) correct++
   else errors.push({ ...w, answer: skip ? '' : answer })
@@ -1678,7 +1755,7 @@ function check (skip = false, acceptAlternative = false) {
     plannedMechanic: plannedMode,
     modeChanges: [...modeChanges],
     choicesSeen,
-    note: q.note,
+    note: explanation,
     ...(typeof w.extraInfo === 'string' && w.extraInfo.trim() ? { extraInfo: w.extraInfo } : {}),
     difficulty: questionDifficulty(q),
     mechanic: verdict === 'alternative' ? 'typed' : roundMode,
@@ -1688,17 +1765,20 @@ function check (skip = false, acceptAlternative = false) {
     (isMarkedCorrect() ? uiText("Correct! Alternative accepted.") : verdict === 'alternative' ? uiText("Acceptable answer recorded.") : ok ? uiText("Correct!") : skip ? uiText("No answer.") : uiText("Incorrect according to the saved answers.")) +
     '\n' + uiText("Expected answer:") + " " + accepted[0]
   $('feedback').className = verdict === 'alternative' ? 'lt-alternative-feedback' : ok ? 'good' : 'bad'
-  $('review').append(element('strong', uiText("Word:") + " " + w.term))
-  for (const part of questionParts(q)) {
-    if (part.type === 'gap') $('review').append(element('p', part.prompt.replaceAll('___', () => accepted[0])))
-  }
-  if (q.note) {
-    const n = element('p', q.note)
+  // The prompt and expected answer already appear on the left and in the footer.
+  if (explanation) {
+    const n = element('p', explanation)
     n.style.whiteSpace = 'pre-wrap'
     $('review').append(n)
   }
   appendExtraInfo($('review'), w.extraInfo)
-  $('review').hidden = false
+  $('review').hidden = !explanation && !(typeof w.extraInfo === 'string' && w.extraInfo.trim())
+  window.dispatchEvent(new CustomEvent('trainer:word-followup', { detail: {
+    language: LANGUAGE, term: w.term, intendedMeaning: w.intendedMeaning, partOfSpeech: w.partOfSpeech,
+    extraInfo: w.extraInfo, questionType: q.type, question: combinedPrompt(q), answerMechanic: roundMode,
+    expectedAnswer: accepted[0], acceptedAlternatives: accepted.slice(1), incorrectOptions: q.distractors,
+    choicesSeen, learnerAnswer: skip ? '' : answer, verdict, explanation
+  } }))
   $('testProgress').value = index + 1
   publishRoundProgress()
   $('answer').disabled = true
@@ -1753,29 +1833,32 @@ async function finish () {
   $('restartTest').hidden = retired || (globalReview && !remaining)
   $('restartTest').textContent = uiText(globalReview ? 'Continue reviewing' : 'Retake test')
   $('backToSetup').textContent = uiText(globalReview ? 'Back to Review Mistakes' : aiSession.stage === 'gold' ? 'My Tests' : 'Test setup')
+  const earnedMedal = saved.mastered || saved.awarded > 0
   $('resultSaveStatus').textContent = globalReview
     ? remaining ? uiText('{0} words still need practice.', remaining) : uiText('All mistakes cleared!')
     : !fullAttempt
     ? saved.reviewSaved ? uiText("Mistake review saved with the original attempt. No new test was created.") : uiText("Mistake review complete. No new test was created.")
-    : saved.mastered ? uiText("{0} earned! {1} new words and {2} new medals in your dictionary.", uiText(saved.medalLabel), saved.added, saved.awarded) + ' ' + uiText('The completed test has been removed from My Tests.')
+    : earnedMedal ? uiText("{0} earned! {1} new words and {2} new medals in your dictionary.", uiText(saved.medalLabel), saved.added, saved.awarded) + (retired ? ' ' + uiText('The completed test has been removed from My Tests.') : '')
     : saved.unlocked ? uiText("Gold Challenge unlocked! Try new questions for the same words.")
     : uiText("Saved to test history.")
   const goldAction = $('resultGoldAction')
   const goldTest = testLibrary.find(t => t.id === aiSession.testId && !t.deleted && t.revision === (aiSession.revision || 1))
   goldAction.hidden = !(fullAttempt && goldTest?.gold && !globalReview && aiSession.stage !== 'gold')
-  $('goldReward').hidden = !saved.mastered
-  if (saved.mastered) {
+  $('goldReward').hidden = !earnedMedal
+  if (earnedMedal) {
+    const medal = window.languageTrainerMedals.find(type => type.label === saved.medalLabel)
     $('goldRewardTitle').textContent = uiText(saved.medalLabel)
-    $('rewardMedal').className = 'reward-medal word-medal word-medal-' + (saved.medalLabel === 'Written Gold' ? 'written' : 'standard')
-    $('rewardMedalFace').textContent = saved.medalLabel === 'Written Gold' ? '✎' : '★'
+    $('rewardMedal').className = 'reward-medal word-medal word-medal-' + medal.kind
+    $('rewardMedalFace').textContent = medal.symbol
     $('goldRewardCount').textContent = uiText('{0} new words · {1} new medals', saved.added, saved.awarded)
   }
+  window.dispatchEvent(new CustomEvent('trainer:word-followup', { detail: null }))
   $('testRound').hidden = true
   $('testResult').hidden = false
   const alternativeCount = roundAnswers.filter(a => a.verdict === 'alternative').length
   const markedCount = roundAnswers.filter(a => a.correctAlternative).length
-  showPerfect(!saved.mastered && answered > 0 && answered === queue.length && correct === answered && !alternativeCount)
-  if (saved.mastered) playCelebration()
+  showPerfect(!earnedMedal && answered > 0 && answered === queue.length && correct === answered && !alternativeCount)
+  if (earnedMedal) playCelebration()
   $('score').textContent = uiText("Exact: {0} · Correct alternatives: {1} · Acceptable: {2} · Mistakes: {3}. Completed: {4} of {5}.", correct - alternativeCount - markedCount, markedCount, alternativeCount, errors.length, answered, queue.length)
   $('mistakes').replaceChildren()
   $('retryMistakes').hidden = retired || globalReview || !errors.length
@@ -2055,6 +2138,25 @@ async function startLibraryAI (request, raw) {
   catch (error) { storageFailure(error); throw error }
   finally { setWriteBusy(false) }
   startAI(request, raw, test)
+}
+// A detached generation may finish while another page or round is open.
+// The job ID is stable across reloads, so retries never create duplicate tests.
+async function saveGeneratedAI (request, raw) {
+  if (!db || writeBusy || switchingLanguage || request.language !== LANGUAGE)
+    throw new Error(uiText('Could not save generated test yet.'))
+  const id = request.requestId
+  const queue = window.languageTrainerAI.makeAIQueue(request, raw)
+  const test = libraryService.newLibraryTest({version:1,id,language:LANGUAGE,queue})
+  setWriteBusy(true)
+  try { await refreshTestLibrary(list => list.some(item => item.id === id) ? list : [...list,test]) }
+  finally { setWriteBusy(false) }
+  window.dispatchEvent(new CustomEvent('trainer:library-updated', {detail:id}))
+  return id
+}
+function startGeneratedAI (id) {
+  if (currentTab() !== 'aiTraining' || aiSession || pausedAI || writeBusy || switchingLanguage || startedAt !== null) return false
+  const test = testLibrary.find(item => item.id === id && !item.deleted)
+  return !!test && beginSavedLibraryTest(test)
 }
 function openLibraryTest (id, stage = 'standard') {
   showTab('myTests')

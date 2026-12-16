@@ -189,11 +189,11 @@ test('previously saved history remains available to vocabulary statistics', () =
 });
 
 for (const language of ['de', 'en']) {
-  test(`separate settings tabs in ${language} preserve an active AI session`, () => {
+  test(`remaining settings tabs in ${language} preserve an active AI session`, () => {
     const { run, nodes, events } = runtime(language);
     const { request, raw } = fixture(language);
     run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
-    for (const tab of ['trainingSettings', 'settings', 'dashboard', 'aiLessons', 'myTests', 'reviewMistakes', 'lessonSettings', 'aiPrompts', 'trainingSettings']) {
+    for (const tab of ['settings', 'dashboard', 'aiLessons', 'myTests', 'reviewMistakes', 'lessonSettings', 'aiPrompts']) {
       run(`showTab('${tab}')`);
       assert.equal(run('currentTab()'), tab);
       assert.equal(events.at(-1), tab);
@@ -203,9 +203,11 @@ for (const language of ['de', 'en']) {
       assert.equal(run('queue.length'), 2);
       assert.ok(run('aiSession'));
     }
-    run("showTab('aiTraining')");
+    // A legacy link to the retired settings page returns to AI Training.
+    run("showTab('trainingSettings')");
+    assert.equal(run('currentTab()'), 'aiTraining');
     assert.equal(nodes.get('trainingSession').hidden, false);
-    assert.equal(nodes.get('trainingSettings').hidden, true);
+    assert.equal(nodes.has('trainingSettings'), false);
     assert.equal(nodes.get('settings').hidden, true);
   });
 }
@@ -535,6 +537,23 @@ function libraryBridgeRuntime(language) {
   r.run(readFileSync(new URL('../public/legacy/main.js', import.meta.url), 'utf8'));
   return r;
 }
+test('detached result is saved once without navigating or replacing an active round', async () => {
+  const r = libraryBridgeRuntime('en'); const {request,raw} = fixture('en');
+  const args = `${JSON.stringify(request)},${JSON.stringify(raw)}`;
+  r.run("showTab('dictionary')");
+  assert.equal(await r.run(`window.languageTrainer.saveGeneratedAI(${args})`),request.requestId);
+  assert.equal(r.run('currentTab()'),'dictionary');
+  assert.equal(r.run('aiSession'),null);
+  assert.equal(r.run(`window.languageTrainer.startGeneratedAI(${JSON.stringify(request.requestId)})`),false);
+  await r.run(`window.languageTrainer.saveGeneratedAI(${args})`);
+  assert.equal(r.calls.library.length,1);
+  r.run("showTab('aiTraining')");
+  assert.equal(r.run(`window.languageTrainer.startGeneratedAI(${JSON.stringify(request.requestId)})`),true);
+  assert.equal(r.run('aiSession.testId'),request.requestId);
+  await r.run(`window.languageTrainer.saveGeneratedAI(${args})`);
+  assert.equal(r.calls.library.length,1);
+  assert.equal(r.run('aiSession.testId'),request.requestId);
+});
 for (const language of ['en', 'de']) {
   test(`My Tests ${language}: public bridge reads, saves, edits, reviews and retakes`, async () => {
     const r = libraryBridgeRuntime(language);

@@ -1,0 +1,31 @@
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index 07067ec..acf28b6 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -893,3 +893,3 @@ function renderWordMedal (medal) {
+   mark.setAttribute('role','img')
+-  const description = label + ' — ' + uiText(count > 1 ? 'Last earned:' : 'Earned:') + ' ' + dateText(medal.earnedAt)
++  const description = label + ' — ' + uiText(count > 1 ? 'Last earned:' : 'Earned:') + ' ' + new Date(medal.earnedAt).toLocaleDateString(uiLocale, { year: 'numeric', month: '2-digit', day: '2-digit' })
+   mark.setAttribute('aria-label',description)
+@@ -1015,3 +1015,3 @@ function render () {
+         const item = element('li')
+-        const stamp = element('time', dateText(earnedAt))
++        const stamp = element('time', new Date(earnedAt).toLocaleDateString(uiLocale, { year: 'numeric', month: '2-digit', day: '2-digit' }))
+         stamp.setAttribute('datetime', earnedAt)
+diff --git a/tests/dictionary-simplification.test.mjs b/tests/dictionary-simplification.test.mjs
+index b8bf960..795e024 100644
+--- a/tests/dictionary-simplification.test.mjs
++++ b/tests/dictionary-simplification.test.mjs
+@@ -88,7 +88,9 @@ test('real dictionary render supports term search, tag filtering, medal-only det
+   const header = nodes.get('wordList').children[0].children[0].children[0].children[1].children;
+-  assert.deepEqual(header.map(n=>n['aria-label']), ['Standard Gold ×2 — Last earned: 2026-12-11T12:00:00Z',`Diamond — Earned: ${date}`,`Assessment Medal — Earned: ${date}`]);
++  const dateOnly = value => new Date(value).toLocaleDateString(uiLocale, {year:'numeric', month:'2-digit', day:'2-digit'});
++  assert.deepEqual(header.map(n=>n['aria-label']), [`Standard Gold ×2 — Last earned: ${dateOnly('2026-12-11T12:00:00Z')}`,`Diamond — Earned: ${dateOnly(date)}`,`Assessment Medal — Earned: ${dateOnly(date)}`]);
++  assert.deepEqual(header.map(n=>n.title), header.map(n=>n['aria-label']));
+   const timestamps = tile => tile.children[2].children[1].children.map(item => item.children[0]);
+-  assert.deepEqual(timestamps(medals[0]).map(n=>n.text), ['2026-12-11T12:00:00Z',date]);
++  assert.deepEqual(timestamps(medals[0]).map(n=>n.text), [dateOnly('2026-12-11T12:00:00Z'),dateOnly(date)]);
+   assert.deepEqual(timestamps(medals[0]).map(n=>n.datetime), ['2026-12-11T12:00:00Z',date]);
+-  assert.deepEqual(timestamps(medals[1]).map(n=>n.text), [date]);
++  assert.deepEqual(timestamps(medals[1]).map(n=>n.text), [dateOnly(date)]);
+   assert.equal(header[0].children[1].text, '×2');

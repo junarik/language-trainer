@@ -1,0 +1,33 @@
+--- a/src/components/ModelGuidance.jsx
++++ b/src/components/ModelGuidance.jsx
+@@ -26,6 +26,7 @@
+ export default function ModelGuidance({ model, models }) {
+   if (!model) return null;
+   const [label, description, suggestedUse] = modelGuidance(model);
++  const otherModels = models.filter(item => item.slug !== model.slug);
+   return (
+     <aside className="lt-model-guidance lt-core-ui" aria-label={uiText('AI model guidance')}>
+       <div aria-live="polite">
+@@ -33,10 +34,10 @@
+         <p>{uiText(description)} {uiText(suggestedUse)}</p>
+         <ModelRatings model={model} />
+       </div>
+-      <details>
+-        <summary>{uiText('Compare available models')}</summary>
++      {otherModels.length > 0 && <details>
++        <summary>{uiText('Compare other models')}</summary>
+         <dl>
+-          {models.map(item => {
++          {otherModels.map(item => {
+             const [tag, summary, use] = modelGuidance(item);
+             return <React.Fragment key={item.slug}>
+               <dt>{item.name} · {uiText(tag)}</dt>
+@@ -44,7 +45,7 @@
+             </React.Fragment>;
+           })}
+         </dl>
+-      </details>
++      </details>}
+       <p className="lt-model-guidance-note">{uiText('Stars are rough editorial estimates, not measured benchmarks. More stars mean better estimated efficiency, speed or answer quality. Efficiency is a resource-use proxy, not a raw token count. Actual results and plan usage depend on the task and settings.')}
+         {' '}<a href="https://developers.openai.com/api/docs/models/all" target="_blank" rel="noopener noreferrer">{uiText('Model documentation')}</a>
+         {' · '}<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">{uiText('Manage usage')}</a>

@@ -1,3 +1,4 @@
+import { validIllustrationPhoto } from './visualClue.js';
 import { validStoredAnswerTiles } from './answerTiles.js';
 import { validSavedTest, sameTestQueue, MISTAKE_PRACTICE_MODE } from './savedAITests.js';
 import { studyStorageKey } from './studyLanguage.js';
@@ -8,7 +9,7 @@ const key = language => studyStorageKey('language-trainer-ai-checkpoint-v1', lan
 const text = value => typeof value === 'string';
 const strings = value => Array.isArray(value) && value.every(text);
 const validWord = word => word && text(word.term) && word.term.trim() && word.q &&
-  ['gap', 'definition'].includes(word.q.type) && text(word.q.prompt) &&
+  ['gap', 'definition', 'photo'].includes(word.q.type) && (word.q.type === 'photo' ? validIllustrationPhoto(word.q.photo) : !word.q.photo) && text(word.q.prompt) &&
   strings(word.q.answers) && word.q.answers.length > 0 && strings(word.q.distractors) &&
   ['standard', 'tiles', 'typed'].includes(word.q.autoMechanic) && validStoredAnswerTiles(word.q);
 const validAnswer = (answer, word) => answer && answer.term === word.term &&

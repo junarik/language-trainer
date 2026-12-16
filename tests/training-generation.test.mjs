@@ -8,7 +8,9 @@ const grid=read('src/components/training/TrainingPresetGrid.jsx');
 const style=read('src/components/training/training-generation.css');
 const art=read('src/components/training/TrainingArtwork.jsx');
 test('automatic generation validates then launches and clears the pending request',()=>{
- assert.match(page,/parseAIExercises\(value,next\);[\s\S]*?startAI\(next,value\);\s*clearRequest\(\);setGeneration\(null\)/);
+ assert.match(page,/parseAIExercises\(result.text,job.request\);[\s\S]*?saveGeneratedAI\(job.request,result.text\)[\s\S]*?clearRequest\(\);setGeneration\(null\)/);
+ assert.match(page,/startGeneratedAI\(id\)/);
+ assert.doesNotMatch(page,/event.detail !== 'aiTraining'.*cancelGeneration/);
  assert.doesNotMatch(page,/Your test is ready\./);
  assert.match(page,/request && !automatic/);
  assert.match(page,/phase:'error'/);
@@ -24,7 +26,7 @@ test('only the selected mode displays real loading state and per-mode animation'
 test('generation cancellation guards stale responses and preserves localization',()=>{
  assert.match(page,/generationRef\.current === controller && !controller\.signal\.aborted/);
  assert.match(page,/generationRef\.current = null;controller\.abort\(\)/);
- assert.match(page,/generateWithChatGPT\(buildAIPrompt\(next\),state\.activeId,controller\.signal\)/);
+ assert.match(page,/startGenerationJob\(job.id,buildAIPrompt\(next\),state\.activeId,controller\.signal\)/);
  for(const locale of ['de','uk'])for(const key of ['Cancel','Try again','Generating your test with ChatGPT…','Use manual generation'])assert.notEqual(translate(locale,key),key);
 });
 

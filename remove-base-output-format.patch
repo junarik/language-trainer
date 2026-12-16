@@ -1,0 +1,186 @@
+diff --git a/docs/training-prompts.md b/docs/training-prompts.md
+index b1a7f61..460053f 100644
+--- a/docs/training-prompts.md
++++ b/docs/training-prompts.md
+@@ -11,6 +11,10 @@ AI Training opens in **Prompt Blocks** by default. Review the shared base,
+ question types, answer mechanics, extensions and independent prompts once.
+ Module ownership is supplied by `exercisePromptSections` in the actual
+ production composer; mechanism-specific output clauses belong to that module.
++The full response contract is assembled separately and reviewed only under
++Prompts to AI > Output Format for the selected purpose, not in Base Exercise
++Prompt. Reusable-block progress excludes that contract; assembled review marks
++are unchanged.
+ The tree includes every supported Written Recall question type. Each block
+ shows the configurations that use it. **Prompts to AI** shows the complete
+ numbered prompt by default and retains the purpose selector and section reader.
+diff --git a/src/components/prompts/TrainingPromptArchitecture.jsx b/src/components/prompts/TrainingPromptArchitecture.jsx
+index 26ad9ea..b944acb 100644
+--- a/src/components/prompts/TrainingPromptArchitecture.jsx
++++ b/src/components/prompts/TrainingPromptArchitecture.jsx
+@@ -5,7 +5,7 @@ import { reviewProgress } from '../../services/promptReview.js';
+ import PromptInstructionText from './PromptInstructionText.jsx';
+ import './training-prompt-architecture.css';
+ 
+-export default function TrainingPromptArchitecture({ language, onLanguageChange, presets, reviewed, onToggleReviewed, hideReviewed, onHideReviewedChange, selected, onSelect, onOpenInputData, onOpenOutputExample }) {
++export default function TrainingPromptArchitecture({ language, onLanguageChange, presets, reviewed, onToggleReviewed, hideReviewed, onHideReviewedChange, selected, onSelect, onOpenInputData }) {
+   const groups = useMemo(() => createTrainingPromptArchitecture(language, presets), [language, presets]);
+   const items = groups.flatMap(group => group.items);
+   const item = items.find(node => node.id === selected) || items[0];
+@@ -32,7 +32,7 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
+   }
+   return <Card as="section" className="prompt-explorer training-prompt-architecture lt-core-ui">
+     <div className="architecture-heading">
+-      <div><h3 className="prompt-reader-title">Prompt blocks</h3><p>Reusable instructions sent to AI. Each prompt is composed from the applicable blocks.</p></div>
++      <div><h3 className="prompt-reader-title">Prompt blocks</h3><p>Reusable instructions sent to AI. The complete response format is in Prompts to AI.</p></div>
+       <SelectField label="Study language" value={language} onChange={event => onLanguageChange(event.target.value)}>
+         <option value="en">English (EN)</option><option value="de">Deutsch (DE)</option>
+       </SelectField>
+@@ -61,7 +61,7 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
+               <div className="prompt-review-block-header"><span className="prompt-review-badge">{block.section || 'Instruction'}</span>
+                 <Button size="small" aria-pressed={done} onClick={() => onToggleReviewed(block.text)}>{done ? 'Mark unread' : 'Mark reviewed'}</Button>
+               </div>
+-              {done && hideReviewed ? <p className="prompt-review-collapsed">Reviewed — text collapsed</p> : <PromptInstructionText text={block.text} onOpenInputData={onOpenInputData ? () => onOpenInputData(block.purposes[0]) : undefined} onOpenOutputExample={item.id === 'base:OUTPUT FORMAT' && onOpenOutputExample ? () => onOpenOutputExample(block.purposes[0]) : undefined} />}
++              {done && hideReviewed ? <p className="prompt-review-collapsed">Reviewed — text collapsed</p> : <PromptInstructionText text={block.text} onOpenInputData={onOpenInputData ? () => onOpenInputData(block.purposes[0]) : undefined} />}
+               <details className="prompt-review-references"><summary>Used by {block.contexts.length} {block.contexts.length === 1 ? 'configuration' : 'configurations'}</summary>
+                 <ul className="architecture-contexts">{block.contexts.map(context => <li key={context}>{context}</li>)}</ul>
+               </details>
+diff --git a/src/pages/AIPrompts.jsx b/src/pages/AIPrompts.jsx
+index b69570d..9f30682 100644
+--- a/src/pages/AIPrompts.jsx
++++ b/src/pages/AIPrompts.jsx
+@@ -115,13 +115,6 @@ export default function AIPrompts() {
+     setTrainingView('preview');
+   }
+ 
+-  function openTrainingOutputExample(purpose) {
+-    if (!purpose) return;
+-    setTrainingPreviewTarget(purpose);
+-    setTrainingPreviewSection('output-example-link');
+-    setTrainingView('preview');
+-  }
+-
+   function toggleReviewed(text) {
+     setReviewed(previous => {
+       const next = new Set(previous);
+@@ -179,7 +172,7 @@ export default function AIPrompts() {
+       </div>}
+       {active && familyId === 'training' && trainingView === 'architecture' && <TrainingPromptArchitecture
+         language={language} onLanguageChange={setLanguage} presets={writtenType === 'saved' ? presets : { ...presets, written: { ...presets.written, type: writtenType } }}
+-        selected={architectureModule} onSelect={setArchitectureModule} onOpenInputData={openTrainingInputData} onOpenOutputExample={openTrainingOutputExample}
++        selected={architectureModule} onSelect={setArchitectureModule} onOpenInputData={openTrainingInputData}
+         reviewed={reviewed} onToggleReviewed={toggleReviewed} hideReviewed={hideReviewed} onHideReviewedChange={setHideReviewed}
+       />}
+       {active && (familyId !== 'training' || trainingView === 'preview') && <PromptExplorer key={familyId}
+diff --git a/src/services/aiPrompts.js b/src/services/aiPrompts.js
+index 4d9c07e..74d630a 100644
+--- a/src/services/aiPrompts.js
++++ b/src/services/aiPrompts.js
+@@ -58,7 +58,8 @@ function answerMechanics(mechanics) {
+   return [base(inputReference('Follow the assigned answer mechanic for each word, specified by words[].mechanic.', { words: [{ mechanic: '<assigned mechanic>' }] })), ...mechanics.map(mode => fragment(mode, ANSWER_MECHANICS[mode].instructions))];
+ }
+ 
+-// [OUTPUT FORMAT]
++// [OUTPUT FORMAT] -- assembled response contract, not a reusable base block.
++const responseContract = text => fragment('response-contract', text);
+ function outputFormat(request, types, mechanics) {
+   const first = request.words[0];
+   const example = {
+@@ -81,14 +82,14 @@ function outputFormat(request, types, mechanics) {
+     }]
+   };
+   return [
+-    base("Return exactly one JSON object with the following keys, no prose and no Markdown fences. Use format, version, requestId, type and answerMode exactly as shown in the output example. Copy language exactly. For each input word, copy words[].id to questions[].wordId and words[].mechanic to questions[].mechanic. Each selected wordId must occur exactly once. No additional keys."),
+-    base(request.type === 'mixed' ? outputReference('Include questions[].questionType for each exercise, using a value from allowedQuestionTypes. The top-level type remains mixed.', { questions: [{ questionType: '<selected question type>' }] }) : ''),
+-    base('Prompts must be nonempty and at most 4000 characters. All answers, alternatives and distractors must be nonempty and at most 300 characters each. Use expectedAnswer for the selected target answer. Put acceptable alternative answers in acceptedAlternatives (up to 10 entries; use [] if none).'),
+-    base('explanation: a string of at most 4000 characters containing the additional feedback described above. Use an empty string if no additional feedback is useful.'),
++    responseContract("Return exactly one JSON object with the following keys, no prose and no Markdown fences. Use format, version, requestId, type and answerMode exactly as shown in the output example. Copy language exactly. For each input word, copy words[].id to questions[].wordId and words[].mechanic to questions[].mechanic. Each selected wordId must occur exactly once. No additional keys."),
++    responseContract(request.type === 'mixed' ? outputReference('Include questions[].questionType for each exercise, using a value from allowedQuestionTypes. The top-level type remains mixed.', { questions: [{ questionType: '<selected question type>' }] }) : ''),
++    responseContract('Prompts must be nonempty and at most 4000 characters. All answers, alternatives and distractors must be nonempty and at most 300 characters each. Use expectedAnswer for the selected target answer. Put acceptable alternative answers in acceptedAlternatives (up to 10 entries; use [] if none).'),
++    responseContract('explanation: a string of at most 4000 characters containing the additional feedback described above. Use an empty string if no additional feedback is useful.'),
+     ...mechanics.map(mechanic => fragment(mechanic, ANSWER_MECHANICS[mechanic].outputRequirements)),
+-    base('Return the JSON directly as response text, not as a file.'),
+-    base("The following is a structural example for the first word only. Replace placeholders with real content and generate an entry for every selected word, using that word's own mechanic and choiceCount:"),
+-    base(JSON.stringify(example, null, 2)),
++    responseContract('Return the JSON directly as response text, not as a file.'),
++    responseContract("The following is a structural example for the first word only. Replace placeholders with real content and generate an entry for every selected word, using that word's own mechanic and choiceCount:"),
++    responseContract(JSON.stringify(example, null, 2)),
+   ];
+ }
+ 
+diff --git a/src/services/trainingPromptArchitecture.js b/src/services/trainingPromptArchitecture.js
+index 0f302f9..66376ae 100644
+--- a/src/services/trainingPromptArchitecture.js
++++ b/src/services/trainingPromptArchitecture.js
+@@ -21,6 +21,9 @@ const GROUPS = [
+ export function createTrainingPromptArchitecture(language, presets = { new: {}, written: {} }) {
+   const nodes = new Map();
+   function collect(owner, title, body, context, purpose) {
++    // The full response contract is reviewed in each assembled prompt.
++    // Specialized mechanic output rules still belong to their mechanic blocks.
++    if (owner === 'response-contract') return;
+     const section = title.split(' — ')[0];
+     const id = owner === 'base' ? `base:${section}` : owner;
+     const blocks = reviewSections([{ id, title, body }])[0].blocks.filter(block => !block.sample);
+diff --git a/tests/training-prompt-architecture.test.mjs b/tests/training-prompt-architecture.test.mjs
+index fa00bb7..d6e4802 100644
+--- a/tests/training-prompt-architecture.test.mjs
++++ b/tests/training-prompt-architecture.test.mjs
+@@ -7,7 +7,7 @@ import { makeAIRequest } from '../src/services/aiTraining.js';
+ import { readFileSync } from 'node:fs';
+ import { promptPurposes, reviewProgress, reviewSections } from '../src/services/promptReview.js';
+ 
+-test('architecture covers exactly the live preview instructions, without illustrative JSON or repeated paragraphs per module', () => {
++test('architecture covers reusable live instructions, excluding assembled response contracts and illustrative JSON', () => {
+   for (const language of ['en', 'de']) {
+     const nodes = createTrainingPromptArchitecture(language).flatMap(group => group.items);
+     const actual = new Set(nodes.flatMap(node => node.blocks.map(block => block.text)));
+@@ -15,11 +15,17 @@ test('architecture covers exactly the live preview instructions, without illustr
+     for (const type of ['gap', 'definition', 'mixed']) for (const { id } of promptPurposes(TRAINING_PROMPT_KINDS)) {
+       const preview = createTrainingPurposePreview(id, language, { new: {}, written: { type } });
+       for (const section of reviewSections(splitTrainingPrompt(preview.prompt))) {
+-        for (const block of section.blocks) if (!block.sample) expected.add(block.text);
++        for (const block of section.blocks) {
++          if (block.sample) continue;
++          // Exercise response contracts are reviewed in the assembled view only.
++          if (preview.request && section.id === 'OUTPUT FORMAT' && !block.text.startsWith('For multiple-choice questions,') && !block.text.startsWith('For tiles (assemble the answer),')) continue;
++          expected.add(block.text);
++        }
+       }
+     }
+     assert.deepEqual(actual, expected);
+-    assert.ok(!nodes.some(node => node.id === 'base:INPUT DATA'));
++    assert.ok(!nodes.some(node => ['base:INPUT DATA', 'base:OUTPUT FORMAT'].includes(node.id)));
++    assert.ok(nodes.filter(node => node.id.startsWith('base:')).every(node => node.blocks.every(block => block.section !== 'OUTPUT FORMAT')));
+     assert.ok(nodes.every(node => node.blocks.length > 0));
+     for (const node of nodes) assert.equal(new Set(node.blocks.map(block => block.text)).size, node.blocks.length);
+     assert.deepEqual(nodes.filter(node => ['standard', 'tiles', 'typed'].includes(node.id)).map(node => node.id), ['standard', 'tiles', 'typed']);
+@@ -33,7 +39,7 @@ test('production composition uses only selected mechanic and question modules; c
+     const { request } = createTrainingPurposePreview(purpose, 'en', presets);
+     const sections = exercisePromptSections(request);
+     const owners = new Set(sections.flatMap(section => section.fragments.map(fragment => fragment.module)));
+-    assert.deepEqual(owners, new Set(['base', ...expected]));
++    assert.deepEqual(owners, new Set(['base', 'response-contract', ...expected]));
+     const actual = buildAIPrompt(request);
+     assert.deepEqual(splitTrainingPrompt(actual).map(section => section.body), sections.map(section => section.fragments.map(fragment => fragment.text).join('\n\n')));
+   }
+@@ -209,8 +215,7 @@ test('all base JSON references are generic placeholders, while specialized modul
+     ['WORD MEANING & USAGE', [{ words: [{ term: '<target word>', partOfSpeech: '<part of speech>', intendedMeaning: '<learner context>' }] }]],
+     ['QUESTION REQUIREMENTS', [{ questions: [{ prompt: '<question>', explanation: '<feedback>' }] }]],
+     ['ANSWER REQUIREMENTS', [{ questions: [{ expectedAnswer: '<answer>' }] }]],
+-    ['ANSWER MECHANICS', [{ words: [{ mechanic: '<assigned mechanic>' }] }]],
+-    ['OUTPUT FORMAT', [{ questions: [{ questionType: '<selected question type>' }] }]]
++    ['ANSWER MECHANICS', [{ words: [{ mechanic: '<assigned mechanic>' }] }]]
+   ]);
+   const genericTexts = [];
+   for (const language of ['en', 'de']) {
+@@ -293,8 +298,8 @@ test('output example hyperlinks point to the existing complete response example
+   }
+   const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+   assert.match(read('src/components/prompts/PromptInstructionText.jsx'), /#training-prompt-output-example/);
+-  assert.match(read('src/components/prompts/TrainingPromptArchitecture.jsx'), /onOpenOutputExample\(block.purposes\[0\]\)/);
+-  assert.match(read('src/pages/AIPrompts.jsx'), /setTrainingPreviewSection\('output-example-link'\)/);
++  assert.doesNotMatch(read('src/components/prompts/TrainingPromptArchitecture.jsx'), /base:OUTPUT FORMAT|onOpenOutputExample/);
++  assert.match(read('src/components/prompts/TrainingPromptArchitecture.jsx'), /complete response format is in Prompts to AI/);
+   const explorer = read('src/components/prompts/PromptExplorer.jsx');
+   assert.match(explorer, /sectionId === 'output-example-link' \? 'OUTPUT FORMAT'/);
+   assert.match(explorer, /id: 'training-prompt-output-example', ref: outputExample/);

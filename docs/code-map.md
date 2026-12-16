@@ -10,8 +10,9 @@ not a hypothetical future directory structure.
 | Navigation labels and groups | `src/services/navigationPages.js` | `src/components/Navigation.jsx`, `src/dashboard.css` |
 | Page layout | `src/App.jsx` | `src/dashboard.css` |
 | Generate a vocabulary test | `src/pages/AITraining.jsx` | `src/services/aiTraining.js`, `src/services/trainingPresets.js` |
-| Training settings | `src/pages/TrainingSettings.jsx` | `src/components/training/TrainingPresetSettings.jsx` |
-| Test-taking interface | `src/components/TrainingSession.jsx` | `src/dashboard.css`, `src/typed-answer.css`, legacy controller |
+| AI Training inline dictionary preferences | `src/pages/AITraining.jsx` | `src/components/training/TrainingPresetSettings.jsx`, `src/services/trainingPresets.js` |
+| Test-taking interface | `src/components/TrainingSession.jsx` | `src/dashboard.css`, `src/typed-answer.css`, legacy controller, `src/services/exerciseFeedback.js` |
+| Word follow-up after grading | `src/components/training/WordFollowup.jsx` | `src/services/wordFollowup.js`, `src/services/chatgptConnection.js`, `server/chatgpt/connection.js` |
 | Test library | `src/pages/MyTests.jsx` | `src/services/aiTestLibrary.js`, `src/pages/my-tests.css` |
 | Saved attempts and session progress | `src/services/savedAITests.js` | `src/services/aiSessionProgress.js`, legacy controller |
 | Gold Challenge and word medals | `src/services/goldMastery.js` | `src/components/training/GoldChallenge.jsx`, `src/pages/Achievements.jsx` |
@@ -26,6 +27,15 @@ not a hypothetical future directory structure.
 | Backup and restoration | `src/services/backup.js` | `src/services/backup-format.md`, `src/components/DataManagement.jsx` |
 | Appearance | `src/components/AppearanceSettings.jsx` | `src/services/appearance.js`, `src/design/`, `src/cursors.css` |
 | Interface text | `src/i18n/index.js` | `src/i18n/de.js`, `src/i18n/uk.js` (optional translations) |
+
+## Vocabulary generation boundary
+
+AI Training uses the learner's entered or image-imported meaning, if provided.
+The dictionary is an achievement record and an optional source of target terms;
+its dates and parts of speech can filter the selection, but its saved meanings,
+questions, notes and other context do not enter new training requests. Gold
+Challenge may use the previous exercise from My Tests,
+not dictionary records. Keep historical dictionary and backup data readable.
 
 ## Shared UI: one control, one source
 

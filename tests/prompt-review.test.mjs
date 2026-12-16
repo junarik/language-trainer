@@ -36,7 +36,7 @@ function checkReferences(index) {
 
 test('training purpose options resolve every actual builder path in both languages', () => {
   assert.deepEqual(promptPurposes(TRAINING_PROMPT_KINDS).map(p => p.id), [
-    'standard', 'written', 'gold:new', 'gold:written', 'regenerate:new', 'regenerate:tiles', 'regenerate:written', 'image'
+    'standard', 'written', 'gold:new', 'gold:written', 'image', 'word-followup'
   ]);
   for (const language of ['en', 'de']) for (const type of ['gap', 'definition', 'mixed']) {
     const index = trainingIndex(language, type);
@@ -44,35 +44,37 @@ test('training purpose options resolve every actual builder path in both languag
     assert.equal(p('standard').prompt, buildAIPrompt(p('standard').request));
     assert.equal(p('written').prompt, buildAIPrompt(p('written').request));
     assert.equal(p('written').request.type, type);
-    assert.equal(p('regenerate:new').request.answerMode, 'standard');
-    assert.equal(p('regenerate:tiles').request.answerMode, 'tiles');
-    assert.equal(p('regenerate:written').request.answerMode, 'typed');
-    for (const id of ['gold:new', 'gold:written', 'regenerate:new', 'regenerate:tiles', 'regenerate:written']) {
+    for (const id of ['gold:new', 'gold:written']) {
       const preview = p(id);
       assert.deepEqual(preview.uses, [id.endsWith(':written') ? 'written' : 'standard']);
-      assert.ok(preview.prompt.startsWith(buildAIPrompt(preview.request) + '\n\n[10.'));
-      assert.ok(preview.sections.find(s => s.id === '10').blocks.some(b => b.sample));
+      assert.ok(preview.prompt.startsWith(buildAIPrompt(preview.request) + '\n\n[09.'));
+      assert.ok(preview.sections.find(s => s.number === '09').blocks.some(b => b.sample));
     }
     assert.deepEqual(p('image').uses, []);
     checkReferences(index);
   }
 });
 
-test('reviewing a shared training instruction reviews the same text in other purposes, not differing instructions', () => {
+test('identical instruction blocks share review marks across all purposes', () => {
   const index = trainingIndex('en', 'gap');
   const p = id => index.previews.get(id);
-  const standardRole = p('standard').sections.find(s => s.id === '01').blocks[0].text;
-  const reviewed = new Set([standardRole]);
-  for (const id of ['written', 'gold:new', 'gold:written', 'regenerate:tiles']) {
+  const roleSection = p('standard').sections.find(s => s.id === 'ROLE & LANGUAGE');
+  assert.equal(roleSection.title, 'ROLE & LANGUAGE');
+  assert.equal(roleSection.blocks.length, 3);
+  const [role, language] = roleSection.blocks.map(block => block.text);
+  const reviewed = new Set([role]);
+  const related = ['standard', 'written', 'gold:new', 'gold:written'];
+  for (const id of related) {
     assert.equal(reviewProgress(p(id).sections, reviewed).done, 1);
+    assert.ok(!p(id).sections.some(s => s.id === 'LANGUAGE'));
   }
-  const mechanics = p('standard').sections.find(s => s.id === '07');
-  const tileText = mechanics.blocks.find(b => b.text.includes('decide how to divide')).text;
-  reviewed.add(tileText);
-  assert.equal(reviewProgress(p('regenerate:tiles').sections, reviewed).done, 2);
-  assert.equal(reviewProgress(p('regenerate:new').sections, reviewed).done, 1);
-  assert.equal(reviewProgress(p('written').sections, reviewed).done, 1);
-  const updated = reviewSections([{ id: '01', body: standardRole + ' Edited.' }]);
+  assert.equal(reviewProgress(p('word-followup').sections, reviewed).done, 0);
+  assert.equal(reviewProgress(trainingIndex('de', 'gap').previews.get('standard').sections, reviewed).done, 1);
+  reviewed.add(language);
+  for (const id of related) assert.deepEqual(reviewProgress([p(id).sections[0]], reviewed), { total: 3, done: 2 });
+  reviewed.delete(role);
+  for (const id of related) assert.deepEqual(reviewProgress([p(id).sections[0]], reviewed), { total: 3, done: 1 });
+  const updated = reviewSections([{ id: '01', body: role + ' Edited.' }]);
   assert.deepEqual(reviewProgress(updated, reviewed), { total: 1, done: 0 });
 });
 
@@ -97,6 +99,8 @@ test('review storage preserves exact instruction marks across reloads, handles i
   const data = new Map();
   const storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value) };
   const marked = new Set(['Read this instruction.', 'Another instruction.']);
+  data.set('language-trainer-prompt-reviews-v1', JSON.stringify(['Read this instruction.']));
+  assert.deepEqual(readPromptReviews(storage), new Set());
   savePromptReviews(marked, storage);
   assert.deepEqual(readPromptReviews(storage), marked);
   const sections = reviewSections([{id:'09', body:'Read this instruction.\n\n{"requestId":"different example"}'}]);

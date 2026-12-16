@@ -1,6 +1,7 @@
 import { authorization, callbackGrant, verifyIdentity, tokenRecord, collectResponse, ISSUER, RESOURCE, PLAN_SCOPE, ConnectionError } from './protocol.js';
 import { createStore } from './store.js';
 import { wordImageInput } from './wordImage.js';
+import { buildWordFollowupPrompt, selectWordFollowupModel } from '../../src/services/wordFollowup.js';
 
 export function createConnection({ store = createStore(), fetcher = globalThis.fetch } = {}) {
   let dataPromise, pending = null, completing = false, lastError = null, chain = Promise.resolve();
@@ -45,7 +46,7 @@ export function createConnection({ store = createStore(), fetcher = globalThis.f
     if (!list.length) throw new ConnectionError('no_models', 502);
     return list;
   }
-  async function infer(input, model, profileId, signal) {
+  async function infer(input, model, profileId, signal, fastOnly = false) {
     signal?.throwIfAborted();
     const d=await data();
     signal?.throwIfAborted();
@@ -55,9 +56,11 @@ export function createConnection({ store = createStore(), fetcher = globalThis.f
     signal?.throwIfAborted();
     const list=await models(p, signal);
     signal?.throwIfAborted();
-    if (!list.some(m=>m.slug===model)) throw new ConnectionError('invalid_model');
+    const selected = fastOnly ? selectWordFollowupModel(list) : list.find(item => item.slug === model);
+    if (!selected) throw new ConnectionError(fastOnly ? 'no_fast_word_model' : 'invalid_model');
+    model = selected.slug;
     const response=await upstream(RESOURCE+'/responses',{method:'POST',headers:{Authorization:`Bearer ${p.accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({model,input,store:false,stream:true}),signal},300_000);
-    return collectResponse(response.body);
+    return { text: await collectResponse(response.body), model: selected.name };
   }
   return {
     async status() {
@@ -114,11 +117,18 @@ export function createConnection({ store = createStore(), fetcher = globalThis.f
     listModels: () => serial(async () => models(await access(await data()))),
     generate: (prompt, model, profileId, signal) => serial(async () => {
       if (typeof prompt !== 'string' || !prompt.trim() || Buffer.byteLength(prompt) > 1024 * 1024) throw new ConnectionError('invalid_prompt');
-      return infer([{role:'user',content:prompt}], model, profileId, signal);
+      return (await infer([{role:'user',content:prompt}], model, profileId, signal)).text;
+    }),
+    askWord: (context, messages, profileId, signal) => serial(async () => {
+      signal?.throwIfAborted();
+      let prompt;
+      try { prompt = buildWordFollowupPrompt(context, messages); }
+      catch { throw new ConnectionError('invalid_word_question'); }
+      return infer([{role:'user',content:prompt}], null, profileId, signal, true);
     }),
     extractWords: (image, language, model, profileId) => serial(async () => {
       const input = wordImageInput(image, language);
-      try { return await infer(input, model, profileId); }
+      try { return (await infer(input, model, profileId)).text; }
       catch (error) {
         if (error.code === 'upstream_error') throw new ConnectionError('word_image_rejected', 502);
         throw error;

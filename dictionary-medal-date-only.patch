@@ -1,0 +1,63 @@
+diff --git a/public/legacy/script.js b/public/legacy/script.js
+index 07067ec..f16c600 100644
+--- a/public/legacy/script.js
++++ b/public/legacy/script.js
+@@ -885,13 +885,18 @@ function photoPreview (q) {
+   return img
+ }
+ // The dictionary is an achievement collection, not a second test library.
++function medalDateText (date) {
++  return new Date(date).toLocaleDateString(uiLocale, {
++    year: 'numeric', month: '2-digit', day: '2-digit'
++  })
++}
+ function renderWordMedal (medal) {
+   const type = window.languageTrainerMedals.find(type => type.kind === medal.kind)
+   const count = medal.count || 1
+   const label = uiText(type.label) + (count > 1 ? ` ×${count}` : '')
+   const mark = element('span', '', 'word-medal word-medal-' + medal.kind)
+   mark.setAttribute('role','img')
+-  const description = label + ' — ' + uiText(count > 1 ? 'Last earned:' : 'Earned:') + ' ' + dateText(medal.earnedAt)
++  const description = label + ' — ' + uiText(count > 1 ? 'Last earned:' : 'Earned:') + ' ' + medalDateText(medal.earnedAt)
+   mark.setAttribute('aria-label',description)
+   mark.title = description
+   mark.append(element('span', type.symbol, 'word-medal-face'))
+@@ -1013,7 +1018,7 @@ function render () {
+       history.setAttribute('aria-label', uiText('Award dates (newest first)'))
+       for (const earnedAt of medal.earnedDates) {
+         const item = element('li')
+-        const stamp = element('time', dateText(earnedAt))
++        const stamp = element('time', medalDateText(earnedAt))
+         stamp.setAttribute('datetime', earnedAt)
+         item.append(stamp)
+         history.append(item)
+diff --git a/tests/dictionary-simplification.test.mjs b/tests/dictionary-simplification.test.mjs
+index b8bf960..c7938db 100644
+--- a/tests/dictionary-simplification.test.mjs
++++ b/tests/dictionary-simplification.test.mjs
+@@ -67,7 +67,7 @@ function dictionaryRenderContext (words) {
+     renderDictionaryTags() {}, cleanPartOfSpeech: v => v, partOfSpeechOptions: () => [['verb','Verb'], ['noun','Nomen']], creationDate: v => v, dateText: String,
+     iconButton: (name) => node('button', name),
+     makeButton: (text, click) => ({...node('button', text), click}) });
+-  vm.runInContext(section('function renderWordMedal (', 'function clearWordSearch ()'), context);
++  vm.runInContext(section('function medalDateText (', 'function clearWordSearch ()'), context);
+   return { context, nodes };
+ }
+ 
+@@ -86,11 +86,13 @@ test('real dictionary render supports term search, tag filtering, medal-only det
+   assert.ok(medals.every(n=>n.children[0].cls.includes('word-medal')));
+   assert.ok(medals.every(n=>n.children.length===3 && n.cls.includes('dictionary-medal-tile')));
+   const header = nodes.get('wordList').children[0].children[0].children[0].children[1].children;
+-  assert.deepEqual(header.map(n=>n['aria-label']), ['Standard Gold ×2 — Last earned: 2026-12-11T12:00:00Z',`Diamond — Earned: ${date}`,`Assessment Medal — Earned: ${date}`]);
++  const dateOnly = value => new Date(value).toLocaleDateString(uiLocale, {year:'numeric', month:'2-digit', day:'2-digit'});
++  assert.deepEqual(header.map(n=>n['aria-label']), [`Standard Gold ×2 — Last earned: ${dateOnly('2026-12-11T12:00:00Z')}`,`Diamond — Earned: ${dateOnly(date)}`,`Assessment Medal — Earned: ${dateOnly(date)}`]);
++  assert.deepEqual(header.map(n=>n.title), header.map(n=>n['aria-label']));
+   const timestamps = tile => tile.children[2].children[1].children.map(item => item.children[0]);
+-  assert.deepEqual(timestamps(medals[0]).map(n=>n.text), ['2026-12-11T12:00:00Z',date]);
++  assert.deepEqual(timestamps(medals[0]).map(n=>n.text), [dateOnly('2026-12-11T12:00:00Z'),dateOnly(date)]);
+   assert.deepEqual(timestamps(medals[0]).map(n=>n.datetime), ['2026-12-11T12:00:00Z',date]);
+-  assert.deepEqual(timestamps(medals[1]).map(n=>n.text), [date]);
++  assert.deepEqual(timestamps(medals[1]).map(n=>n.text), [dateOnly(date)]);
+   assert.equal(header[0].children[1].text, '×2');
+   assert.equal(medals[0].children[0].children[1].text, '×2');
+   nodes.get('dictionarySearch').value = 'missing'; context.render(); assert.equal(nodes.get('empty').hidden, false);

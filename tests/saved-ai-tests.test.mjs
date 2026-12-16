@@ -46,7 +46,7 @@ test('Gold requires the saved new questions and perfect full result; wrong, yell
   assert.equal(earned.libraryToWrite[0].deleted,true);assert.equal(earned.libraryToWrite[0].queue,undefined);assert.equal(earned.libraryToWrite[0].gold.queue,undefined);
   assert.equal(planSavedAttempt(earned.history,earned.words,goldRecord('3'),'de',earned.libraryToWrite).mastered,false);
 });
-test('medals preserve existing metadata and context, with no duplicate words or medals',()=>{
+test('medals preserve existing metadata and context, with no duplicate words or award events',()=>{
   const old=[{id:'old',term:'In Betracht ziehen',tags:['existing'],partOfSpeech:'phrase',createdAt:date,questions:[{type:'definition',prompt:'old',answers:['old'],note:''}]}];
   const result=awardWordMedals(old,testBase,date);
   assert.equal(result.added,0); assert.equal(result.awarded,1); assert.equal(result.words.length,1);
@@ -54,6 +54,9 @@ test('medals preserve existing metadata and context, with no duplicate words or 
   assert.deepEqual(result.words[0].questions,old[0].questions);
   assert.equal(result.words[0].medals[0].testId,'test-1');
   assert.equal(awardWordMedals(result.words,testBase,date).changed,false);
+  const repeat=awardWordMedals(result.words,{...testBase,id:'test-2'},date);
+  assert.equal(repeat.awarded,1); assert.equal(repeat.words[0].medals.length,2);
+  assert.equal(awardWordMedals(repeat.words,{...testBase,id:'test-2'},date).changed,false);
   const standard={...testBase,queue:queue.map(w=>({...w,q:{...w.q,autoMechanic:'tiles'}}))};
   const both=awardWordMedals(result.words,standard,date);
   assert.equal(both.words.length,1);assert.deepEqual(both.words[0].medals.map(m=>m.kind),['written','standard']);
@@ -147,7 +150,7 @@ test('already-owned medals still retire a perfect Gold test; history and backup 
   assert.equal(validLibrary(playable,'de'),false);
 });
 test('the achievements catalog has English explanations and preserves existing Gold translations',()=>{
-  assert.deepEqual(MEDAL_TYPES.map(m=>m.kind),['standard','written','assessment','platinum','diamond']);
+  assert.deepEqual(MEDAL_TYPES.map(m=>m.kind),['standard','written','visual','all-types','assessment','lesson','platinum','diamond']);
   for(const medal of MEDAL_TYPES)for(const locale of ['de','uk']) {
     if (medal.kind !== 'assessment') assert.notEqual(translate(locale,medal.label),medal.label);
     assert.ok(translate(locale,medal.description).trim());

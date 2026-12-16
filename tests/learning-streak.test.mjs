@@ -128,7 +128,7 @@ test('countdown uses the next local midnight, including a date rollover',()=>{
 test('streak toolbar is inside the same centered container as the pages',()=>{
   const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
   const app=read('src/App.jsx'), dashboard=read('src/dashboard.css'), streak=read('src/streak.css');
-  assert.match(app,/<div className="dashboard-panels">\s*<header className="workspace-topbar">\s*<div className="workspace-actions"><StreakPopover \/><\/div>\s*<\/header>/);
+  assert.match(app,/<div className="dashboard-panels">\s*<header className="workspace-topbar">\s*<div className="workspace-actions"><div id="globalGenerationStatus" \/><StreakPopover \/><\/div>\s*<\/header>/);
   assert.equal((app.match(/<StreakPopover \/>/g)||[]).length,1);
   assert.match(dashboard,/\.trainer-shell \.dashboard-panels \{[^}]*width: 100%;[^}]*max-width: 1180px;[^}]*margin-inline: auto;/);
   assert.match(streak,/\.workspace-topbar \{[^}]*justify-content:flex-end;[^}]*width:100%;/);

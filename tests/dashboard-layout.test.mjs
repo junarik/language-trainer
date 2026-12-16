@@ -11,11 +11,11 @@ const legacy = read('public/legacy/script.js').replace(/\r\n/g, '\n');
 const session = read('src/components/TrainingSession.jsx');
 const css = read('src/dashboard.css');
 
-test('dashboard keeps all thirteen tabs in the sidebar and mounts a single round', () => {
+test('dashboard keeps all twelve tabs in the sidebar and mounts a single round', () => {
   const app = read('src/App.jsx');
   const nav = read('src/components/Navigation.jsx');
   assert.match(app, /<aside className="app-rail"[^>]*>\s*<Header \/>\s*<Navigation \/>\s*<\/aside>/);
-  assert.deepEqual(navigationPageIds, ['dashboard','achievements','aiLessons','aiTraining','myTests','aiAssessments','reviewMistakes','dictionary','history','trainingSettings','lessonSettings','aiPrompts','settings']);
+  assert.deepEqual(navigationPageIds, ['dashboard','achievements','aiTraining','myTests','aiAssessments','aiLessons','reviewMistakes','dictionary','history','lessonSettings','aiPrompts','settings']);
   assert.deepEqual(navigationGroups.map(g => g.label), ['Overview','Learn','Review','Analytics','Preferences']);
   assert.match(nav, /navigationGroups.map/);
   assert.match(app, /navigationPages.filter\(page => page.placeholder\)/);
@@ -77,47 +77,43 @@ test('Settings sits at the bottom of the desktop sidebar with a responsive mobil
   assert.match(css, /@media \(max-width: 700px\) \{[\s\S]*?\.app-rail nav \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
 });
 
-test('general and training settings are separate mounted pages with unique controls', () => {
+test('training preferences live on AI Training rather than a separate settings page', () => {
   const app = read('src/App.jsx');
   const general = read('src/pages/Settings.jsx');
-  const training = read('src/pages/TrainingSettings.jsx');
+  const training = read('src/pages/AITraining.jsx');
+  const source = read('src/components/training/TrainingWordSource.jsx');
+  const controls = read('src/components/training/TrainingPresetSettings.jsx');
+  const grid = read('src/components/training/TrainingPresetGrid.jsx');
   assert.equal((app.match(/<Settings\s*\/>/g) || []).length, 1);
-  assert.equal((app.match(/<TrainingSettings\s*\/>/g) || []).length, 1);
+  assert.doesNotMatch(app, /<TrainingSettings|pages\/TrainingSettings/);
   assert.match(general, /id='settings' role='tabpanel' aria-labelledby='settingsTab' hidden/);
-  assert.match(training, /id='trainingSettings' role='tabpanel' aria-labelledby='trainingSettingsTab' hidden/);
-  for (const component of ['InterfaceLanguageSettings', 'DataManagement']) {
-    assert.ok(general.includes(`<${component} />`));
-    assert.ok(!training.includes(`<${component} />`));
-  }
-  assert.match(training, /<TrainingPresetSettings \/>/);
+  for (const component of ['InterfaceLanguageSettings', 'DataManagement']) assert.ok(general.includes(`<${component} />`));
   assert.doesNotMatch(general, /<TrainingPresetSettings/);
+  assert.match(training, /dictionarySettings=\{<TrainingPresetSettings/);
+  assert.match(source, /\{!manual && dictionarySettings\}/);
+  assert.match(controls, /Applies to all AI Training modes/);
+  assert.match(controls, /AI_MAX_WORDS/);
+  assert.match(controls, /Object.entries\(AI_PERIODS\)/);
+  assert.match(controls, /aria-invalid=\{!validCount\}/);
+  assert.match(training, /selectionInvalid=\{!manual && !validDictionaryCount\}/);
+  assert.match(training, /!manual && !validDictionaryCount/);
+  assert.match(training, /savePreset\(id, changes\)/);
+  assert.doesNotMatch(training, /showTab\('trainingSettings'\)/);
+  assert.doesNotMatch(grid, /onSettings|Training preferences/);
+  assert.doesNotMatch(grid, /training-mode-options|onWrittenType|Exercise type/);
+  assert.doesNotMatch(training, /onWrittenType/);
+  assert.match(grid, /<TrainingArtwork kind=\{p.id\}/);
   for (const id of ['trainingChoiceMin', 'trainingChoiceMax', 'trainingTileMin', 'trainingTileMax', 'trainingTileExtras', 'resetTrainingSettings', 'questionTypeVisibility']) {
-    assert.ok(!training.includes(`id='${id}'`), id);
     assert.ok(!legacy.includes(`$('${id}')`), id);
     assert.ok(!general.includes(`id='${id}'`), id);
   }
-  for (const id of ['answerSound', 'celebrationSound', 'effectVolume']) {
-    assert.ok(general.includes(`id='${id}'`), id);
-    assert.ok(!training.includes(`id='${id}'`), id);
-  }
-  assert.match(read('src/pages/AITraining.jsx'), /onSettings=\{\(\) => \{window\.languageTrainer\.showTab\('trainingSettings'\)/);
+  for (const id of ['answerSound', 'celebrationSound', 'effectVolume']) assert.ok(general.includes(`id='${id}'`), id);
   assert.match(css, /@media \(max-width: 480px\) \{[\s\S]*?repeat\(2, minmax\(0, 1fr\)\)/);
-});
-
-
-test('settings use illustrated mode selectors without advanced legacy controls',()=>{
-  const page=read('src/pages/TrainingSettings.jsx'),modes=read('src/components/training/TrainingPresetSettings.jsx');
-  assert.doesNotMatch(page, /settings-advanced|trainingMechanicsSettings/);
-  assert.doesNotMatch(modes, /preset-parts|choiceMin|choiceMax/);
-  assert.match(modes, /DEFAULT_AI_CHOICE_COUNT/);
-  assert.match(modes,/aria-pressed=\{selected === p.id\}/);
-  assert.match(modes,/hidden=\{selected !== p.id\}/);
-  assert.match(modes,/<TrainingArtwork kind=\{p.id\}/);
-  assert.match(read('src/pages/training-settings.css'),/prefers-reduced-motion/);
-  assert.match(read('src/styles.css'),/\.app-brand h1::before \{/);
-  assert.doesNotMatch(read('src/styles.css'),/^h1::before /m);
-  assert.match(read('src/pages/MyTests.jsx'),/className="workspace-page-title"/);
-  assert.match(read('src/pages/ReviewMistakes.jsx'),/className="workspace-page-title"/);
+  assert.match(read('src/components/training/training-presets.css'), /@media \(max-width:620px\).*training-dictionary-settings-grid/);
+  assert.match(read('src/styles.css'), /\.app-brand h1::before \{/);
+  assert.doesNotMatch(read('src/styles.css'), /^h1::before /m);
+  assert.match(read('src/pages/MyTests.jsx'), /className="workspace-page-title"/);
+  assert.match(read('src/pages/ReviewMistakes.jsx'), /className="workspace-page-title"/);
 });
 
 test('parts of speech are available only in dictionary source and used by both preview and generation', () => {
@@ -126,7 +122,14 @@ test('parts of speech are available only in dictionary source and used by both p
   const grid = read('src/components/training/TrainingPresetGrid.jsx');
   assert.match(source, /\{!manual && <fieldset className="training-dictionary-parts" disabled=\{busy\}/);
   assert.match(source, /onDictionaryParts\(\[\]\)/);
-  assert.match(page, /presetRequestOptions\(presetId, latest\[presetId\], dictionaryParts\)/);
+  assert.match(page, /presetRequestOptions\(presetId, configs\[presetId\], dictionaryParts\)/);
   assert.match(page, /onDictionaryParts=\{setDictionaryParts\}/);
   assert.match(grid, /presetAvailability\(p.id, config, source.words, new Date\(\), dictionaryParts\)/);
+});
+
+test('word source buttons show manual entry first and manual entry is the default', () => {
+  const source = read('src/components/training/TrainingWordSource.jsx');
+  const page = read('src/pages/AITraining.jsx');
+  assert.match(source, /aria-pressed=\{manual\}[^>]*onClick=\{\(\) => onMode\('manual'\)\}[\s\S]*aria-pressed=\{!manual\}[^>]*onClick=\{\(\) => onMode\('dictionary'\)\}/);
+  assert.match(page, /\[wordSource, setWordSource\] = useState\('manual'\)/);
 });

@@ -1,0 +1,991 @@
+diff --git a/docs/visual-clue.md b/docs/visual-clue.md
+new file mode 100644
+index 0000000..64fa41a
+--- /dev/null
++++ b/docs/visual-clue.md
+@@ -0,0 +1,26 @@
++# Visual Clue — AI Training
++
++Visual Clue is a dedicated illustration-only test. Standard Practice and Written Recall stay text-only. The word source and dictionary filters are shared. Visual Clue starts with four multiple-choice options and up to three words per test; dictionary selection is capped without changing the saved shared count. Manual entry accepts up to three words for this mode.
++
++## Setup
++
++Connect ChatGPT in Settings as usual. The local server also needs an OpenAI API project key with access to the Image API and separate API billing. In PowerShell, from the project directory:
++
++```powershell
++$key = Read-Host "OpenAI API key" -AsSecureString
++$env:OPENAI_API_KEY = [System.Net.NetworkCredential]::new('', $key).Password
++Remove-Variable key
++npm run dev:chatgpt
++```
++
++The key is never sent to the browser or stored in a backup. Other training modes do not need this key. Each new visual test requires confirmation of the number of paid images. Existing saved visual tests do not require a key or generate new images.
++
++## Flow and responsibilities
++
++- The application assigns `allowedQuestionTypes: ["illustration"]`, the answer mechanic and the option count.
++- The text model uses the existing reusable Visual Clue block to return an image description and answer material. The server validates the entire response before requesting any images.
++- The server sends each description to the Image API using `gpt-image-2.5-flare`, one 1024px WebP image at a time. The image description is not shown to the learner. The learner sees the illustration and a neutral instruction with answer options.
++- The server saves no partial test if a request fails. An invalid image or an image exceeding 160 KiB is rejected to bound the browser's pause/resume storage. There is no automatic paid retry. Cancellation stops remaining requests; an already submitted image may still incur a charge.
++- Images are embedded in saved questions, history and learning-data backups. Manual question editing preserves the image. Replay reuses the saved image. No new Gold Challenge or medal type is defined for Visual Clue.
++
++API access, image quality and actual image sizes depend on the provider. A structural image check is not a full visual or linguistic quality assessment. Automated tests mock the external image and text services.
+diff --git a/server/chatgpt/generationJobs.js b/server/chatgpt/generationJobs.js
+index 8f7458a..c1aa2fb 100644
+--- a/server/chatgpt/generationJobs.js
++++ b/server/chatgpt/generationJobs.js
+@@ -18,5 +18,5 @@ export function createGenerationJobs(generate, { now = Date.now, retention = 24
+   }
+   return {
+-    start({ id, prompt, model, profileId }) {
++    start({ id, prompt, model, profileId, visualRequest }) {
+       validate(id); prune();
+       if (jobs.has(id)) return snapshot(jobs.get(id));
+@@ -27,5 +27,5 @@ export function createGenerationJobs(generate, { now = Date.now, retention = 24
+       Promise.resolve().then(() => {
+         controller.signal.throwIfAborted();
+-        return generate(prompt, model, profileId, controller.signal);
++        return generate(prompt, model, profileId, controller.signal, visualRequest);
+       }).then(text => {
+         if (job.phase === 'loading') Object.assign(job, { phase: 'ready', text, finishedAt: now() });
+diff --git a/server/chatgpt/visualClue.js b/server/chatgpt/visualClue.js
+new file mode 100644
+index 0000000..ffc30b4
+--- /dev/null
++++ b/server/chatgpt/visualClue.js
+@@ -0,0 +1,60 @@
++import { ConnectionError } from './protocol.js';
++import { buildAIPrompt, parseAIExercises } from '../../src/services/aiTraining.js';
++import { VISUAL_CLUE_LIMIT, validIllustrationPhoto } from '../../src/services/visualClue.js';
++
++// Deliberately separate from the ChatGPT-plan OAuth token: image generation
++// is billed to the API project whose key is configured in the local server.
++export const illustrationAvailable = () => !!process.env.OPENAI_API_KEY?.trim();
++const fail = (code = 'illustration_failed', status = 400) => { throw new ConnectionError(code, status); };
++export function validateVisualRequest(request, id) {
++  if (!request || request.requestId !== id || request.type !== 'illustration' || request.answerMode !== 'standard' ||
++      !['en','de'].includes(request.language) || request.format !== 'language-trainer-ai-request' || request.version !== 2 ||
++      !Array.isArray(request.allowedQuestionTypes) || request.allowedQuestionTypes.length !== 1 || request.allowedQuestionTypes[0] !== 'illustration' ||
++      !Array.isArray(request.words) || !request.words.length || request.words.length > VISUAL_CLUE_LIMIT ||
++      new Set(request.words.map(w => w?.id)).size !== request.words.length ||
++      request.words.some(w => !w || typeof w.id !== 'string' || !w.id || typeof w.term !== 'string' || !w.term.trim() || w.term.length > 300 ||
++        w.mechanic !== 'standard' || w.choiceCount !== 4 || (w.questionType !== undefined && w.questionType !== 'illustration'))) fail('invalid_request');
++  return request;
++}
++export async function renderIllustration(prompt, signal, { fetcher = fetch, key = process.env.OPENAI_API_KEY } = {}) {
++  if (!key?.trim()) fail('illustration_key_missing');
++  signal?.throwIfAborted();
++  let response;
++  try {
++    response = await fetcher('https://api.openai.com/v1/images/generations', {
++      method: 'POST', headers: { Authorization: `Bearer ${key.trim()}`, 'Content-Type': 'application/json' },
++      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(180_000)]) : AbortSignal.timeout(180_000),
++      body: JSON.stringify({ model: 'gpt-image-2.5-flare', prompt,
++        n: 1, size: '1024x1024', quality: 'medium', output_format: 'webp', output_compression: 40 })
++    });
++    if (!response.ok) fail('illustration_failed', 502);
++    const result = await response.json();
++    const photo = 'data:image/webp;base64,' + (result?.data?.[0]?.b64_json || '');
++    if (!validIllustrationPhoto(photo)) fail('illustration_invalid_image', 502);
++    signal?.throwIfAborted();
++    return photo;
++  } catch (error) {
++    signal?.throwIfAborted();
++    if (error instanceof ConnectionError) throw error;
++    fail('illustration_failed', 502);
++  }
++}
++
++// Validate the full exercise plan before spending anything on pictures. The
++// server owns the entire job so reloading the browser does not repeat charges.
++export async function generateVisualClue(request, model, profileId, signal, { generateText, generateImage = renderIllustration }) {
++  validateVisualRequest(request, request.requestId);
++  const raw = await generateText(buildAIPrompt(request), model, profileId, signal);
++  const plan = parseAIExercises(raw, request, { illustrationPlans: true });
++  const questions = [];
++  for (const {imagePrompt, ...question} of plan) {
++    signal.throwIfAborted();
++    const photo = await generateImage(imagePrompt, signal);
++    if (!validIllustrationPhoto(photo)) fail('illustration_invalid_image', 502);
++    questions.push({...question, prompt: request.language === 'de' ? 'Welches Wort passt zur Illustration?' : 'Which word matches the illustration?', photo});
++  }
++  signal.throwIfAborted();
++  const complete = JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions});
++  parseAIExercises(complete, request);
++  return complete;
++}
+diff --git a/server/chatgpt/vitePlugin.js b/server/chatgpt/vitePlugin.js
+index 5345e7c..75ecdfe 100644
+--- a/server/chatgpt/vitePlugin.js
++++ b/server/chatgpt/vitePlugin.js
+@@ -1,2 +1,3 @@
++import { generateVisualClue, validateVisualRequest, illustrationAvailable } from './visualClue.js';
+ import { createGenerationJobs } from './generationJobs.js';
+ import { createConnection } from './connection.js';
+@@ -18,5 +19,7 @@ function reply(res, status, value) { if (res.destroyed || res.writableEnded) ret
+ export function chatgptLocalPlugin() {
+   const connection=createConnection();
+-  const jobs=createGenerationJobs(connection.generate);
++  const jobs=createGenerationJobs((prompt,model,profileId,signal,visualRequest) => visualRequest
++    ? generateVisualClue(visualRequest,model,profileId,signal,{generateText:connection.generate})
++    : connection.generate(prompt,model,profileId,signal));
+   return { name:'language-trainer-chatgpt-local', apply:'serve', configureServer(server) {
+     if (server.config.server.host !== '127.0.0.1' || !server.config.server.strictPort || server.config.server.https) throw Error('ChatGPT requires a loopback-only HTTP server with a fixed port.');
+@@ -35,9 +38,15 @@ export function chatgptLocalPlugin() {
+       const action=url.pathname.slice(PREFIX.length);
+       try {
+-        if(req.method==='GET' && action==='status') return reply(res,200,await connection.status());
++        if(req.method==='GET' && action==='status') return reply(res,200,{...await connection.status(),illustrationsAvailable:illustrationAvailable()});
+         if(req.method==='GET' && action==='models') return reply(res,200,await connection.listModels());
+         if(req.method!=='POST') return reply(res,405,{error:'invalid_request'});
+         const body=await readBody(req, action==='extract-words' ? MAX_IMAGE_REQUEST_BYTES : undefined);
+-        if(action==='generation-start') return reply(res,200,jobs.start(body));
++        if(action==='generation-start') return reply(res,200,jobs.start({...body,visualRequest:undefined}));
++        if(action==='visual-generation-start') {
++          if (body.confirmed !== true) throw new ConnectionError('invalid_request');
++          if (!illustrationAvailable()) throw new ConnectionError('illustration_key_missing');
++          const visualRequest = validateVisualRequest(body.request,body.id);
++          return reply(res,200,jobs.start({id:body.id,model:body.model,profileId:body.profileId,visualRequest}));
++        }
+         if(action==='generation-status') return reply(res,200,jobs.status(body.id));
+         if(action==='generation-cancel') return reply(res,200,jobs.cancel(body.id));
+diff --git a/src/components/prompts/TrainingPromptArchitecture.jsx b/src/components/prompts/TrainingPromptArchitecture.jsx
+index 11b3e70..6759e93 100644
+--- a/src/components/prompts/TrainingPromptArchitecture.jsx
++++ b/src/components/prompts/TrainingPromptArchitecture.jsx
+@@ -26,5 +26,5 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
+           className={`architecture-node ${complete(node) ? 'prompt-section-reviewed' : ''}`}
+           aria-pressed={node.id === item.id} onClick={() => onSelect(node.id)}>
+-          <span>{node.title}{node.draft ? ' (Draft)' : ''}</span><small>{complete(node) ? 'Reviewed' : `${count(node).total - count(node).done} unread`}</small>
++          <span>{node.title}</span><small>{complete(node) ? 'Reviewed' : `${count(node).total - count(node).done} unread`}</small>
+         </Button>)}
+       </div>
+@@ -33,5 +33,5 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
+   return <Card as="section" className="prompt-explorer training-prompt-architecture lt-core-ui">
+     <div className="architecture-heading">
+-      <div><h3 className="prompt-reader-title">Prompt blocks</h3><p>Reusable instructions and clearly marked drafts. The complete active response format is in Prompts to AI.</p></div>
++      <div><h3 className="prompt-reader-title">Prompt blocks</h3><p>Reusable instructions. The complete active response format is in Prompts to AI.</p></div>
+       <SelectField label="Study language" value={language} onChange={event => onLanguageChange(event.target.value)}>
+         <option value="en">English (EN)</option><option value="de">Deutsch (DE)</option>
+@@ -54,5 +54,5 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
+       <div className="prompt-explorer-detail">
+         <div className="prompt-explorer-detail-header"><strong>{item.title}</strong><span>{count(item).done}/{count(item).total} reviewed</span></div>
+-        <div className="architecture-description">{item.draft ? 'Draft — not sent to AI. Image generation, validation and storage must be implemented before this type can be enabled.' : `${groups.find(group => group.items.includes(item)).detail}. Each block below, including its JSON references, is part of the actual AI prompt.`}</div>
++        <div className="architecture-description">{`${groups.find(group => group.items.includes(item)).detail}. Each block below, including its JSON references, is part of the actual AI prompt.`}</div>
+         <div className="prompt-review-blocks">
+           {item.blocks.map(block => {
+@@ -63,7 +63,7 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
+               </div>
+               {done && hideReviewed ? <p className="prompt-review-collapsed">Reviewed — text collapsed</p> : <PromptInstructionText text={block.text} onOpenInputData={onOpenInputData && block.purposes.length ? () => onOpenInputData(block.purposes[0]) : undefined} />}
+-              {!item.draft && <details className="prompt-review-references"><summary>Used by {block.contexts.length} {block.contexts.length === 1 ? 'configuration' : 'configurations'}</summary>
++              <details className="prompt-review-references"><summary>Used by {block.contexts.length} {block.contexts.length === 1 ? 'configuration' : 'configurations'}</summary>
+                 <ul className="architecture-contexts">{block.contexts.map(context => <li key={context}>{context}</li>)}</ul>
+-              </details>}
++              </details>
+             </article>;
+           })}
+diff --git a/src/components/training/GoldChallenge.jsx b/src/components/training/GoldChallenge.jsx
+index 067f5eb..fbe8b70 100644
+--- a/src/components/training/GoldChallenge.jsx
++++ b/src/components/training/GoldChallenge.jsx
+@@ -14,4 +14,5 @@ export function GoldMedal({locked=false}) {
+ }
+ export function GoldSwitch({item,onOpen,selected=false}) {
++  if (item.test.queue?.some(word => word.q.type === 'photo')) return null;
+   const unlocked=!!item.test.gold;
+   return <button type="button" className={`gold-switch ${unlocked?'unlocked':'locked'}`} onClick={onOpen} disabled={!unlocked} aria-pressed={unlocked?selected:undefined} title={uiText(unlocked?'Open Gold Challenge':'Get 100% in the original test to unlock Gold Challenge.')}>
+diff --git a/src/components/training/TrainingArtwork.jsx b/src/components/training/TrainingArtwork.jsx
+index b86f660..f6b524f 100644
+--- a/src/components/training/TrainingArtwork.jsx
++++ b/src/components/training/TrainingArtwork.jsx
+@@ -11,4 +11,5 @@ export default function TrainingArtwork({ kind, className = '' }) {
+   </svg>;
+   const shapes = {
++    illustration: <><rect x="15" y="22" width="96" height="80" rx="11" fill="#9c7ad9"/><rect x="22" y="29" width="82" height="64" rx="6" fill="#f4ecff"/><circle cx="81" cy="45" r="9" fill="#f1bd61"/><path d="M25 86 48 53 68 78 79 65 101 86Z" fill="#62b9ad"/><path d="M87 95 111 71" stroke="#684aaf" strokeWidth="6" strokeLinecap="round"/></>,
+     written: <><rect x="22" y="29" width="78" height="60" rx="8" fill="#378ed8"/><rect x="29" y="36" width="64" height="45" rx="4" fill="#effaff"/><path className="art-written-letters" d="m41 68 9-22 9 22m-15-7h12m15 7v-15m0 8q5-7 11 0v7" fill="none" stroke="#237cce" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/><path className="art-written-caret" d="M86 46v24" stroke="#237cce" strokeWidth="2.5" strokeLinecap="round"/><path d="m22 86-12 15q-2 6 7 6h89q9 0 7-6l-13-15Z" fill="#60afea"/><path d="M45 98h32" stroke="#257dc3" strokeWidth="3" strokeLinecap="round"/><path d="m108 35 6-7m-2 17 10-1" stroke="#60afea" strokeWidth="3" strokeLinecap="round"/></>,
+     new: <><path d="M20 78 71 58l37 13-51 23Z" fill="#e6a223"/><path d="M20 78q-7 4-6 15t9 11l34 13 51-23V71L57 94Z" fill="#efb42d"/><path d="m57 98 49-22v14l-49 22Z" fill="#fff3d4"/><g className="art-book-top"><path d="M30 50 80 30l32 12-51 22Z" fill="#ffd66f"/><path d="M30 50q-7 5-6 15t8 11l29 12 51-23V42L61 64Z" fill="#edb234"/><path d="m61 68 49-22v15L61 83Z" fill="#fffaf0"/></g><path d="m73 105 0 14 7-6 7 2v-16" fill="#db8e16"/><path d="m96 18 2-9m11 13 7-6" stroke="#e9ab31" strokeWidth="3" strokeLinecap="round"/></>,
+diff --git a/src/components/training/TrainingPresetGrid.jsx b/src/components/training/TrainingPresetGrid.jsx
+index aa8bf4c..0d346de 100644
+--- a/src/components/training/TrainingPresetGrid.jsx
++++ b/src/components/training/TrainingPresetGrid.jsx
+@@ -2,8 +2,9 @@ import React from 'react';
+ import { uiText } from '../../i18n/index.js';
+ import { TRAINING_PRESETS, presetAvailability } from '../../services/trainingPresets.js';
++import { VISUAL_CLUE_LIMIT } from '../../services/visualClue.js';
+ import TrainingArtwork from './TrainingArtwork.jsx';
+ import TrainingGenerationStatus from './TrainingGenerationStatus.jsx';
+ 
+-export default function TrainingPresetGrid({ source, configs, dictionaryParts = [], busy, onGenerate, selectionInvalid = false, connected, onConnect, manualCount = null, generation, onCancel, onManual, children }) {
++export default function TrainingPresetGrid({ source, configs, dictionaryParts = [], busy, onGenerate, selectionInvalid = false, connected, illustrationsAvailable = false, onConnect, manualCount = null, generation, onCancel, onManual, children }) {
+   return <>
+     <header className="training-hero">
+@@ -19,8 +20,10 @@ export default function TrainingPresetGrid({ source, configs, dictionaryParts =
+         const config = configs[p.id];
+         const available = source ? (manualCount ?? presetAvailability(p.id, config, source.words, new Date(), dictionaryParts)) : 0;
+-        const count = manualCount === null ? Math.min(config.count, available) : available;
++        const visual = p.id === 'illustration';
++        const count = manualCount === null ? Math.min(config.count, available, visual ? VISUAL_CLUE_LIMIT : Infinity) : available;
++        const tooMany = visual && manualCount !== null && manualCount > VISUAL_CLUE_LIMIT;
+         const status = generation?.id === p.id ? generation : null;
+         const loading = status?.phase === 'loading';
+-        const disabled = busy || selectionInvalid || !source || !p.available || !available;
++        const disabled = busy || selectionInvalid || !source || !p.available || !available || tooMany || (visual && (!connected || !illustrationsAvailable));
+         return <article className={`training-mode-card training-mode-${p.id}${loading ? ' is-generating' : ''}`} key={p.id}>
+           <div className="training-mode-copy"><h3 id={`training-mode-${p.id}-title`}>{uiText(p.name)}</h3><p>{uiText(p.description)}</p></div>
+@@ -28,4 +31,5 @@ export default function TrainingPresetGrid({ source, configs, dictionaryParts =
+             <TrainingArtwork kind={p.id} className="training-mode-art" />
+           </div>
++          {visual && <p className="training-visual-note">{uiText('Up to {0} images per test. Separate paid image API.', VISUAL_CLUE_LIMIT)}{tooMany && <><br/>{uiText('Enter fewer words for Visual Clue.')}</>}{!illustrationsAvailable && <><br/>{uiText('Set OPENAI_API_KEY on the local server to enable Visual Clue.')}</>}</p>}
+           {status && <TrainingGenerationStatus status={status} busy={busy} onCancel={onCancel} onManual={onManual} />}
+           {!loading && <button type="button" aria-describedby={`training-mode-${p.id}-title`} disabled={disabled} onClick={() => onGenerate(p.id)}>{status?.phase === 'error' ? uiText('Try again') : p.available ? uiText(connected?'Start practice':'Generate prompt') : uiText('Coming later')} <span aria-hidden="true">→</span></button>}
+diff --git a/src/components/training/training-presets.css b/src/components/training/training-presets.css
+index 87337dc..6d17147 100644
+--- a/src/components/training/training-presets.css
++++ b/src/components/training/training-presets.css
+@@ -12,4 +12,6 @@
+ .training-preset-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+ .training-mode-card {--mode-bg:#e8f8f3;--mode-ink:#087c6e;display:flex;flex-direction:column;min-width:0;min-height:226px;padding:17px;border-radius:16px;background:var(--mode-bg);color:var(--mode-ink);border:1px solid color-mix(in srgb,var(--mode-ink) 10%,transparent);}
++.training-mode-illustration {--mode-bg:#f3ecff;--mode-ink:#684aaf;}
++.training-visual-note {font-size:12px;line-height:1.45;margin:4px 0;color:#455260;}
+ .training-mode-written {--mode-bg:#eaf5ff;--mode-ink:#2669ad;}
+ .training-mode-new {--mode-bg:#fff6e2;--mode-ink:#9b6714;}
+diff --git a/src/i18n/de.js b/src/i18n/de.js
+index 4d47e8f..a073bfe 100644
+--- a/src/i18n/de.js
++++ b/src/i18n/de.js
+@@ -1,4 +1,15 @@
+ // Interface messages. English keys are the source of truth.
+ export default Object.freeze({
++  "Visual Clue": "Visueller Hinweis",
++  "Identify words from AI-generated illustrations. Multiple choice, images only.": "Erkenne Wörter anhand KI-generierter Illustrationen. Multiple Choice, nur Bilder.",
++  "Visual Clue supports up to {0} words per test.": "Visueller Hinweis unterstützt bis zu {0} Wörter pro Test.",
++  "Up to {0} images per test. Separate paid image API.": "Bis zu {0} Bilder pro Test. Separate kostenpflichtige Bild-API.",
++  "Enter fewer words for Visual Clue.": "Gib weniger Wörter für den visuellen Hinweis ein.",
++  "Set OPENAI_API_KEY on the local server to enable Visual Clue.": "Setze OPENAI_API_KEY auf dem lokalen Server, um den visuellen Hinweis zu aktivieren.",
++  "Generate {0} paid API images? Image generation is billed separately from your ChatGPT plan.": "{0} kostenpflichtige API-Bilder erstellen? Die Bilderstellung wird getrennt von deinem ChatGPT-Abo abgerechnet.",
++  "Image generation failed. Check your API access and billing before trying again.": "Bilderstellung fehlgeschlagen. Prüfe den API-Zugang und die Abrechnung.",
++  "The image was invalid or too large to save.": "Das Bild war ungültig oder zu groß zum Speichern.",
++  "Invalid or missing illustration.": "Illustration fehlt oder ist ungültig.",
++  "Unexpected illustration.": "Unerwartete Illustration.",
+   "Color palette": "Farbpalette",
+   "Change the workspace colors. Learning feedback and medal colors stay the same.": "Ändere die Farben des Arbeitsbereichs. Lernfeedback und Medaillenfarben bleiben unverändert.",
+diff --git a/src/i18n/uk.js b/src/i18n/uk.js
+index b0e935f..3ce4536 100644
+--- a/src/i18n/uk.js
++++ b/src/i18n/uk.js
+@@ -1,4 +1,15 @@
+ // Interface messages. English keys are the source of truth.
+ export default Object.freeze({
++  "Visual Clue": "Візуальна підказка",
++  "Identify words from AI-generated illustrations. Multiple choice, images only.": "Відгадуй слова за ілюстраціями ШІ. Вибір відповіді, лише зображення.",
++  "Visual Clue supports up to {0} words per test.": "Візуальна підказка підтримує до {0} слів за тест.",
++  "Up to {0} images per test. Separate paid image API.": "До {0} зображень за тест. Окремий платний API зображень.",
++  "Enter fewer words for Visual Clue.": "Введи менше слів для візуальної підказки.",
++  "Set OPENAI_API_KEY on the local server to enable Visual Clue.": "Встанови OPENAI_API_KEY на локальному сервері, щоб увімкнути візуальну підказку.",
++  "Generate {0} paid API images? Image generation is billed separately from your ChatGPT plan.": "Створити {0} платних зображень через API? Генерація зображень оплачується окремо від підписки ChatGPT.",
++  "Image generation failed. Check your API access and billing before trying again.": "Не вдалося створити зображення. Перевір доступ до API та оплату.",
++  "The image was invalid or too large to save.": "Зображення недійсне або завелике для збереження.",
++  "Invalid or missing illustration.": "Ілюстрація відсутня або недійсна.",
++  "Unexpected illustration.": "Неочікувана ілюстрація.",
+   "Color palette": "Кольорова палітра",
+   "Change the workspace colors. Learning feedback and medal colors stay the same.": "Змінюй кольори робочого простору. Кольори оцінювання та медалей залишаються незмінними.",
+diff --git a/src/pages/AITraining.jsx b/src/pages/AITraining.jsx
+index 1d05a4f..7d681df 100644
+--- a/src/pages/AITraining.jsx
++++ b/src/pages/AITraining.jsx
+@@ -6,4 +6,5 @@ import { AI_TYPES, AI_MODES, AI_MAX_WORDS, AI_MAX_IMPORT_BYTES, makeDictionaryTr
+ import './AITraining.css';
+ import { chatgptStatus, watchConnection, startGenerationJob, cancelGenerationJob, acknowledgeGenerationJob, connectionMessage, extractWordsWithChatGPT } from '../services/chatgptConnection.js';
++import { startVisualGenerationJob } from '../services/chatgptConnection.js';
+ import TrainingPresetGrid from '../components/training/TrainingPresetGrid.jsx';
+ import TrainingWordSource from '../components/training/TrainingWordSource.jsx';
+@@ -103,5 +104,5 @@ export default function AITraining() {
+   }
+   function useManualGeneration() {
+-    if (busyRef.current || !requestRef.current) return;
++    if (busyRef.current || !requestRef.current || requestRef.current.type === 'illustration') return;
+     setGeneration(null);setAutomatic(false);resetImport();
+   }
+@@ -112,5 +113,5 @@ export default function AITraining() {
+       acknowledgeGenerationJob(controller.job.id).catch(()=>{});
+     }
+-    setGeneration({id:presetId, phase:'error', message:err.message, canUseManual:!!requestRef.current});
++    setGeneration({id:presetId, phase:'error', message:err.message, canUseManual:!!requestRef.current && requestRef.current.type !== 'illustration'});
+   }
+   function releaseGeneration(controller) {
+@@ -204,4 +205,9 @@ export default function AITraining() {
+       if (!current()) return;
+       setConnection(state);
++      if (presetId === 'illustration') {
++        if (!state.connected) throw Error(uiText('Connect ChatGPT in Settings first.'));
++        if (!state.illustrationsAvailable) throw Error(connectionMessage('illustration_key_missing'));
++        if (!window.confirm(uiText('Generate {0} paid API images? Image generation is billed separately from your ChatGPT plan.', next.words.length))) {clearRequest();setGeneration(null);return;}
++      }
+       if (!state.connected) {
+         if (connection.connected) throw Error(uiText('Connect ChatGPT in Settings first.'));
+@@ -211,5 +217,8 @@ export default function AITraining() {
+       persistPendingGeneration(job);
+       controller.job = job;
+-      try { await startGenerationJob(job.id,buildAIPrompt(next),state.activeId,controller.signal); }
++      try {
++        if (presetId === 'illustration') await startVisualGenerationJob(next,state.activeId,controller.signal);
++        else await startGenerationJob(job.id,buildAIPrompt(next),state.activeId,controller.signal);
++      }
+       catch (err) {
+         if (!current()) return;
+@@ -304,5 +313,5 @@ export default function AITraining() {
+       <div className="ai-training training-home">
+         <TrainingPresetGrid manualCount={manual ? manualInput.words.length : null}
+-          connected={connection.connected} onConnect={()=>window.languageTrainer.showTab('settings')}
++          connected={connection.connected} illustrationsAvailable={connection.illustrationsAvailable} onConnect={()=>window.languageTrainer.showTab('settings')}
+           source={source} configs={configs} dictionaryParts={dictionaryParts} busy={busy || photoBusy || hasPaused} onGenerate={generate}
+           generation={generation} onCancel={cancelGeneration} onManual={useManualGeneration}
+diff --git a/src/pages/MyTests.jsx b/src/pages/MyTests.jsx
+index fd1dd9d..0babc6b 100644
+--- a/src/pages/MyTests.jsx
++++ b/src/pages/MyTests.jsx
+@@ -11,5 +11,5 @@ const lines = value => value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+ const statusClass = status => ({'In progress':'progress','Archived':'archived','Needs practice':'practice','New':'new'}[status]);
+ const modes = test => [...new Set(test.queue.map(w=>w.q.autoMechanic))];
+-const testType = test => modes(test).length>1 ? uiText('Multiple choice + answer tiles') : AI_MODES[modes(test)[0]];
++const testType = test => test.queue.every(w=>w.q.type==='photo') ? uiText('Visual Clue') : modes(test).length>1 ? uiText('Multiple choice + answer tiles') : AI_MODES[modes(test)[0]];
+ function LibraryArt({empty=false}) {
+   return <svg className={empty?'library-art empty-art':'library-art'} viewBox="0 0 124 102" fill="none" aria-hidden="true">
+@@ -58,6 +58,7 @@ function QuestionList({item,mutate,busy,run}) {
+     {test.queue.map((word,index)=><article key={`${test.revision}-${index}`} className="library-question">
+       <span className="library-number">{String(index+1).padStart(2,'0')}</span><div className="library-question-body">
+-      <div className="library-question-head"><div><h3>{word.term}</h3><span className="muted">{AI_TYPES[word.q.type]} · {AI_MODES[word.q.autoMechanic]}</span></div>
++      <div className="library-question-head"><div><h3>{word.term}</h3><span className="muted">{AI_TYPES[word.q.type === 'photo' ? 'illustration' : word.q.type]} · {AI_MODES[word.q.autoMechanic]}</span></div>
+       <div className="library-actions compact"><button type="button" disabled={busy||item.pending} onClick={()=>setEditing(editing===index?null:index)}>{uiText('Edit')}</button><button type="button" className="library-danger" disabled={busy||item.pending||test.queue.length===1} onClick={()=>{if(confirm(uiText('Remove this question from the test? Previous attempts and dictionary entries will stay unchanged.'))) run(()=>mutate({kind:'queue',queue:test.queue.filter((_,i)=>i!==index)}));}} aria-label={uiText('Delete question')}>×</button></div></div>
++      {word.q.photo && <img className="library-visual-clue" src={word.q.photo} alt={uiText("Question image")} loading="lazy"/>}
+       {editing===index?<QuestionEditor word={word} busy={busy} onCancel={()=>setEditing(null)} onSave={fields=>run(async()=>{await mutate({kind:'queue',queue:editQuestion(test,index,fields)});setEditing(null);})}/>:<><p className="library-prompt">{word.q.prompt}</p><details className="library-answer"><summary>{uiText('Show answer and explanation')}</summary><p><strong>{uiText('Expected answer')}: </strong>{word.q.answers[0]}</p>{word.q.answers.length>1&&<p>{uiText('Acceptable alternatives:')} {word.q.answers.slice(1).join(' · ')}</p>}{word.q.distractors.length>0&&<p>{uiText('Saved incorrect options:')} {word.q.distractors.join(' · ')}</p>}<p>{word.q.note}</p></details></>}
+       </div></article>)}
+@@ -101,5 +102,5 @@ export default function MyTests() {
+   const practice=(item,stage='standard')=>run(async()=>{if(item.pending)await window.languageTrainer.resumeAI();else await window.languageTrainer.practiceLibraryTest(item.test.id,stage);});
+   const blocked=!!(data?.paused||data?.active);
+-  const items=(data?.items||[]).filter(i=>{const t=i.test;return (status==='all'||(status==='active'?!t.archived:status==='Archived'?t.archived:i.status===status))&&(type==='all'||(type==='mixed'?modes(t).length>1:modes(t).length===1&&modes(t)[0]===type))&&[t.title,...t.tags,...t.queue.map(w=>w.term)].join(' ').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase());}).sort((a,b)=>b.test.updatedAt.localeCompare(a.test.updatedAt));
++  const items=(data?.items||[]).filter(i=>{const t=i.test;return (status==='all'||(status==='active'?!t.archived:status==='Archived'?t.archived:i.status===status))&&(type==='all'||(t.queue.every(w=>w.q.type==='photo') ? type==='illustration' : type==='mixed'?modes(t).length>1:modes(t).length===1&&modes(t)[0]===type))&&[t.title,...t.tags,...t.queue.map(w=>w.term)].join(' ').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase());}).sort((a,b)=>b.test.updatedAt.localeCompare(a.test.updatedAt));
+   return <section id="myTests" role="tabpanel" aria-labelledby="myTestsTab" hidden className="test-library">
+     <PausedTraining prefix="library"/>
+@@ -107,5 +108,5 @@ export default function MyTests() {
+     {selectedItem?<TestDetail key={selectedItem.test.id} item={selectedItem} mode={mode} onMode={setMode} back={()=>{setSelected(null);setMode('standard');setError('');}} onPractice={()=>practice(selectedItem)} onReview={()=>run(()=>window.languageTrainer.reviewLibraryMistakes(selectedItem.test.id))} onGoldPractice={()=>practice(selectedItem,'gold')} onGoldReview={()=>run(()=>window.languageTrainer.reviewLibraryMistakes(selectedItem.test.id,'gold'))} mutate={mutate} run={run} busy={busy} blocked={blocked}/>:<>
+       <header className="library-hero"><div><h2 className="workspace-page-title">{uiText('My Tests')}</h2><p>{uiText('Manage and practice your saved tests.')}</p><button className="primary" type="button" disabled={busy} onClick={()=>window.languageTrainer.showTab('aiTraining')}>+ {uiText('Create AI test')}</button></div><LibraryArt/></header>
+-      <div className="library-filters"><input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={uiText('Search tests…')} aria-label={uiText('Search tests…')}/><select value={type} onChange={e=>setType(e.target.value)} aria-label={uiText('Test type')}>{[['all',uiText('All types')],['standard',AI_MODES.standard],['tiles',AI_MODES.tiles],['typed',AI_MODES.typed],['mixed',uiText('Multiple choice + answer tiles')]].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select><select value={status} onChange={e=>setStatus(e.target.value)} aria-label={uiText('Test status')}>{[['active',uiText('Active tests')],['all',uiText('All statuses')],...['New','In progress','Needs practice','Archived'].map(s=>[s,uiText(s)])].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></div>
++      <div className="library-filters"><input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={uiText('Search tests…')} aria-label={uiText('Search tests…')}/><select value={type} onChange={e=>setType(e.target.value)} aria-label={uiText('Test type')}>{[['all',uiText('All types')],['standard',AI_MODES.standard],['tiles',AI_MODES.tiles],['typed',AI_MODES.typed],['illustration',AI_TYPES.illustration],['mixed',uiText('Multiple choice + answer tiles')]].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select><select value={status} onChange={e=>setStatus(e.target.value)} aria-label={uiText('Test status')}>{[['active',uiText('Active tests')],['all',uiText('All statuses')],...['New','In progress','Needs practice','Archived'].map(s=>[s,uiText(s)])].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></div>
+       {!data?(!error&&<p role="status" className="muted">{uiText('Loading tests…')}</p>):items.length?<div className="library-grid">{items.map(item=><TestCard key={item.test.id} item={item} onOpen={()=>{setSelected(item.test.id);setMode('standard');}} onGold={()=>{setSelected(item.test.id);setMode('gold');}} onPractice={()=>practice(item,item.goldPending?'gold':'standard')} disabled={blocked} busy={busy}/>)}</div>:<div className="card library-empty"><LibraryArt empty/><h2>{uiText(data.items.length?'No matching tests.':'Your test library is empty.')}</h2><p className="muted">{uiText(data.items.length?'Try changing your search or filters.':'Create an AI test to start building your library.')}</p><button type="button" onClick={()=>{if(data.items.length){setSearch('');setStatus('all');setType('all');}else window.languageTrainer.showTab('aiTraining');}}>{uiText(data.items.length?'Clear filters':'Create AI test')} →</button></div>}
+     </>}
+diff --git a/src/pages/my-tests.css b/src/pages/my-tests.css
+index 9ae9ecc..0698343 100644
+--- a/src/pages/my-tests.css
++++ b/src/pages/my-tests.css
+@@ -35,2 +35,4 @@
+ @media (prefers-reduced-motion:reduce) { .library-card,.library-enter,.library-progress span {animation:none;transition:none}.library-card:hover{transform:none} }
+ .library-review-rounds { margin-top:12px; padding:10px 12px; border-left:3px solid #b8dcd5; background:#f6faf9; border-radius:0 8px 8px 0; }.library-review-rounds h4 {margin:0 0 6px; font-size:13px;}.library-review-rounds p {margin:4px 0;font-size:12px;}
++
++.library-visual-clue { display:block; width:min(100%,360px); height:auto; border-radius:12px; margin:12px 0; }
+diff --git a/src/services/aiPrompts.js b/src/services/aiPrompts.js
+index ac52015..dda5807 100644
+--- a/src/services/aiPrompts.js
++++ b/src/services/aiPrompts.js
+@@ -5,5 +5,5 @@
+ import { formatNumberedPrompt } from './numberedPrompt.js';
+ import { inputReference, outputReference } from './trainingPromptReferences.js';
+-import { QUESTION_TYPES, ANSWER_MECHANICS } from './trainingPromptModules.js';
++import { QUESTION_TYPES, ANSWER_MECHANICS, TEXT_QUESTION_TYPES } from './trainingPromptModules.js';
+ export { QUESTION_TYPES } from './trainingPromptModules.js';
+ const fragment = (module, text) => ({ module, text });
+@@ -18,5 +18,5 @@ Generate exactly one exercise for each entry in the words array in INPUT DATA.`,
+ // may narrow that set; old pending requests without a list use the same defaults.
+ export function allowedTrainingQuestionTypes({ type, allowedQuestionTypes, words = [] }) {
+-  const supported = Object.keys(QUESTION_TYPES);
++  const supported = TEXT_QUESTION_TYPES;
+   const types = allowedQuestionTypes === undefined
+     ? (type === 'mixed' ? supported : [type])
+@@ -26,4 +26,5 @@ export function allowedTrainingQuestionTypes({ type, allowedQuestionTypes, words
+       types.some(value => typeof value !== 'string' || !Object.hasOwn(QUESTION_TYPES, value)) ||
+       (type !== 'mixed' && (types.length !== 1 || types[0] !== type)) ||
++      (type === 'mixed' && types.includes('illustration')) ||
+       words.some(word => word.questionType !== undefined && !types.includes(word.questionType))) {
+     throw new RangeError('Invalid allowed question types.');
+@@ -79,4 +80,5 @@ function outputFormat(request, types, mechanics) {
+       explanation: '...',
+       ...(request.type === 'mixed' ? { questionType: first.questionType || types[0] } : {}),
++      ...(request.type === 'illustration' ? { questionType: 'illustration', imagePrompt: '<description of the illustration>' } : {}),
+       ...(first.mechanic === 'tiles' ? { tiles: { parts: ['...', '...'], extras: [], separator: '' } } : {})
+     }]
+@@ -87,4 +89,5 @@ function outputFormat(request, types, mechanics) {
+     responseContract('Prompts must be nonempty and at most 4000 characters. All answers, alternatives and distractors must be nonempty and at most 300 characters each. Use expectedAnswer for the selected target answer. Put acceptable alternative answers in acceptedAlternatives (up to 10 entries; use [] if none).'),
+     responseContract('explanation: a string of at most 4000 characters containing the additional feedback described above. Use an empty string if no additional feedback is useful.'),
++    ...types.map(type => fragment(type, QUESTION_TYPES[type].outputRequirements)),
+     ...mechanics.map(mechanic => fragment(mechanic, ANSWER_MECHANICS[mechanic].outputRequirements)),
+     responseContract('Return the JSON directly as response text, not as a file.'),
+diff --git a/src/services/aiSessionProgress.js b/src/services/aiSessionProgress.js
+index 70d703b..4461e6b 100644
+--- a/src/services/aiSessionProgress.js
++++ b/src/services/aiSessionProgress.js
+@@ -1,2 +1,3 @@
++import { validIllustrationPhoto } from './visualClue.js';
+ import { validStoredAnswerTiles } from './answerTiles.js';
+ import { validSavedTest, sameTestQueue, MISTAKE_PRACTICE_MODE } from './savedAITests.js';
+@@ -9,5 +10,5 @@ const text = value => typeof value === 'string';
+ const strings = value => Array.isArray(value) && value.every(text);
+ const validWord = word => word && text(word.term) && word.term.trim() && word.q &&
+-  ['gap', 'definition'].includes(word.q.type) && text(word.q.prompt) &&
++  ['gap', 'definition', 'photo'].includes(word.q.type) && (word.q.type === 'photo' ? validIllustrationPhoto(word.q.photo) : !word.q.photo) && text(word.q.prompt) &&
+   strings(word.q.answers) && word.q.answers.length > 0 && strings(word.q.distractors) &&
+   ['standard', 'tiles', 'typed'].includes(word.q.autoMechanic) && validStoredAnswerTiles(word.q);
+diff --git a/src/services/aiTestLibrary.js b/src/services/aiTestLibrary.js
+index fa4c8bb..168e7ba 100644
+--- a/src/services/aiTestLibrary.js
++++ b/src/services/aiTestLibrary.js
+@@ -1,2 +1,3 @@
++import { isVisualClueQueue } from './visualClue.js';
+ import { validSavedTest, replayable, isHistoryAttempt, fullCompletion, perfectFullAttempt, sameTestQueue, reviewRoundsFor } from './savedAITests.js';
+ import { makeAIRequest, makeAIQueue, buildAIPrompt, normalizeAIAnswer } from './aiTraining.js';
+@@ -69,5 +70,5 @@ export function migrateLibrary(library, history, language, paused = null) {
+       return retireGoldTest({...test,change:test.change+1,updatedAt:test.gold.awardedAt});
+     }
+-    if (test.deleted || test.gold) return test;
++    if (test.deleted || test.gold || isVisualClueQueue(test.queue)) return test;
+     const perfect = history.filter(r => replayable(r,language) && stageOf(r.savedTest)==='standard' &&
+       r.savedTest.id===test.id && revision(r.savedTest)===test.revision && sameTestQueue(r.savedTest.queue,test.queue) && perfectFullAttempt(r))
+@@ -175,5 +176,5 @@ function manualEditRequest(test, index, requestId) {
+   if (!word) fail('Invalid saved test.');
+   const count=word.q.autoMechanic==='standard'?word.q.distractors.length+1:4;
+-  return makeAIRequest([word],{language:test.language,type:word.q.type,answerMode:word.q.autoMechanic,period:'all',count:1,requestId,choiceMin:count,choiceMax:count});
++  return makeAIRequest([word],{language:test.language,type:word.q.type === 'photo' ? 'illustration' : word.q.type,answerMode:word.q.autoMechanic,period:'all',count:1,requestId,choiceMin:count,choiceMax:count});
+ }
+ function replaceEditedQuestion(test,index,request,raw) {
+@@ -190,5 +191,5 @@ export function editQuestion(test,index,fields) {
+   delete request.tileSource;
+   const word=request.words[0];
+-  const raw=JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:[{wordId:word.id,mechanic:word.mechanic,prompt:fields.prompt,expectedAnswer:fields.expectedAnswer,acceptedAlternatives:fields.alternatives,distractors:fields.distractors,explanation:fields.note,...(tiles ? {tiles} : {})}]});
++  const raw=JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:[{wordId:word.id,mechanic:word.mechanic,prompt:fields.prompt,expectedAnswer:fields.expectedAnswer,acceptedAlternatives:fields.alternatives,distractors:fields.distractors,explanation:fields.note,...(previous.type === 'photo' ? {questionType:'illustration',photo:previous.photo} : {}),...(tiles ? {tiles} : {})}]});
+   return replaceEditedQuestion(test,index,request,raw);
+ }
+@@ -197,5 +198,5 @@ export function editQuestion(test,index,fields) {
+ // context for every target. No filters, sampling or new test identity.
+ export function goldRequest(test, requestId) {
+-  if (!test.gold || test.gold.queue || test.deleted || test.archived) fail('Gold Challenge is not available. Reopen this test.');
++  if (isVisualClueQueue(test.queue) || !test.gold || test.gold.queue || test.deleted || test.archived) fail('Gold Challenge is not available. Reopen this test.');
+   const request = makeAIRequest(test.queue, {language:test.language,type:'mixed',answerMode:medalKind(test.queue)==='written'?'typed':'mixed',period:'all',count:test.queue.length,requestId,choiceMin:4,choiceMax:4},new Date(),()=>0);
+   if (request.words.length!==test.queue.length || request.words.some((w,i)=>w.id!==test.queue[i].id || w.term!==test.queue[i].term)) fail('Gold questions must be new and use exactly the same vocabulary.');
+diff --git a/src/services/aiTraining.js b/src/services/aiTraining.js
+index 20fa109..f347091 100644
+--- a/src/services/aiTraining.js
++++ b/src/services/aiTraining.js
+@@ -5,9 +5,10 @@ import { cleanExerciseExplanation } from "./exerciseFeedback.js";
+ // Preserve the existing public import path; prompt templates live separately.
+ import { allowedTrainingQuestionTypes } from './aiPrompts.js';
++import { VISUAL_CLUE_LIMIT, VISUAL_CLUE_PROMPT_LIMIT, validIllustrationPhoto } from './visualClue.js';
+ export { buildAIPrompt } from './aiPrompts.js';
+ export const AI_MAX_WORDS = 100;
+ export const DEFAULT_AI_CHOICE_COUNT = 4;
+ export const AI_MAX_IMPORT_BYTES = 2 * 1024 * 1024;
+-export const AI_TYPES = Object.freeze({ gap: uiText("Missing word"), definition: uiText("Word definition"), mixed: uiText("Mixed question types") });
++export const AI_TYPES = Object.freeze({ gap: uiText("Missing word"), definition: uiText("Word definition"), illustration: uiText("Visual Clue"), mixed: uiText("Mixed question types") });
+ export const AI_MODES = Object.freeze({ standard: uiText("Multiple choice"), tiles: uiText("Answer tiles"), mixed: uiText("All"), typed: uiText("Written recall") });
+ // The existing v2 wire value 'mixed' means both non-written mechanics.
+@@ -73,4 +74,5 @@ export function makeAIRequest(words, { language, type, parts, period, count, req
+   if (!Object.hasOwn(AI_MODES, answerMode) || !Number.isInteger(choiceMin) || !Number.isInteger(choiceMax) || choiceMin < 4 || choiceMax > 10 || choiceMin > choiceMax) throw new Error(uiText("Invalid answer mode parameters."));
+   const questionTypes = allowedTrainingQuestionTypes({ type, allowedQuestionTypes });
++  if (type === 'illustration' && count > VISUAL_CLUE_LIMIT) throw new Error(uiText('Visual Clue supports up to {0} words per test.', VISUAL_CLUE_LIMIT));
+   const selected = randomAIWords(eligibleAIWords(words, { parts, period }, now), count, random);
+   if (!selected.length) throw new Error(uiText("No words match the selected filters."));
+@@ -97,5 +99,5 @@ function invalid(message) { throw new Error(message); }
+ function keys(value, allowed) { return object(value) && Object.keys(value).every(k => allowed.includes(k)); }
+ function validText(value, max) { return typeof value === 'string' && value.trim().length > 0 && value.length <= max && !/\b(?:data:|blob:)/i.test(value); }
+-export function parseAIExercises(raw, request) {
++export function parseAIExercises(raw, request, { illustrationPlans = false } = {}) {
+   if (!request) invalid(uiText("Generate a prompt first."));
+   if (typeof raw !== 'string' || new TextEncoder().encode(raw).length > AI_MAX_IMPORT_BYTES) invalid(uiText("JSON too large: maximum 2 MB."));
+@@ -113,5 +115,5 @@ export function parseAIExercises(raw, request) {
+   for (const [i, q] of parsed.questions.entries()) {
+     const prefix = uiText("Exercise {0}:", i + 1) + " ";
+-    if (!keys(q, ['wordId', 'mechanic', 'prompt', 'expectedAnswer', 'acceptedAlternatives', 'distractors', 'explanation', 'questionType', 'tiles']) || !source.has(q.wordId) || imported.has(q.wordId)) invalid(prefix + uiText("unknown or duplicate word ID, or extra fields."));
++    if (!keys(q, ['wordId', 'mechanic', 'prompt', 'expectedAnswer', 'acceptedAlternatives', 'distractors', 'explanation', 'questionType', 'tiles', 'imagePrompt', 'photo']) || !source.has(q.wordId) || imported.has(q.wordId)) invalid(prefix + uiText("unknown or duplicate word ID, or extra fields."));
+     if (!validText(q.prompt, 4000) || !validText(q.expectedAnswer, 300) || (typeof q.explanation !== 'string' || q.explanation.length > 4000 || /\b(?:data:|blob:)/i.test(q.explanation))) invalid(prefix + uiText("invalid text, answer or explanation."));
+     if (!Array.isArray(q.acceptedAlternatives) || q.acceptedAlternatives.length > 10 || !q.acceptedAlternatives.every(a => validText(a, 300))) invalid(prefix + uiText("invalid alternatives."));
+@@ -119,7 +121,12 @@ export function parseAIExercises(raw, request) {
+     const questionType = q.questionType === undefined ? assignedType : q.questionType;
+     if (!questionTypes.includes(questionType) || (assignedType && questionType !== assignedType)) invalid(prefix + uiText("Invalid generation parameters."));
++    if (questionType === 'illustration') {
++      if (q.questionType !== 'illustration' || (illustrationPlans
++        ? !validText(q.imagePrompt, VISUAL_CLUE_PROMPT_LIMIT) || q.photo !== undefined
++        : !validIllustrationPhoto(q.photo) || q.imagePrompt !== undefined)) invalid(prefix + uiText('Invalid or missing illustration.'));
++    } else if (q.imagePrompt !== undefined || q.photo !== undefined) invalid(prefix + uiText('Unexpected illustration.'));
+     const runs = q.prompt.match(/_+/g) || [];
+     if (questionType === 'gap' && (!runs.length || runs.some(run => run !== '___'))) invalid(prefix + uiText("at least one blank is required; each blank must be ___."));
+-    if (questionType === 'definition' && runs.some(run => run.length >= 3)) invalid(prefix + uiText("the definition must not contain a blank."));
++    if (questionType !== 'gap' && runs.some(run => run.length >= 3)) invalid(prefix + uiText("the definition must not contain a blank."));
+     const expectedAnswer = normalizeAIAnswer(q.expectedAnswer);
+     // A definition may correct a saved spelling or answer form. The prompt requires
+@@ -146,5 +153,5 @@ export function parseAIExercises(raw, request) {
+       ...(q.tiles.separator !== undefined ? { separator: q.tiles.separator } : {})
+     };
+-    imported.set(q.wordId, { wordId: q.wordId, mechanic: q.mechanic, questionType, prompt: q.prompt.trim(), expectedAnswer, acceptedAlternatives, distractors, explanation: cleanExerciseExplanation(q.explanation, q.prompt, expectedAnswer, word.term), ...(tiles ? { tiles } : {}) });
++    imported.set(q.wordId, { wordId: q.wordId, mechanic: q.mechanic, questionType, prompt: q.prompt.trim(), expectedAnswer, acceptedAlternatives, distractors, explanation: cleanExerciseExplanation(q.explanation, q.prompt, expectedAnswer, word.term), ...(tiles ? { tiles } : {}), ...(questionType === 'illustration' ? illustrationPlans ? { imagePrompt: q.imagePrompt.trim() } : { photo: q.photo } : {}) });
+   }
+   return request.words.map(w => imported.get(w.id));
+@@ -162,5 +169,6 @@ export function makeAIQueue(request, raw) {
+     return { id: word.id, term: word.term, tags: [...word.tags], partOfSpeech: word.partOfSpeech, extraInfo: word.extraInfo,
+       ...(word.intendedMeaning ? { intendedMeaning: word.intendedMeaning } : {}),
+-      q: { type: questionType, prompt: exercise.prompt, answers: [exercise.expectedAnswer, ...exercise.acceptedAlternatives],
++      q: { type: questionType === 'illustration' ? 'photo' : questionType, prompt: exercise.prompt,
++        ...(exercise.photo ? { photo: exercise.photo } : {}), answers: [exercise.expectedAnswer, ...exercise.acceptedAlternatives],
+         // Unmarked alternatives use the shared yellow, valid-but-not-target verdict.
+         distractors: [...exercise.distractors], note: exercise.explanation,
+diff --git a/src/services/chatgptConnection.js b/src/services/chatgptConnection.js
+index 91fe5b1..d9060a0 100644
+--- a/src/services/chatgptConnection.js
++++ b/src/services/chatgptConnection.js
+@@ -3,5 +3,5 @@ import { resolveRecommendedModel } from '../components/modelGuidance.js';
+ const EVENT='trainer:chatgpt-connection';
+ export const MODEL_KEY='language-trainer-chatgpt-model';
+-const messages={no_fast_word_model:'No supported fast model is available for word questions.',invalid_word_question:'The word question could not be sent.',generation_jobs_full:'Too many pending generations. Try again later.',word_image_rejected:'ChatGPT could not process the image. Try another image or a model that supports images.',invalid_word_image:'Choose a JPEG, PNG or WebP image.',word_image_too_large:'Image too large: maximum 5 MB.',account_changed:'The ChatGPT account changed. Start the test again.',sign_in_pending:'A ChatGPT sign-in is already in progress.',not_connected:'Connect ChatGPT in Settings first.', permission_denied:'ChatGPT plan usage permission is missing.', reauthorize:'Sign in to ChatGPT again.', usage_limit:'ChatGPT usage limit reached. Manage your usage in ChatGPT.', network_error:'Could not reach OpenAI. Check your connection.', generation_failed:'ChatGPT did not finish generating the test.', sign_in_expired:'Sign-in expired. Try again.', consent_denied:'ChatGPT authorization was declined.', revocation_unconfirmed:'Signed out locally. Remote revocation was not confirmed; disconnect in ChatGPT settings.', no_models:'No eligible ChatGPT models are available.', invalid_model:'Select an available ChatGPT model.', invalid_identity:'ChatGPT identity verification failed.'};
++const messages={illustration_key_missing:'Set OPENAI_API_KEY on the local server to enable Visual Clue.',illustration_failed:'Image generation failed. Check your API access and billing before trying again.',illustration_invalid_image:'The image was invalid or too large to save.',no_fast_word_model:'No supported fast model is available for word questions.',invalid_word_question:'The word question could not be sent.',generation_jobs_full:'Too many pending generations. Try again later.',word_image_rejected:'ChatGPT could not process the image. Try another image or a model that supports images.',invalid_word_image:'Choose a JPEG, PNG or WebP image.',word_image_too_large:'Image too large: maximum 5 MB.',account_changed:'The ChatGPT account changed. Start the test again.',sign_in_pending:'A ChatGPT sign-in is already in progress.',not_connected:'Connect ChatGPT in Settings first.', permission_denied:'ChatGPT plan usage permission is missing.', reauthorize:'Sign in to ChatGPT again.', usage_limit:'ChatGPT usage limit reached. Manage your usage in ChatGPT.', network_error:'Could not reach OpenAI. Check your connection.', generation_failed:'ChatGPT did not finish generating the test.', sign_in_expired:'Sign-in expired. Try again.', consent_denied:'ChatGPT authorization was declined.', revocation_unconfirmed:'Signed out locally. Remote revocation was not confirmed; disconnect in ChatGPT settings.', no_models:'No eligible ChatGPT models are available.', invalid_model:'Select an available ChatGPT model.', invalid_identity:'ChatGPT identity verification failed.'};
+ export const connectionMessage=code=>uiText(messages[code]||'ChatGPT connection failed. Try again.');
+ export function isLocalChatGPT() { return ['127.0.0.1','localhost'].includes(globalThis.location?.hostname) && globalThis.location?.port==='5173'; }
+@@ -40,4 +40,9 @@ export async function startGenerationJob(id, prompt, profileId, signal) {
+   return chatgptCall('generation-start', {id, prompt, model, profileId}, signal);
+ }
++export async function startVisualGenerationJob(request, profileId, signal) {
++  const model = await selectedModel(signal);
++  signal?.throwIfAborted();
++  return chatgptCall('visual-generation-start',{id:request.requestId,request,model,profileId,confirmed:true},signal);
++}
+ export const generationJobStatus = (id, signal) => chatgptCall('generation-status', {id}, signal);
+ export const cancelGenerationJob = id => chatgptCall('generation-cancel', {id});
+diff --git a/src/services/currentPromptReviews.js b/src/services/currentPromptReviews.js
+index bb2ed76..5713b61 100644
+--- a/src/services/currentPromptReviews.js
++++ b/src/services/currentPromptReviews.js
+@@ -9,5 +9,4 @@ import { ASSESSMENT_DURATIONS } from './assessments/sampling.js';
+ import { TOPICS } from './assessments/policy.js';
+ import { splitStructuredPrompt } from './structuredPromptPreview.js';
+-import { draftQuestionTypeSections } from './trainingPromptModules.js';
+ 
+ // Include every supported preview setting, not just the visible tab. Switching
+@@ -27,7 +26,4 @@ function currentPromptReviewInventory() {
+     collectSections(purpose, split(preview.prompt));
+   }
+-  for (const section of draftQuestionTypeSections()) {
+-    collectSections(`draft:${section.id}`, [section]);
+-  }
+   for (const language of Object.keys(STUDY_LANGUAGES)) {
+     for (const type of ['gap', 'definition', 'mixed']) {
+diff --git a/src/services/generationManager.js b/src/services/generationManager.js
+index 1519ef2..919ba9e 100644
+--- a/src/services/generationManager.js
++++ b/src/services/generationManager.js
+@@ -6,5 +6,5 @@ export function readPendingGeneration(language, storage = globalThis.localStorag
+   try {
+     const value = JSON.parse(storage.getItem(key(language)) || 'null');
+-    if (value?.request?.language === language && value.id === value.request.requestId && ['new','written'].includes(value.presetId)) return value;
++    if (value?.request?.language === language && value.id === value.request.requestId && ['new','written','illustration'].includes(value.presetId)) return value;
+   } catch {}
+   return null;
+diff --git a/src/services/mistakeReview.js b/src/services/mistakeReview.js
+index 75ec321..8b36aef 100644
+--- a/src/services/mistakeReview.js
++++ b/src/services/mistakeReview.js
+@@ -1,2 +1,3 @@
++import { VISUAL_CLUE_LIMIT } from './visualClue.js';
+ import { replayable, validTestQueue, isHistoryAttempt, MISTAKE_PRACTICE_MODE } from './savedAITests.js';
+ 
+@@ -48,4 +49,6 @@ export function pendingMistakes(history, language, checkpoint = null) {
+ 
+ export function mistakeReviewQueue(history, language, limit = 100) {
+-  return pendingMistakes(history, language).slice(0, Math.min(100, Math.max(1, limit))).map(item => item.word);
++  let illustrations = 0;
++  return pendingMistakes(history, language).filter(({word}) => word.q.type !== 'photo' || ++illustrations <= VISUAL_CLUE_LIMIT)
++    .slice(0, Math.min(100, Math.max(1, limit))).map(item => item.word);
+ }
+diff --git a/src/services/savedAITests.js b/src/services/savedAITests.js
+index 4977e76..3d85ea0 100644
+--- a/src/services/savedAITests.js
++++ b/src/services/savedAITests.js
+@@ -1,2 +1,3 @@
++import { validIllustrationPhoto, isVisualClueQueue } from './visualClue.js';
+ import { validStoredAnswerTiles } from './answerTiles.js';
+ import { LIBRARY_KEY, stageOf, freshGoldQueue, awardWordMedals, medalKind, medalLabel, retireGoldTest } from './goldMastery.js';
+@@ -12,8 +13,8 @@ export function validTestQueue(queue) {
+     (w.intendedMeaning === undefined || (text(w.intendedMeaning) && w.intendedMeaning.length <= 1000)) &&
+     (w.partOfSpeech === undefined || string(w.partOfSpeech)) && w.q &&
+-    ['gap','definition'].includes(w.q.type) && text(w.q.prompt) && strings(w.q.answers) && w.q.answers.length > 0 && w.q.answers.every(text) &&
++    ['gap','definition','photo'].includes(w.q.type) && text(w.q.prompt) && strings(w.q.answers) && w.q.answers.length > 0 && w.q.answers.every(text) &&
+     strings(w.q.distractors) && string(w.q.note) && ['standard','tiles','typed'].includes(w.q.autoMechanic) &&
+     (w.q.correctAlternatives === undefined || strings(w.q.correctAlternatives)) &&
+-    validStoredAnswerTiles(w.q) && !w.q.photo && !w.q.components && !w.q.secondaryType);
++    validStoredAnswerTiles(w.q) && (w.q.type === 'photo' ? validIllustrationPhoto(w.q.photo) : !w.q.photo) && !w.q.components && !w.q.secondaryType);
+ }
+ export function validSavedTest(test, language) {
+@@ -76,5 +77,5 @@ export function progressGold(library, record, language) {
+   const test = library?.find(t => !t.deleted && t.id === record.savedTest.id && t.language === language &&
+     (t.revision || 1) === (record.savedTest.revision || 1));
+-  if (!test) return null;
++  if (!test || isVisualClueQueue(test.queue)) return null;
+   if (stageOf(record.savedTest) === 'standard') {
+     if (test.gold || !sameTestQueue(test.queue,record.savedTest.queue)) return null;
+diff --git a/src/services/trainingPresets.js b/src/services/trainingPresets.js
+index ab88b13..0f28704 100644
+--- a/src/services/trainingPresets.js
++++ b/src/services/trainingPresets.js
+@@ -1,3 +1,4 @@
+ import { AI_MAX_WORDS, AI_PERIODS, eligibleAIWords, DEFAULT_AI_CHOICE_COUNT } from './aiTraining.js';
++import { VISUAL_CLUE_LIMIT } from './visualClue.js';
+ import { partOfSpeechOptions } from '../i18n/index.js';
+ 
+@@ -12,5 +13,6 @@ const preset = (id, name, description, changes = {}, available = true) => Object
+ export const TRAINING_PRESETS = Object.freeze([
+   preset('new', 'Standard Practice', 'The main AI practice mode: varied questions, multiple choice and answer tiles.', { answerMode: 'mixed' }),
+-  preset('written', 'Written Recall', 'Recall words from memory and type the answer.', { answerMode: 'typed' })
++  preset('written', 'Written Recall', 'Recall words from memory and type the answer.', { answerMode: 'typed' }),
++  preset('illustration', 'Visual Clue', 'Identify words from AI-generated illustrations. Multiple choice, images only.', { type: 'illustration', answerMode: 'standard' })
+ ]);
+ const byId = new Map(TRAINING_PRESETS.map(p => [p.id, p]));
+@@ -24,6 +26,6 @@ export function normalizePreset(id, value = {}) {
+   return {
+     count: intIn(value.count, 1, AI_MAX_WORDS) ? value.count : defaults.count,
+-    // Both practice modes always use mixed question types. Ignore legacy
+-    // single-type preferences, including when restoring an old backup.
++    // Each mode owns its fixed question-type configuration. Ignore legacy
++    // overrides, including when restoring an old backup.
+     type: defaults.type,
+     answerMode: defaults.answerMode,
+@@ -36,5 +38,5 @@ export function readPresets(storage) {
+   // Existing backups can contain different dictionary filters per mode.
+   // Use Standard Practice as the shared selection, or Written Recall if
+-  // that was the only saved preset. Both modes use mixed question types.
++  // that was the only saved preset. Each mode retains its own question type.
+   const { count, period } = normalizePreset('new', saved?.new ?? saved?.written);
+   return Object.fromEntries(TRAINING_PRESETS.map(p => [p.id, normalizePreset(p.id, { ...saved?.[p.id], count, period })]));
+@@ -54,5 +56,5 @@ export function presetRequestOptions(id, config, parts = []) {
+   const normalized = normalizePreset(id, config);
+   const selectedParts = Array.isArray(parts) ? [...new Set(parts.filter(part => validParts.has(part)))] : [];
+-  return { ...normalized, parts: selectedParts, choiceMin: DEFAULT_AI_CHOICE_COUNT, choiceMax: DEFAULT_AI_CHOICE_COUNT };
++  return { ...normalized, ...(id === 'illustration' ? { count: Math.min(normalized.count, VISUAL_CLUE_LIMIT) } : {}), parts: selectedParts, choiceMin: DEFAULT_AI_CHOICE_COUNT, choiceMax: DEFAULT_AI_CHOICE_COUNT };
+ }
+ export function presetAvailability(id, config, words, now = new Date(), parts = []) {
+diff --git a/src/services/trainingPromptArchitecture.js b/src/services/trainingPromptArchitecture.js
+index cab3438..501a428 100644
+--- a/src/services/trainingPromptArchitecture.js
++++ b/src/services/trainingPromptArchitecture.js
+@@ -1,4 +1,4 @@
+ import { exercisePromptSections } from './aiPrompts.js';
+-import { QUESTION_TYPES, ANSWER_MECHANICS, DRAFT_QUESTION_TYPES, draftQuestionTypeSections } from './trainingPromptModules.js';
++import { QUESTION_TYPES, ANSWER_MECHANICS } from './trainingPromptModules.js';
+ import { createTrainingPurposePreview, splitTrainingPrompt, splitTrainingReviewPrompt, TRAINING_PROMPT_KINDS } from './trainingPromptPreview.js';
+ import { promptPurposes, reviewSections } from './promptReview.js';
+@@ -9,5 +9,5 @@ import { promptPurposes, reviewSections } from './promptReview.js';
+ const GROUPS = [
+   { id: 'base', label: 'Base Exercise Prompt', detail: 'Shared by all exercise generation modes' },
+-  { id: 'types', label: 'Question Types', detail: 'Inherited when the question type is used', modules: Object.entries({ ...QUESTION_TYPES, ...DRAFT_QUESTION_TYPES }).map(([id, type]) => [id, type.label]) },
++  { id: 'types', label: 'Question Types', detail: 'Inherited when the question type is used', modules: Object.entries(QUESTION_TYPES).map(([id, type]) => [id, type.label]) },
+   { id: 'mechanics', label: 'Answer Mechanics', detail: 'Inherited when the answer mechanic is used', modules: Object.entries(ANSWER_MECHANICS).map(([id, mechanic]) => [id, mechanic.label]) },
+   { id: 'extensions', label: 'Extensions', detail: 'Additional instructions on top of the base', modules: [
+@@ -63,9 +63,4 @@ export function createTrainingPromptArchitecture(language, presets = { new: {},
+     }
+   }
+-  // Draft modules are reviewable, but have no active prompt configuration.
+-  for (const { id, title, body } of draftQuestionTypeSections()) {
+-    collect(id, title, body);
+-    nodes.get(id).draft = true;
+-  }
+   const baseItems = [...nodes.values()].filter(node => node.id.startsWith('base:'));
+   const publicNode = ({ byText, ...node }, label = node.title.toLowerCase().replace(/^./, c => c.toUpperCase())) => ({ ...node, title: label });
+diff --git a/src/services/trainingPromptModules.js b/src/services/trainingPromptModules.js
+index 1aece11..f011533 100644
+--- a/src/services/trainingPromptModules.js
++++ b/src/services/trainingPromptModules.js
+@@ -26,10 +26,5 @@ export const QUESTION_TYPES = Object.freeze(Object.fromEntries([
+     task: 'create one concise monolingual definition or paraphrase that accurately describes the target term in the selected meaning. Avoid vague definitions. Do not include the word itself, a transparent inflection, or a translation in the definition.',
+     answerRequirements: 'For a definition, normally use the base form of the target word or expression unless the definition explicitly requires another form.'
+-  })
+-]));
+-
+-// A draft uses the same reusable question-module format but is deliberately
+-// absent from QUESTION_TYPES until image generation and storage are implemented.
+-export const DRAFT_QUESTION_TYPES = Object.freeze(Object.fromEntries([
++  }),
+   questionModule('illustration', {
+     label: 'Visual Clue', title: 'VISUAL CLUE', name: 'Visual clue',
+@@ -42,12 +37,6 @@ export const DRAFT_QUESTION_TYPES = Object.freeze(Object.fromEntries([
+ ]));
+ 
+-// Both the block reader and review inventory use these same draft instructions.
+-export function draftQuestionTypeSections() {
+-  return Object.entries(DRAFT_QUESTION_TYPES).flatMap(([id, type]) => [
+-    { id, title: 'QUESTION TYPE', body: type.instructions },
+-    { id, title: 'ANSWER REQUIREMENTS', body: type.answerRequirements },
+-    { id, title: 'OUTPUT FORMAT', body: type.outputRequirements }
+-  ].filter(section => section.body));
+-}
++// Text-only practice deliberately excludes the separately generated image type.
++export const TEXT_QUESTION_TYPES = Object.freeze(Object.keys(QUESTION_TYPES).filter(id => id !== 'illustration'));
+ 
+ function mechanicModule(id, { label, introduction, task, inputFields = {}, outputTask, outputFields }) {
+diff --git a/src/services/trainingPromptPreview.js b/src/services/trainingPromptPreview.js
+index 26a7978..a736bc5 100644
+--- a/src/services/trainingPromptPreview.js
++++ b/src/services/trainingPromptPreview.js
+@@ -1,2 +1,3 @@
++import { VISUAL_CLUE_LIMIT } from './visualClue.js';
+ import { AI_TYPES, buildAIPrompt, makeAIQueue } from './aiTraining.js';
+ import { makeManualTrainingRequest } from './manualTrainingWords.js';
+@@ -9,4 +10,5 @@ export const TRAINING_PROMPT_KINDS = Object.freeze([
+   { id: 'standard', label: 'Standard Practice' },
+   { id: 'written', label: 'Written Recall' },
++  { id: 'illustration', label: 'Visual Clue' },
+   { id: 'gold', label: 'Gold Challenge', options: [
+     { id: 'gold:new', label: 'Gold Challenge — Standard Practice' },
+@@ -33,5 +35,5 @@ export function trainingPurposePicker(kinds, purpose) {
+ export function createTrainingPurposePreview(purpose, language, presets) {
+   const [kind, variant] = purpose.split(':');
+-  const mode = kind === 'written' || variant === 'written' ? 'written' : 'new';
++  const mode = kind === 'illustration' ? 'illustration' : kind === 'written' || variant === 'written' ? 'written' : 'new';
+   const base = mode === 'new' ? 'standard' : 'written';
+   if (!TRAINING_PROMPT_KINDS.flatMap(item => item.options || [item]).some(item => item.id === purpose)) {
+@@ -46,5 +48,5 @@ export function createTrainingPurposePreview(purpose, language, presets) {
+       request: null, uses: [], sources: ['src/services/wordFollowup.js'], note: 'Uses an illustrative answered exercise and learner question. The actual request uses the current exercise and recent conversation.'};
+   }
+-  const generation = ['standard', 'written'].includes(kind);
++  const generation = ['standard', 'written', 'illustration'].includes(kind);
+   const preview = createTrainingPromptPreview(generation ? 'training' : kind, mode, language, presets[mode]);
+   return {
+@@ -83,5 +85,5 @@ export function createTrainingPromptPreview(kind, mode, language, config) {
+   if (!['training', 'gold', 'image'].includes(kind)) throw new RangeError('Unknown prompt kind');
+   if (kind === 'image') return { prompt: buildWordImagePrompt(language), request: null };
+-  const sample = examples[language];
++  const sample = mode === 'illustration' ? examples[language].slice(0, VISUAL_CLUE_LIMIT) : examples[language];
+   const sampleTypes = ['gap', 'definition', 'definition', 'gap'];
+   const words = sample.map(([term, partOfSpeech], index) => ({ id: `example-${index + 1}`, term, partOfSpeech, ...(index === 0 ? {intendedMeaning: language === 'de' ? 'eine Schwierigkeit bewältigen' : 'to deal successfully with a difficulty'} : {}) }));
+diff --git a/src/services/visualClue.js b/src/services/visualClue.js
+new file mode 100644
+index 0000000..1691d63
+--- /dev/null
++++ b/src/services/visualClue.js
+@@ -0,0 +1,30 @@
++// Visual Clue is a dedicated mode, not a random addition to text-only practice.
++// Keep image bytes bounded because the legacy pause/resume checkpoint uses localStorage.
++export const VISUAL_CLUE_TYPE = 'illustration';
++export const VISUAL_CLUE_LIMIT = 3;
++export const VISUAL_CLUE_IMAGE_LIMIT = 160 * 1024;
++export const VISUAL_CLUE_PROMPT_LIMIT = 4000;
++export const isVisualClueQueue = queue => Array.isArray(queue) && queue.some(word => word.q?.type === 'photo');
++
++// Only accept a bounded static WebP payload, never HTML, SVG or an external URL.
++export function validIllustrationPhoto(value) {
++  const prefix = 'data:image/webp;base64,';
++  if (typeof value !== 'string' || !value.startsWith(prefix) || value.length > prefix.length + 4 * Math.ceil(VISUAL_CLUE_IMAGE_LIMIT / 3)) return false;
++  const encoded = value.slice(prefix.length);
++  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || encoded.length % 4) return false;
++  try {
++    const bytes = atob(encoded);
++    if (bytes.length < 20 || bytes.length > VISUAL_CLUE_IMAGE_LIMIT || bytes.slice(0, 4) !== 'RIFF' || bytes.slice(8, 12) !== 'WEBP') return false;
++    const size = offset => (bytes.charCodeAt(offset) + bytes.charCodeAt(offset+1)*256 + bytes.charCodeAt(offset+2)*65536 + bytes.charCodeAt(offset+3)*16777216);
++    if (size(4) + 8 !== bytes.length) return false;
++    let hasImage = false;
++    for (let offset = 12; offset + 8 <= bytes.length;) {
++      const kind = bytes.slice(offset, offset+4), length = size(offset+4);
++      if (kind === 'ANIM' || kind === 'ANMF' || offset+8+length > bytes.length) return false;
++      if (kind === 'VP8 ' || kind === 'VP8L') hasImage = true;
++      offset += 8 + length + (length % 2);
++      if (offset > bytes.length || (offset !== bytes.length && offset+8 > bytes.length)) return false;
++    }
++    return hasImage;
++  } catch { return false; }
++}
+diff --git a/tests/training-presets.test.mjs b/tests/training-presets.test.mjs
+index a7b4461..cc67607 100644
+--- a/tests/training-presets.test.mjs
++++ b/tests/training-presets.test.mjs
+@@ -11,6 +11,6 @@ const now = new Date(2026, 11, 10, 12);
+ const words = [{id:'a',term:'Haus',partOfSpeech:'noun',createdAt:new Date(2026,11,9).toISOString()}, {id:'b',term:'gehen',partOfSpeech:'verb',createdAt:new Date(2026,10,9).toISOString()}, {id:'c',term:'gut',partOfSpeech:'adjective',createdAt:new Date(2026,11,5).toISOString()}];
+ 
+-test('only Standard Practice and Written Recall are generation modes', () => {
+-  assert.deepEqual(TRAINING_PRESETS.map(p=>p.id), ['new','written']);
++test('Standard Practice, Written Recall and Visual Clue are generation modes', () => {
++  assert.deepEqual(TRAINING_PRESETS.map(p=>p.id), ['new','written','illustration']);
+   for(const id of ['quick','mixed','mistakes','custom']) {
+     assert.throws(()=>presetRequestOptions(id, {}), RangeError);
+@@ -31,5 +31,5 @@ test('legacy preferences share Standard Practice filters and normalize both mode
+   const s=storage();s.setItem(PRESET_STORAGE_KEY,JSON.stringify({quick:{count:5},mixed:{count:25},new:{count:7,type:'gap',answerMode:'typed',parts:['noun']},written:{count:9,answerMode:'standard',type:'definition'}}));
+   const p=readPresets(s);
+-  assert.deepEqual(Object.keys(p),['new','written']);
++  assert.deepEqual(Object.keys(p),['new','written','illustration']);
+   assert.equal(p.new.count,7);assert.equal(p.new.type,'mixed');assert.equal(p.new.answerMode,'mixed');assert.equal(p.new.parts,undefined);
+   assert.equal(p.written.count,7);assert.equal(p.written.period,p.new.period);assert.equal(p.written.answerMode,'typed');assert.equal(p.written.type,'mixed');
+@@ -71,5 +71,5 @@ test('both actual dictionary generation paths use the same count, date and part-
+     assert.equal(request.words.length,Math.min(config.count,available));
+     assert.deepEqual(request.words.map(w=>w.id),['a']);
+-    assert.equal(request.type,'mixed');
++    assert.equal(request.type,p.defaults.type);
+     assert.equal(request.answerMode,p.defaults.answerMode);
+   }
+diff --git a/tests/visual-clue-prompt.test.mjs b/tests/visual-clue-prompt.test.mjs
+index c3b87cb..4a6c327 100644
+--- a/tests/visual-clue-prompt.test.mjs
++++ b/tests/visual-clue-prompt.test.mjs
+@@ -1,35 +1,40 @@
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+-import { QUESTION_TYPES, DRAFT_QUESTION_TYPES, draftQuestionTypeSections } from '../src/services/trainingPromptModules.js';
++import { QUESTION_TYPES } from '../src/services/trainingPromptModules.js';
+ import { createTrainingPromptArchitecture } from '../src/services/trainingPromptArchitecture.js';
+ import { currentPromptReviewKeys } from '../src/services/currentPromptReviews.js';
+-import { TRAINING_PROMPT_KINDS, createTrainingPurposePreview } from '../src/services/trainingPromptPreview.js';
++import { TRAINING_PROMPT_KINDS, createTrainingPurposePreview, trainingPurposePicker, splitTrainingPrompt } from '../src/services/trainingPromptPreview.js';
+ import { promptPurposes } from '../src/services/promptReview.js';
+ 
+ const reference = text => JSON.parse(text.trim().split('\n').at(-1));
++const module = QUESTION_TYPES.illustration;
+ 
+-test('Visual Clue owns its specific input selector and proposed output field, outside the active registry', () => {
+-  assert.ok(!Object.hasOwn(QUESTION_TYPES, 'illustration'));
+-  const draft = DRAFT_QUESTION_TYPES.illustration;
+-  assert.equal(draft.label, 'Visual Clue');
+-  assert.deepEqual(reference(draft.instructions), { allowedQuestionTypes: ['illustration'], words: [{ questionType: 'illustration' }] });
+-  assert.deepEqual(reference(draft.outputRequirements), { questions: [{ questionType: 'illustration', prompt: '<neutral learner instruction>', imagePrompt: '<description of the illustration>' }] });
+-  assert.match(draft.instructions, /requires the learner to infer the answer/);
+-});
+-
+-test('Visual Clue is a reviewable draft in both languages and absent from every active training prompt', () => {
+-  const sections = draftQuestionTypeSections();
++test('Visual Clue retains the reviewed specialized prompt and is an actual generation recipe', () => {
++  assert.equal(module.label, 'Visual Clue');
++  assert.deepEqual(reference(module.instructions), { allowedQuestionTypes: ['illustration'], words: [{ questionType: 'illustration' }] });
++  assert.deepEqual(reference(module.outputRequirements), { questions: [{ questionType: 'illustration', prompt: '<neutral learner instruction>', imagePrompt: '<description of the illustration>' }] });
++  assert.match(module.instructions, /requires the learner to infer the answer/);
++  assert.deepEqual(trainingPurposePicker(TRAINING_PROMPT_KINDS, 'illustration').variants, []);
+   const keys = currentPromptReviewKeys();
+   for (const language of ['en', 'de']) {
+     const group = createTrainingPromptArchitecture(language).find(group => group.id === 'types');
+     const node = group.items.find(node => node.id === 'illustration');
+-    assert.equal(node.draft, true);
+-    assert.deepEqual(node.blocks.map(block => block.text), sections.map(section => section.body));
+-    assert.ok(node.blocks.every(block => block.purposes.length === 0 && block.contexts.length === 0 && keys.has(block.text)));
+-    for (const { id } of promptPurposes(TRAINING_PROMPT_KINDS)) {
+-      const { prompt } = createTrainingPurposePreview(id, language, { new: {}, written: {} });
+-      assert.ok(sections.every(section => !prompt.includes(section.body)), id);
+-      assert.ok(!prompt.includes('"questionType": "illustration"'), id);
+-    }
++    assert.ok(!node.draft);
++    assert.deepEqual(node.blocks.map(block => block.text), [module.instructions,module.answerRequirements,module.outputRequirements]);
++    assert.ok(node.blocks.every(block => block.purposes.includes('illustration') && keys.has(block.text)));
++    const {prompt,request} = createTrainingPurposePreview('illustration', language, {new:{},written:{}});
++    assert.equal(request.type, 'illustration');
++    assert.deepEqual(JSON.parse(splitTrainingPrompt(prompt).find(s=>s.id==='INPUT DATA').body).allowedQuestionTypes,['illustration']);
++    assert.ok(node.blocks.every(block=>prompt.includes(block.text)));
++  }
++});
++
++test('all other training prompts remain text-only and do not inherit Visual Clue', () => {
++  for (const language of ['en','de']) for (const {id} of promptPurposes(TRAINING_PROMPT_KINDS)) {
++    if (id === 'illustration') continue;
++    const {prompt,request} = createTrainingPurposePreview(id, language, {new:{},written:{}});
++    assert.ok(!prompt.includes(module.instructions), id);
++    assert.ok(!prompt.includes('imagePrompt'), id);
++    if (request) assert.ok(!request.allowedQuestionTypes.includes('illustration'), id);
+   }
+ });
+diff --git a/tests/visual-clue-training.test.mjs b/tests/visual-clue-training.test.mjs
+new file mode 100644
+index 0000000..fedc91b
+--- /dev/null
++++ b/tests/visual-clue-training.test.mjs
+@@ -0,0 +1,94 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { makeAIRequest, makeAIQueue, parseAIExercises, buildAIPrompt } from '../src/services/aiTraining.js';
++import { makeManualTrainingRequest } from '../src/services/manualTrainingWords.js';
++import { readPresets,presetRequestOptions } from '../src/services/trainingPresets.js';
++import { VISUAL_CLUE_LIMIT,validIllustrationPhoto } from '../src/services/visualClue.js';
++import { generateVisualClue,validateVisualRequest,renderIllustration } from '../server/chatgpt/visualClue.js';
++import { validTestQueue,planSavedAttempt } from '../src/services/savedAITests.js';
++import { newLibraryTest,validLibrary,editQuestion,migrateLibrary,goldRequest } from '../src/services/aiTestLibrary.js';
++import { validCheckpoint,makeHistoryRecord,writeCheckpoint,readCheckpoint } from '../src/services/aiSessionProgress.js';
++import { validateBackup } from '../src/services/backup.js';
++import { persistPendingGeneration,readPendingGeneration } from '../src/services/generationManager.js';
++import { createGenerationJobs } from '../server/chatgpt/generationJobs.js';
++const fixture = 'UklGRjQAAABXRUJQVlA4ICgAAABwAQCdASoCAAIAAUAmJaACdAFAAAD+5zBtlolA/+YJ/7/f9/vJcAAA';
++const photo = 'data:image/webp;base64,' + fixture;
++const id='visual-clue-test-1234';
++const date='2026-12-10T12:00:00.000Z';
++const words=[{id:'a',term:'reluctant',intendedMeaning:'unwilling'},{id:'b',term:'fragile'}];
++const req = () => makeManualTrainingRequest(words,{...presetRequestOptions('illustration',{}),language:'en',requestId:id},new Date(date),()=>0);
++const plan = r => ({format:'language-trainer-ai-exercises',version:2,requestId:r.requestId,language:r.language,type:r.type,answerMode:r.answerMode,questions:r.words.map(w=>({wordId:w.id,mechanic:w.mechanic,questionType:'illustration',prompt:'Which word matches the illustration?',expectedAnswer:w.term,acceptedAlternatives:[],distractors:['eager','evident','reliable'],explanation:'Feedback about the meaning.',imagePrompt:'A contextual illustration with no text.'}))});
++const generateText = async (prompt) => {assert.match(prompt,/VISUAL CLUE/);return JSON.stringify(plan(req()));};
++const signal=()=>new AbortController().signal;
++const generate = () => generateVisualClue(req(),'test-model','profile',signal(),{generateText,generateImage:async()=>photo});
++function memory() { const values=new Map();return {getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)}; }
++
++test('Visual Clue is a fixed illustration-only, four-option mode with a bounded batch',()=>{
++  const r=req();assert.deepEqual(r.allowedQuestionTypes,['illustration']);assert.equal(r.type,'illustration');assert.ok(r.words.every(w=>w.mechanic==='standard'&&w.choiceCount===4));
++  assert.equal(readPresets(memory()).illustration.type,'illustration');
++  assert.equal(presetRequestOptions('illustration',{count:100}).count,VISUAL_CLUE_LIMIT);
++  assert.throws(()=>makeManualTrainingRequest(Array.from({length:VISUAL_CLUE_LIMIT+1},(_,i)=>({id:String(i),term:`word-${i}`})),{...presetRequestOptions('illustration',{}),language:'en',requestId:id}),/up to/);
++  assert.throws(()=>makeAIRequest(words,{language:'en',type:'mixed',allowedQuestionTypes:['gap','illustration'],count:2,period:'all',requestId:id}));
++  assert.throws(()=>validateVisualRequest({...r,answerMode:'mixed'},id));
++  assert.equal(validateVisualRequest(r,id),r);
++});
++
++test('plans are not playable; malformed plans are rejected before any paid image call',async()=>{
++  const r=req(), p=plan(r);const raw=JSON.stringify(p);
++  assert.equal(parseAIExercises(raw,r,{illustrationPlans:true}).length,2);
++  assert.throws(()=>makeAIQueue(r,raw),/illustration/);
++  for (const modify of [p=>delete p.questions[0].imagePrompt,p=>p.questions[0].questionType='gap',p=>p.questions[0].photo=photo,p=>p.questions.pop(),p=>p.questions[1].wordId=p.questions[0].wordId]) {
++    const bad=structuredClone(p);modify(bad);let images=0;
++    await assert.rejects(generateVisualClue(r,'model','profile',signal(),{generateText:async()=>JSON.stringify(bad),generateImage:async()=>{images++;return photo;}}));
++    assert.equal(images,0);
++  }
++  const normal=makeAIRequest(words,{language:'en',type:'definition',count:2,period:'all',requestId:id},new Date(date),()=>0);
++  const wrong=plan(normal);for (const q of wrong.questions) q.questionType='definition';
++  assert.throws(()=>parseAIExercises(JSON.stringify(wrong),normal),/Unexpected illustration/);
++});
++
++test('provider sends one actual image request using a server-only API key; reject invalid or oversized assets',async()=>{
++  let calls=0;
++  const result=await renderIllustration('An image description.',signal(),{key:'test-secret',fetcher:async(url,options)=>{
++    calls++;assert.equal(url,'https://api.openai.com/v1/images/generations');assert.equal(options.headers.Authorization,'Bearer test-secret');
++    const body=JSON.parse(options.body);assert.equal(body.prompt,'An image description.');assert.equal(body.n,1);assert.equal(body.output_format,'webp');assert.equal(body.model,'gpt-image-2.5-flare');
++    return {ok:true,json:async()=>({data:[{b64_json:fixture}]})};
++  }});
++  assert.equal(result,photo);assert.equal(calls,1);assert.equal(validIllustrationPhoto(photo),true);
++  for (const bad of ['https://example.com/a.webp','data:image/svg+xml;base64,abc','data:image/webp;base64,AAAA','data:image/webp;base64,'+'A'.repeat(240000)]) assert.equal(validIllustrationPhoto(bad),false);
++  await assert.rejects(renderIllustration('a',signal(),{key:'',fetcher:async()=>{throw Error('must not fetch')}}),{code:'illustration_key_missing'});
++  await assert.rejects(renderIllustration('a',signal(),{key:'test',fetcher:async()=>({ok:true,json:async()=>({data:[{b64_json:'AAAA'}]})})}),{code:'illustration_invalid_image'});
++});
++
++test('generated photos are matched by word ID, no image prompt is saved, and test can be replayed and edited',async()=>{
++  const r=req(), p=plan(r);p.questions.reverse();p.questions[0].prompt='Leaking prompt with the answer';let count=0;
++  const result=await generateVisualClue(r,'model','profile',signal(),{generateText:async()=>JSON.stringify(p),generateImage:async()=>{count++;return photo;}});
++  assert.equal(count,r.words.length);
++  const queue=makeAIQueue(r,result);assert.deepEqual(queue.map(w=>w.id),r.words.map(w=>w.id));
++  assert.ok(queue.every(w=>w.q.type==='photo'&&w.q.photo===photo&&w.q.prompt==='Which word matches the illustration?'&&!Object.hasOwn(w.q,'imagePrompt')));
++  assert.equal(validTestQueue(queue),true);assert.equal(validTestQueue(queue.map(w=>({...w,q:{...w.q,photo:'https://example.com'}}))),false);
++  const test=newLibraryTest({version:1,id,language:'en',queue},date);assert.ok(validLibrary([test],'en'));
++  const edited=editQuestion(test,0,{prompt:'Which word fits?',expectedAnswer:queue[0].term,alternatives:[],distractors:queue[0].q.distractors,note:'Updated feedback.'});
++  assert.equal(edited[0].q.photo,photo);assert.equal(edited[0].q.prompt,'Which word fits?');
++  const cp={version:1,id:'attempt-1',testId:id,language:'en',startedAt:date,durationMs:1000,originalQueue:queue,queue,answers:[],delaySeconds:0};
++  assert.ok(validCheckpoint(cp,'en'));const storage=memory();writeCheckpoint(storage,'en',cp);assert.deepEqual(readCheckpoint(storage,'en'),cp);
++  const answers=queue.map(w=>({term:w.term,type:'photo',prompt:w.q.prompt,accepted:w.q.answers,answer:w.q.answers[0],ok:true,verdict:'exact',photos:[photo]}));
++  const record=makeHistoryRecord({...cp,answers},date);
++  assert.equal(planSavedAttempt([],[],record,'en',[test]).unlocked,false);assert.equal(migrateLibrary([test],[record],'en')[0].gold,undefined);assert.throws(()=>goldRequest({...test,gold:{unlockedAt:date}},id));
++  const backup={format:'language-trainer-data',version:1,exportedAt:date,languages:{de:{words:[],testHistory:[]},en:{words:[],testHistory:[record],testLibrary:[test]}}};
++  assert.equal(validateBackup(JSON.parse(JSON.stringify(backup))).languages.en.testLibrary[0].queue[0].q.photo,photo);
++});
++
++test('cancellation stops subsequent image requests and no partial test is returned',async()=>{
++  const controller=new AbortController();let calls=0;
++  await assert.rejects(generateVisualClue(req(),'model','profile',controller.signal,{generateText,generateImage:async()=>{calls++;controller.abort();return photo;}}),{name:'AbortError'});
++  assert.equal(calls,1);
++});
++
++test('visual job survives polling disconnection and duplicate submissions without more image requests',async()=>{
++  let calls=0;
++  const jobs=createGenerationJobs((p,m,a,s,r)=>generateVisualClue(r,m,a,s,{generateText,generateImage:async()=>{calls++;return photo;}}));
++  const job={id,presetId:'illustration',request:req()};const storage=memory();persistPendingGeneration(job,storage);assert.deepEqual(readPendingGeneration('en',storage),job);
++  jobs.start({id,visualRequest:job.request});jobs.start({id,visualRequest:job.request});await new Promise(r=>setImmediate(r));
++  const result=jobs.status(id);assert.equal(result.phase,'ready');assert.equal(calls,2);assert.equal(makeAIQueue(job.request,result.text).length,2);
++});

@@ -1,42 +1,60 @@
-import { buildAIPrompt, makeAIQueue } from './aiTraining.js';
+import { AI_TYPES, buildAIPrompt, makeAIQueue } from './aiTraining.js';
 import { makeManualTrainingRequest } from './manualTrainingWords.js';
 import { presetRequestOptions } from './trainingPresets.js';
-import { goldRequest, goldPrompt, questionRequest, regenerationPrompt } from './aiTestLibrary.js';
+import { goldRequest, goldPrompt } from './aiTestLibrary.js';
 import { buildWordImagePrompt } from './wordImagePrompt.js';
+import { buildWordFollowupPrompt } from './wordFollowup.js';
+
 
 export const TRAINING_PROMPT_KINDS = Object.freeze([
   { id: 'standard', label: 'Standard Practice' },
   { id: 'written', label: 'Written Recall' },
+  { id: 'illustration', label: 'Visual Clue' },
   { id: 'gold', label: 'Gold Challenge', options: [
     { id: 'gold:new', label: 'Gold Challenge — Standard Practice' },
     { id: 'gold:written', label: 'Gold Challenge — Written Recall' }
   ] },
-  { id: 'regenerate', label: 'Question regeneration', options: [
-    { id: 'regenerate:new', label: 'Question regeneration — Multiple choice' },
-    { id: 'regenerate:tiles', label: 'Question regeneration — Answer tiles' },
-    { id: 'regenerate:written', label: 'Question regeneration — Written Recall' }
-  ] },
-  { id: 'image', label: 'Image vocabulary extraction' }
+  { id: 'image', label: 'Image vocabulary extraction' },
+  { id: 'word-followup', label: 'Word follow-up' }
 ]);
 
-// A purpose describes a real generation path. Gold and regeneration compose
-// the same production base builder, but with their own request parameters.
+// Only the selected exercise mode exposes its related Gold variant. Independent
+// tasks remain top-level tiles, and links can still select any actual purpose.
+export function trainingPurposePicker(kinds, purpose) {
+  const primary = kinds.filter(item => !item.options);
+  const gold = kinds.find(item => item.id === 'gold')?.options ?? [];
+  const active = purpose === 'gold:new' ? 'standard' : purpose === 'gold:written' ? 'written' : purpose;
+  const variant = active === 'standard' ? 'gold:new' : active === 'written' ? 'gold:written' : null;
+  const base = primary.find(item => item.id === active);
+  const extension = gold.find(item => item.id === variant);
+  return { primary, active, variants: base && extension ? [base, extension] : [] };
+}
+
+// A purpose describes a real generation path. Gold composes
+// the same production base builder, but with its own request parameters.
 export function createTrainingPurposePreview(purpose, language, presets) {
   const [kind, variant] = purpose.split(':');
-  const mode = kind === 'written' || variant === 'written' ? 'written' : 'new';
+  const mode = kind === 'illustration' ? 'illustration' : kind === 'written' || variant === 'written' ? 'written' : 'new';
   const base = mode === 'new' ? 'standard' : 'written';
   if (!TRAINING_PROMPT_KINDS.flatMap(item => item.options || [item]).some(item => item.id === purpose)) {
     throw new RangeError('Unknown prompt purpose');
   }
-  const generation = ['standard', 'written'].includes(kind);
-  const mechanic = kind === 'regenerate' && mode === 'new' ? (variant === 'tiles' ? 'tiles' : 'standard') : undefined;
-  const preview = createTrainingPromptPreview(generation ? 'training' : kind, mode, language, presets[mode], mechanic);
+  if (kind === 'word-followup') {
+    const [term, partOfSpeech, question, , incorrect] = examples[language][0];
+    const context = {language, term, partOfSpeech, question, questionType: 'gap', answerMechanic: 'standard',
+      expectedAnswer: term, learnerAnswer: incorrect[0], incorrectOptions: incorrect, choicesSeen: true, verdict: 'wrong',
+      intendedMeaning: language === 'de' ? 'eine Schwierigkeit bewältigen' : 'to deal successfully with a difficulty'};
+    return {prompt: buildWordFollowupPrompt(context, [{role: 'user', text: language === 'de' ? 'Wie wird dieses Wort verwendet?' : 'How is this word used?'}]),
+      request: null, uses: [], sources: ['src/services/wordFollowup.js'], note: 'Uses an illustrative answered exercise and learner question. The actual request uses the current exercise and recent conversation.'};
+  }
+  const generation = ['standard', 'written', 'illustration'].includes(kind);
+  const preview = createTrainingPromptPreview(generation ? 'training' : kind, mode, language, presets[mode]);
   return {
     ...preview,
-    uses: ['gold', 'regenerate'].includes(kind) ? [base] : [],
+    uses: kind === 'gold' ? [base] : [],
     sources: kind === 'image' ? ['src/services/wordImagePrompt.js'] : [
       'src/services/aiPrompts.js',
-      ...(['gold', 'regenerate'].includes(kind) ? ['src/services/aiTestLibrary.js'] : [])
+      ...(kind === 'gold' ? ['src/services/aiTestLibrary.js'] : [])
     ],
     note: kind === 'image'
       ? 'This is the actual text instruction sent with an uploaded image. No image is included in this preview.'
@@ -62,15 +80,18 @@ const examples = {
   ]
 };
 
-export function createTrainingPromptPreview(kind, mode, language, config, mechanic) {
+export function createTrainingPromptPreview(kind, mode, language, config) {
   if (!Object.hasOwn(examples, language)) throw new RangeError('Unsupported study language');
-  if (!['training', 'gold', 'regenerate', 'image'].includes(kind)) throw new RangeError('Unknown prompt kind');
+  if (!['training', 'gold', 'image'].includes(kind)) throw new RangeError('Unknown prompt kind');
   if (kind === 'image') return { prompt: buildWordImagePrompt(language), request: null };
   const sample = examples[language];
   const sampleTypes = ['gap', 'definition', 'definition', 'gap'];
-  const words = sample.map(([term, partOfSpeech], index) => ({ id: `example-${index + 1}`, term, partOfSpeech, tags: [], questions: [] }));
+  const words = sample.map(([term, partOfSpeech], index) => ({ id: `example-${index + 1}`, term, partOfSpeech, ...(index === 0 ? {intendedMeaning: language === 'de' ? 'eine Schwierigkeit bewältigen' : 'to deal successfully with a difficulty'} : {}) }));
+  const options = presetRequestOptions(mode, config);
+  // Explicit alternate types are supported only in the read-only prompt preview.
+  if (mode === 'written' && Object.hasOwn(AI_TYPES, config?.type)) options.type = config.type;
   const request = makeManualTrainingRequest(words, {
-    ...presetRequestOptions(mode, config), language, requestId: 'example-training'
+    ...options, language, requestId: 'example-training'
   }, new Date('2026-01-01T12:00:00Z'), () => 0);
   if (kind === 'training') return { prompt: buildAIPrompt(request), request };
 
@@ -90,22 +111,23 @@ export function createTrainingPromptPreview(kind, mode, language, config, mechan
     })
   };
   const test = { id: 'example-test', language, queue: makeAIQueue(request, JSON.stringify(response)), gold: { unlockedAt: '2026-01-01T12:00:00Z' } };
-  if (kind === 'gold') {
-    const next = goldRequest(test, 'example-gold');
-    return { prompt: goldPrompt(test, next), request: next };
-  }
-  const index = mechanic ? test.queue.findIndex(word => word.q.autoMechanic === mechanic) : 0;
-  const next = questionRequest(test, index, 'example-regeneration');
-  return { prompt: regenerationPrompt(test, index, next), request: next };
+  const next = goldRequest(test, 'example-gold');
+  return { prompt: goldPrompt(test, next), request: next };
 }
 
 // Preserve the full original string for copying. Section navigation is only
 // a presentation of the generated prompt, not a second set of instructions.
 export function splitTrainingPrompt(prompt) {
-  const headings = [...prompt.matchAll(/^\[((?:0[1-9]|10)\. [^\r\n\]]+)\]\r?$/gm)];
+  const headings = [...prompt.matchAll(/^\[(\d{2,})\. ([^\r\n\]]+)\]\r?$/gm)];
   if (!headings.length) return [{ id: 'text', title: '', body: prompt }];
   return headings.map((heading, index) => ({
-    id: heading[1].slice(0, 2), title: heading[1].slice(4),
+    id: heading[2].split(' — ')[0], number: heading[1], title: heading[2],
     body: prompt.slice(heading.index + heading[0].length, headings[index + 1]?.index ?? prompt.length).trim()
   }));
+}
+
+// Payloads are not reusable instructions. The complete input remains available
+// in Full prompt and Copy full prompt, which use the original prompt string.
+export function splitTrainingReviewPrompt(prompt) {
+  return splitTrainingPrompt(prompt).filter(section => section.id !== 'INPUT DATA');
 }

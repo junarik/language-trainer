@@ -71,7 +71,7 @@ test('all prompt categories share one dedicated page with localized controls', (
   assert.doesNotMatch(read('src/components/training/TrainingPresetSettings.jsx'), /PromptExplorer/);
   assert.equal((page.match(/<PromptExplorer\b/g) || []).length, 1);
   assert.match(page, /id="aiPrompts" role="tabpanel" aria-labelledby="aiPromptsTab" hidden/);
-  assert.match(page, /active && <PromptExplorer key=\{familyId\}/);
+  assert.match(page, /active && \(familyId !== 'training' \|\| trainingView === 'preview'\) && <PromptExplorer key=\{familyId\}/);
   assert.match(page, /event.detail === 'aiPrompts'/);
   assert.match(page, /if \(visible\) setPresets\(readPresets\(\)\)/);
   assert.doesNotMatch(page, /savePreset|generateWithChatGPT|fetch\(|indexedDB/);

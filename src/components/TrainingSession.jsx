@@ -1,6 +1,7 @@
 import { uiText } from "../i18n/index.js";
 import React from "react";
 import SessionProgress from "./SessionProgress.jsx";
+import WordFollowup from "./training/WordFollowup.jsx";
 
 // The legacy round engine owns these nodes. Mount exactly once, independently
 // of AI setup. The imported session stays mounted while navigating.
@@ -58,6 +59,7 @@ export default function TrainingSession() {
               </div>
               <div id="gapChoices" className="gap-choices" role="group" aria-label={uiText("Answer options")} hidden></div>
               <div id="review" className="review" hidden></div>
+              <WordFollowup />
             </div>
           </div>
           <footer className="session-feedback-bar">

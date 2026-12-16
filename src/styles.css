@@ -587,7 +587,7 @@ nav button {
   color: #65756a;
   background: white;
 }
-nav button::before {
+.app-rail nav button::before {
   content: '';
   width: 21px;
   height: 21px;
@@ -926,7 +926,7 @@ dialog::backdrop {
     gap: 5px;
     font-size: 13px;
   }
-  nav button::before {
+  .app-rail nav button::before {
     width: 17px;
     height: 17px;
   }
@@ -1387,9 +1387,6 @@ nav {
   white-space: pre-wrap;
 }
 /* Dedicated settings navigation icons */
-#trainingSettingsTab {
-  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='4' y='3' width='16' height='18' rx='2' fill='none' stroke='black' stroke-width='2'/%3E%3Cpath d='m7 8 1.5 1.5L11 7m2 2h4M7 14h10M7 17h10' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-}
 #settingsTab {
   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 6h16M4 12h16M4 18h16' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='8' cy='6' r='2.5' fill='black'/%3E%3Ccircle cx='15' cy='12' r='2.5' fill='black'/%3E%3Ccircle cx='10' cy='18' r='2.5' fill='black'/%3E%3C/svg%3E");
 }
@@ -1670,7 +1667,7 @@ nav {
 }
 #dictionary .dictionary-compact-row .dictionary-word-identity {display:grid; gap:3px; min-width:0; text-align:left;}
 #dictionary .dictionary-compact-row .dictionary-word-identity > strong {font-size:19px; line-height:1.25; color:var(--ink); font-weight:800; overflow-wrap:anywhere;}
-#dictionary .dictionary-compact-row .dictionary-word-identity > .hint {font-size:11px; font-weight:400; margin:0; color:var(--muted);}
+#dictionary .dictionary-compact-row .dictionary-word-identity > .hint {font-size:11px; font-weight:400; margin:0; color:var(--muted); overflow-wrap:anywhere;}
 #dictionary .dictionary-compact-row .dictionary-word-identity > .tag-list {display:flex; flex-wrap:wrap; gap:4px; margin:1px 0 0;}
 #dictionary .dictionary-compact-row .dictionary-word-stats {display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end;}
 #dictionary #wordList > .dictionary-compact-row > .actions {
@@ -1797,6 +1794,93 @@ nav {
   #dictionary #wordList > .dictionary-compact-row > .dictionary-medals > summary::after { transition: none; }
 }
 
+
+/* Dictionary medal collection: compact, individually raised tiles. */
+#dictionary .dictionary-compact-row .dictionary-medal-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
+  gap: 10px;
+  padding: 12px;
+}
+#dictionary .dictionary-medal-list > .hint { grid-column: 1 / -1; margin: 0; }
+#dictionary .dictionary-medal-tile {
+  --medal-tile-top: #fff9e8;
+  --medal-tile-bottom: #f7e9c5;
+  --medal-tile-edge: #d9c18a;
+  --medal-tile-ink: #79551a;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 100px;
+  padding: 15px 8px 10px;
+  border: 1px solid var(--medal-tile-edge);
+  border-radius: 10px;
+  background: linear-gradient(160deg, var(--medal-tile-top), var(--medal-tile-bottom));
+  box-shadow: inset 0 2px 0 #ffffff9e, 0 3px 0 var(--medal-tile-edge);
+  color: var(--medal-tile-ink);
+  text-align: center;
+}
+#dictionary .dictionary-medal-tile-written {
+  --medal-tile-top: #fbf5ff; --medal-tile-bottom: #eae0f5;
+  --medal-tile-edge: #c5b0de; --medal-tile-ink: #684890;
+}
+#dictionary .dictionary-medal-tile-assessment {
+  --medal-tile-top: #effbf6; --medal-tile-bottom: #d6efe6;
+  --medal-tile-edge: #a4cdbf; --medal-tile-ink: #17695c;
+}
+#dictionary .dictionary-medal-tile-platinum {
+  --medal-tile-top: #f7fafc; --medal-tile-bottom: #e2e9ee;
+  --medal-tile-edge: #b6c4ce; --medal-tile-ink: #506778;
+}
+#dictionary .dictionary-medal-tile-diamond {
+  --medal-tile-top: #f3f8ff; --medal-tile-bottom: #dceaf8;
+  --medal-tile-edge: #aac3df; --medal-tile-ink: #3d6baf;
+}
+#dictionary .dictionary-medal-tile strong { font-size: 13px; line-height: 1.25; overflow-wrap: anywhere; }
+#dictionary .dictionary-medal-tile .word-medal { transform: scale(1.15); }
+#dictionary .dictionary-medal-dates {
+  width: 100%;
+  min-width: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--medal-tile-edge);
+  font-size: 11px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+#dictionary .dictionary-medal-date-label { display: block; font-weight: 600; }
+#dictionary .dictionary-medal-date-history {
+  list-style: none;
+  margin: 3px 0 0;
+  padding: 0;
+  max-height: 7em;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+#dictionary .dictionary-medal-date-history li + li { margin-top: 4px; }
+#dictionary .dictionary-word-stats .word-medal { margin: 4px 8px 0 0; }
+#dictionary .dictionary-medal-count {
+  position: absolute;
+  top: -6px;
+  right: -9px;
+  z-index: 1;
+  min-width: 19px;
+  padding: 2px 4px;
+  border: 1px solid #fff;
+  border-radius: 999px;
+  background: #293d45;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 420px) {
+  #dictionary .dictionary-compact-row .dictionary-medal-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 /* History replay is independent of deleting an attempt. */
 .history-retake {

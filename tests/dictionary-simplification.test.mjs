@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { makeAIRequest, makeAIQueue, buildAIPrompt } from '../src/services/aiTraining.js';
 import { validateBackup } from '../src/services/backup.js';
 import * as types from '../src/services/questionTypes.js';
-import { MEDAL_TYPES } from '../src/services/goldMastery.js';
+import { MEDAL_TYPES, summarizeMedals } from '../src/services/goldMastery.js';
 
 const date = '2026-12-10T12:00:00.000Z';
 const photo = 'data:image/png;base64,iVBORw0KGgo=';
@@ -57,13 +57,22 @@ test('deleted editor controls and handlers are absent from the active code', () 
   for (const id of ['dictionarySearch', 'dictionaryTag', 'wordList']) assert.match(page, new RegExp(`id='${id}'`));
 });
 
-test('real dictionary render supports term search, tag filtering, medal-only details and retained open cards', () => {
+function dictionaryRenderContext (words) {
   const node = (tag, text = '', cls = '') => ({ tag, text, cls, value: '', dataset: {}, children: [], classList: { add() {} }, setAttribute(key,value) { this[key]=value; }, append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; }, querySelectorAll() { return this.children.flatMap(n => n.children).filter(n => n.tag === 'details' && n.open); } });
-  const nodes = new Map(['wordList', 'dictionaryTag', 'dictionarySearch', 'clearDictionarySearch', 'count', 'empty'].map(id => [id, node('div')]));
-  const context = vm.createContext({ uiText, uiLocale,  $: id => nodes.get(id), words: [legacyWord, {...newWord(),medals:[{kind:'standard',earnedAt:date,testId:'retired',revision:1},{kind:'written',earnedAt:date,testId:'another',revision:1}]}], window:{languageTrainerMedals:MEDAL_TYPES}, element: node, document: { createElement: node },
+  const nodes = new Map(['wordList', 'dictionaryTag', 'dictionarySearch', 'clearDictionarySearch', 'count', 'empty', 'dictionaryHeading', 'dictionaryPagination', 'dictionaryPageRange', 'dictionaryPageSize', 'dictionaryPageButtons'].map(id => [id, node('div')]));
+  nodes.get('dictionaryPageSize').value = '25';
+  nodes.get('dictionaryHeading').focus = () => {};
+  nodes.get('dictionaryHeading').scrollIntoView = () => {};
+  const context = vm.createContext({ uiText, uiLocale, $: id => nodes.get(id), words, window:{languageTrainerMedals:MEDAL_TYPES,languageTrainerSummarizeMedals:summarizeMedals}, element: node, document: { createElement: node },
     renderDictionaryTags() {}, cleanPartOfSpeech: v => v, partOfSpeechOptions: () => [['verb','Verb'], ['noun','Nomen']], creationDate: v => v, dateText: String,
-    iconButton: (name) => node('button', name) });
+    iconButton: (name) => node('button', name),
+    makeButton: (text, click) => ({...node('button', text), click}) });
   vm.runInContext(section('function renderWordMedal (', 'function clearWordSearch ()'), context);
+  return { context, nodes };
+}
+
+test('real dictionary render supports term search, tag filtering, medal-only details and retained open cards', () => {
+  const { context, nodes } = dictionaryRenderContext([legacyWord, {...newWord(),medals:[{kind:'standard',earnedAt:date,testId:'retired',revision:1},{kind:'written',earnedAt:date,testId:'another',revision:1},{kind:'assessment',earnedAt:date,testId:'assessment',revision:1},{kind:'diamond',earnedAt:date,testId:'legacy',revision:1},{kind:'standard',earnedAt:'2026-12-11T12:00:00Z',testId:'newer',revision:1}]}]);
   context.render(); assert.equal(nodes.get('count').textContent, '(2)');
   assert.deepEqual(nodes.get('wordList').children[0].children[1].children.map(n => n.text), ['trash']);
   nodes.get('wordList').children[0].children[0].open = true;
@@ -73,10 +82,83 @@ test('real dictionary render supports term search, tag filtering, medal-only det
   nodes.get('dictionaryTag').value = ''; nodes.get('dictionarySearch').value = 'HAUS'; context.render();
   assert.equal(nodes.get('wordList').children[0].children[0].dataset.wordId, 'new-word');
   const medals = nodes.get('wordList').children[0].children[0].children[1].children;
-  assert.deepEqual(medals.map(n=>n.children[1].text), ['Standard Gold','Written Gold']);
+  assert.deepEqual(medals.map(n=>n.children[1].text), ['Standard Gold','Diamond','Assessment Medal','Written Gold']);
   assert.ok(medals.every(n=>n.children[0].cls.includes('word-medal')));
-  assert.ok(medals.every(n=>n.children.length===2));
+  assert.ok(medals.every(n=>n.children.length===3 && n.cls.includes('dictionary-medal-tile')));
+  const header = nodes.get('wordList').children[0].children[0].children[0].children[1].children;
+  const dateOnly = value => new Date(value).toLocaleDateString(uiLocale, {year:'numeric', month:'2-digit', day:'2-digit'});
+  assert.deepEqual(header.map(n=>n['aria-label']), [`Standard Gold ×2 — Last earned: ${dateOnly('2026-12-11T12:00:00Z')}`,`Diamond — Earned: ${dateOnly(date)}`,`Assessment Medal — Earned: ${dateOnly(date)}`]);
+  assert.deepEqual(header.map(n=>n.title), header.map(n=>n['aria-label']));
+  const timestamps = tile => tile.children[2].children[1].children.map(item => item.children[0]);
+  assert.deepEqual(timestamps(medals[0]).map(n=>n.text), [dateOnly('2026-12-11T12:00:00Z'),dateOnly(date)]);
+  assert.deepEqual(timestamps(medals[0]).map(n=>n.datetime), ['2026-12-11T12:00:00Z',date]);
+  assert.deepEqual(timestamps(medals[1]).map(n=>n.text), [dateOnly(date)]);
+  assert.equal(header[0].children[1].text, '×2');
+  assert.equal(medals[0].children[0].children[1].text, '×2');
   nodes.get('dictionarySearch').value = 'missing'; context.render(); assert.equal(nodes.get('empty').hidden, false);
+});
+
+test('dictionary paginates 1000 words without losing results, search, tags or page boundaries', () => {
+  const words = Array.from({length: 1000}, (_, i) => ({
+    ...newWord(), id: `word-${i + 1}`, term: `Word ${String(i + 1).padStart(4, '0')}`,
+    tags: i >= 970 ? ['last-group'] : []
+  }));
+  const { context, nodes } = dictionaryRenderContext(words);
+  const ids = () => nodes.get('wordList').children.map(row => row.children[0].dataset.wordId);
+  const buttons = () => nodes.get('dictionaryPageButtons').children;
+  const range = () => nodes.get('dictionaryPageRange').textContent;
+  const click = text => buttons().find(button => button.text === text).click();
+  const active = () => buttons().find(button => button['aria-current'] === 'page')?.text;
+  context.render();
+  assert.equal(nodes.get('count').textContent, '(1000)');
+  assert.equal(ids().length, 25);
+  assert.equal(range(), 'Showing 1–25 of 1000 words');
+  assert.equal(active(), '1');
+  assert.equal(buttons()[0].disabled, true);
+  assert.ok(buttons().length <= 11);
+  click('Next');
+  assert.equal(ids()[0], 'word-26');
+  assert.equal(active(), '2');
+  click('40');
+  assert.equal(range(), 'Showing 976–1000 of 1000 words');
+  assert.equal(ids().at(-1), 'word-1000');
+  assert.equal(buttons().at(-1).disabled, true);
+  // Search must cover the complete dictionary, not just the current page.
+  nodes.get('dictionarySearch').value = 'Word 0001';
+  context.render();
+  assert.deepEqual(ids(), ['word-1']);
+  assert.equal(nodes.get('count').textContent, '(1)');
+  assert.equal(buttons().length, 0);
+  nodes.get('dictionarySearch').value = '';
+  context.render();
+  assert.equal(active(), '1');
+  click('40');
+  nodes.get('dictionaryTag').value = 'last-group';
+  context.render();
+  assert.equal(range(), 'Showing 1–25 of 30 words');
+  assert.equal(ids()[0], 'word-971');
+  click('2');
+  assert.equal(ids().length, 5);
+  // Deletion of the entire final page clamps to the last available page.
+  words.splice(995);
+  context.render();
+  assert.equal(range(), 'Showing 1–25 of 25 words');
+  assert.equal(ids().length, 25);
+  nodes.get('dictionaryTag').value = '';
+  nodes.get('dictionaryPageSize').value = '100';
+  context.showDictionaryPage(1);
+  assert.equal(ids().length, 100);
+  click('10');
+  assert.equal(range(), 'Showing 901–995 of 995 words');
+  nodes.get('dictionaryPageSize').value = '50';
+  context.showDictionaryPage(1);
+  assert.equal(ids().length, 50);
+  assert.equal(active(), '1');
+  nodes.get('dictionarySearch').value = 'no matching word';
+  context.render();
+  assert.equal(ids().length, 0);
+  assert.equal(nodes.get('dictionaryPagination').hidden, true);
+  assert.equal(nodes.get('empty').hidden, false);
 });
 
 test('language switching requires no editor DOM and still protects active AI sessions', async () => {

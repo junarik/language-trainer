@@ -4,13 +4,12 @@ import { TRAINING_PRESETS, presetAvailability } from '../../services/trainingPre
 import TrainingArtwork from './TrainingArtwork.jsx';
 import TrainingGenerationStatus from './TrainingGenerationStatus.jsx';
 
-export default function TrainingPresetGrid({ source, configs, dictionaryParts = [], busy, onGenerate, onSettings, connected, onConnect, manualCount = null, generation, onCancel, onManual, children }) {
+export default function TrainingPresetGrid({ source, configs, dictionaryParts = [], busy, onGenerate, selectionInvalid = false, connected, onConnect, manualCount = null, generation, onCancel, onManual, children }) {
   return <>
     <header className="training-hero">
       <div><div className="training-eyebrow"><span aria-hidden="true">✧</span><h2>{uiText('AI Training')}</h2>{source && <span className="badge">{source.language.toUpperCase()}</span>}</div>
         <p className="training-hero-lead">{uiText('Choose how you want to practice.')}</p>
         <p>{uiText(connected?'Using your ChatGPT plan.':'Connect ChatGPT for automatic generation, or generate a prompt manually.')}</p>{!connected&&<button type='button' className='training-settings-link' onClick={onConnect}>{uiText('Connect ChatGPT')} →</button>}
-        <button type="button" className="training-settings-link" onClick={onSettings}>{uiText('Training preferences')} <span aria-hidden="true">↗</span></button>
       </div>
       <TrainingArtwork kind="hero" className="training-hero-art" />
     </header>
@@ -22,7 +21,7 @@ export default function TrainingPresetGrid({ source, configs, dictionaryParts = 
         const count = manualCount === null ? Math.min(config.count, available) : available;
         const status = generation?.id === p.id ? generation : null;
         const loading = status?.phase === 'loading';
-        const disabled = busy || !source || !p.available || !available;
+        const disabled = busy || selectionInvalid || !source || !p.available || !available;
         return <article className={`training-mode-card training-mode-${p.id}${loading ? ' is-generating' : ''}`} key={p.id}>
           <div className="training-mode-copy"><h3 id={`training-mode-${p.id}-title`}>{uiText(p.name)}</h3><p>{uiText(p.description)}</p></div>
           <div className="training-mode-detail"><span>{!p.available ? uiText('Available when AI results are saved.') : !source ? uiText('Loading dictionary…') : available ? uiText('{0} words', count) : uiText(manualCount === null ? 'No matching words.' : 'Enter words to begin.')}</span>

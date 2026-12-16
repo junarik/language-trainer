@@ -13,6 +13,7 @@ export function GoldMedal({locked=false}) {
   </svg>;
 }
 export function GoldSwitch({item,onOpen,selected=false}) {
+  if (item.test.queue?.some(word => word.q.type === 'photo')) return null;
   const unlocked=!!item.test.gold;
   return <button type="button" className={`gold-switch ${unlocked?'unlocked':'locked'}`} onClick={onOpen} disabled={!unlocked} aria-pressed={unlocked?selected:undefined} title={uiText(unlocked?'Open Gold Challenge':'Get 100% in the original test to unlock Gold Challenge.')}>
     <GoldMedal locked={!unlocked}/><span><strong>{uiText('Gold Challenge')}</strong><small>{uiText(unlocked?'Unlocked':'Locked')}</small></span>

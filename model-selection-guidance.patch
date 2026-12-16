@@ -1,0 +1,129 @@
+diff --git a/src/components/ChatGPTConnectionSettings.jsx b/src/components/ChatGPTConnectionSettings.jsx
+index af0075c..96f8f84 100644
+--- a/src/components/ChatGPTConnectionSettings.jsx
++++ b/src/components/ChatGPTConnectionSettings.jsx
+@@ -1,4 +1,5 @@
+ import React,{useEffect,useState} from 'react';
++import ModelGuidance from './ModelGuidance.jsx';
+ import {uiText} from '../i18n/index.js';
+ import {chatgptStatus,chatgptCall,connectionMessage,announceConnection,watchConnection,MODEL_KEY} from '../services/chatgptConnection.js';
+ 
+@@ -22,6 +23,7 @@ export default function ChatGPTConnectionSettings(){
+         <a href='https://chatgpt.com/settings/usage' target='_blank' rel='noopener noreferrer'>{uiText('Manage usage')}</a>
+       </div>
+       {status.connected&&models.length>0&&<label>{uiText('AI model')}<select value={model} onChange={e=>{setModel(e.target.value);localStorage.setItem(MODEL_KEY,e.target.value);}}>{models.map(m=><option value={m.slug} key={m.slug}>{m.name}</option>)}</select></label>}
++      {status.connected && <ModelGuidance model={models.find(item => item.slug === model)} models={models} />}
+       {status.error&&<p role='alert' className='bad'>{connectionMessage(status.error)}</p>}
+     </>}{error&&<p role='alert' className='bad'>{error}</p>}</div>;
+ }
+diff --git a/src/components/ModelGuidance.jsx b/src/components/ModelGuidance.jsx
+new file mode 100644
+index 0000000..41a5b89
+--- /dev/null
++++ b/src/components/ModelGuidance.jsx
+@@ -0,0 +1,33 @@
++import React from 'react';
++import { uiText } from '../i18n/index.js';
++import { modelGuidance } from './modelGuidance.js';
++import './model-guidance.css';
++
++export default function ModelGuidance({ model, models }) {
++  if (!model) return null;
++  const [label, description, suggestedUse] = modelGuidance(model);
++  return (
++    <aside className="lt-model-guidance lt-core-ui" aria-label={uiText('AI model guidance')}>
++      <div aria-live="polite">
++        <strong>{model.name} · {uiText(label)}</strong>
++        <p>{uiText(description)} {uiText(suggestedUse)}</p>
++      </div>
++      <details>
++        <summary>{uiText('Compare available models')}</summary>
++        <dl>
++          {models.map(item => {
++            const [tag, summary, use] = modelGuidance(item);
++            return <React.Fragment key={item.slug}>
++              <dt>{item.name} · {uiText(tag)}</dt>
++              <dd>{uiText(summary)} {uiText(use)}</dd>
++            </React.Fragment>;
++          })}
++        </dl>
++      </details>
++      <p className="lt-model-guidance-note">{uiText('Suggested uses are not measured benchmarks. Actual speed, quality and plan usage depend on the task and model.')}
++        {' '}<a href="https://developers.openai.com/api/docs/models/all" target="_blank" rel="noopener noreferrer">{uiText('Model documentation')}</a>
++        {' · '}<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">{uiText('Manage usage')}</a>
++      </p>
++    </aside>
++  );
++}
+diff --git a/src/components/model-guidance.css b/src/components/model-guidance.css
+new file mode 100644
+index 0000000..2554e74
+--- /dev/null
++++ b/src/components/model-guidance.css
+@@ -0,0 +1,16 @@
++.lt-model-guidance {
++  margin-top: 8px;
++  padding: 12px 14px;
++  border: 1px solid var(--line);
++  border-radius: 10px;
++  background: var(--bg);
++  font-size: 13px;
++  line-height: 1.5;
++}
++.lt-model-guidance strong { color: var(--green-dark); }
++.lt-model-guidance p { margin: 4px 0 8px; }
++.lt-model-guidance summary { color: var(--accent); font-weight: 600; }
++.lt-model-guidance dl { margin: 8px 0; }
++.lt-model-guidance dt { font-weight: 600; margin-top: 8px; }
++.lt-model-guidance dd { margin: 2px 0 8px; color: var(--muted); }
++.lt-model-guidance .lt-model-guidance-note { color: var(--muted); margin: 8px 0 0; }
+diff --git a/src/components/modelGuidance.js b/src/components/modelGuidance.js
+new file mode 100644
+index 0000000..6a7f220
+--- /dev/null
++++ b/src/components/modelGuidance.js
+@@ -0,0 +1,23 @@
++// General model positioning: https://developers.openai.com/api/docs/models/all
++// Suggested uses are Language Trainer recommendations, not benchmark results.
++const guidance = Object.freeze({
++  'gpt-6.3-astra': ['Advanced reasoning', 'For demanding tasks.', 'Try for complex language exercises and quality reviews.'],
++  'gpt-6.2-sol': ['Recommended starting point', 'Balances capability and efficiency.', 'Try for Standard Practice, Written Recall and everyday lessons.'],
++  'gpt-6.2-astra': ['Advanced reasoning', 'For complex professional tasks.', 'Try for difficult exercises and reviewing linguistic quality.'],
++  'gpt-6.1-terra': ['Visual reasoning', 'Designed for efficient visual and text tasks.', 'Try for importing vocabulary and context from photos.'],
++  'gpt-6.1-sol': ['Balanced alternative', 'Designed for complex work with lower cost than Astra.', 'Try for everyday training and lessons.'],
++  'gpt-6-astra': ['Advanced reasoning', 'Designed for demanding professional tasks.', 'Try for challenging exercises and quality checks.'],
++  'gpt-6-sol': ['General-purpose alternative', 'Supports complex workflows.', 'Try for regular vocabulary exercises.'],
++  'gpt-6-luna': ['Efficiency-focused', 'Designed for focused, high-volume tasks.', 'Try for straightforward vocabulary exercises.'],
++  'gpt-5.6-luna': ['Efficiency-focused', 'Designed for cost-sensitive tasks.', 'Try for simple vocabulary operations.'],
++});
++
++export function modelGuidance(model) {
++  // Match exact normalized IDs or names; never guess capabilities of new models.
++  const normalize = value => String(value ?? '').trim().toLowerCase().replace(/\s+/g, '-');
++  for (const value of [model?.slug, model?.name]) {
++    const key = normalize(value);
++    if (Object.hasOwn(guidance, key)) return guidance[key];
++  }
++  return ['Not yet described', 'No model-specific guidance is available.', 'Compare results on your own vocabulary before choosing.'];
++}
+diff --git a/tests/model-guidance.test.mjs b/tests/model-guidance.test.mjs
+new file mode 100644
+index 0000000..2b8f962
+--- /dev/null
++++ b/tests/model-guidance.test.mjs
+@@ -0,0 +1,15 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { modelGuidance } from '../src/components/modelGuidance.js';
++
++test('all nine displayed models have specific guidance', () => {
++  for (const name of ['GPT-6.3-Astra','GPT-6.2-Sol','GPT-6.2-Astra','GPT-6.1 Terra','GPT-6.1-Sol','GPT-6-Astra','GPT-6-Sol','GPT-6-Luna','GPT-5.6-Luna']) {
++    assert.notEqual(modelGuidance({name})[0], 'Not yet described');
++  }
++  assert.equal(modelGuidance({slug:'gpt-6.2-sol'})[0], 'Recommended starting point');
++});
++test('unknown models are not assigned invented guidance', () => {
++  for (const model of [undefined, {slug:'gpt-99-astra'}, {slug:'constructor'}]) {
++    assert.equal(modelGuidance(model)[0], 'Not yet described');
++  }
++});

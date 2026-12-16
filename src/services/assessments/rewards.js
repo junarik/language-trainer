@@ -1,5 +1,6 @@
 import { validAssessment, OPEN, answerReady } from './model.js';
 import { medalForSubmission } from './policy.js';
+import { hasMedalAward } from '../goldMastery.js';
 
 // A word must be explicitly tested and passed, not merely mentioned in a text.
 export function passedAssessmentWords(a) {
@@ -16,11 +17,12 @@ export function passedAssessmentWords(a) {
 export function awardAssessmentMedals(words, assessment, earnedAt) {
     const kind = medalForSubmission(assessment);
     const passed = new Map(passedAssessmentWords(assessment).map(w=>[w.id,w.term]));
+    const medal = {kind,earnedAt,testId:assessment.id,revision:assessment.revision};
     let awarded = 0;
     const next = words.map(w=>{
-        if (!kind || passed.get(w.id) !== w.term || w.medals?.some(m=>m.kind===kind)) return w;
+        if (!kind || passed.get(w.id) !== w.term || hasMedalAward(w.medals, medal)) return w;
         awarded++;
-        return {...w,medals:[...(w.medals||[]),{kind,earnedAt,testId:assessment.id,revision:assessment.revision}]};
+        return {...w,medals:[...(w.medals||[]),medal]};
     });
     return {words:awarded?next:words,awarded};
 }

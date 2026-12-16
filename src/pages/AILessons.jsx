@@ -39,9 +39,11 @@ export default function AILessons() {
       if (event.detail === 'aiLessons') refresh();
       else { readSequence.current++; request.current?.abort(); }
     };
+    const beforeRestore = event => { if(request.current) event.preventDefault(); };
     window.addEventListener('trainer:tab', onTab);
+    window.addEventListener('trainer:before-backup-restore', beforeRestore);
     if (!document.getElementById('aiLessons')?.hidden) refresh();
-    return () => {readSequence.current++; request.current?.abort(); window.removeEventListener('trainer:tab', onTab);};
+    return () => {readSequence.current++; request.current?.abort(); window.removeEventListener('trainer:tab', onTab); window.removeEventListener('trainer:before-backup-restore', beforeRestore);};
   }, [language]);
   const course = courses?.find(item => item.id === selected);
   const next = course && nextCourseStage(course);

@@ -2,10 +2,10 @@
 export const navigationGroups = [
   { label: 'Overview', pages: [{ id: 'dashboard', label: 'Dashboard', placeholder: true }, { id: 'achievements', label: 'Achievements' }] },
   { label: 'Learn', pages: [
-    { id: 'aiLessons', label: 'AI Lessons' },
     { id: 'aiTraining', label: 'AI Training' },
     { id: 'myTests', label: 'My Tests' },
     { id: 'aiAssessments', label: 'AI Assessments' },
+    { id: 'aiLessons', label: 'AI Lessons' },
   ] },
   { label: 'Review', pages: [
     { id: 'reviewMistakes', label: 'Review Mistakes' },
@@ -15,7 +15,6 @@ export const navigationGroups = [
     { id: 'history', label: 'History' },
   ] },
   { label: 'Preferences', pages: [
-    { id: 'trainingSettings', label: 'Training settings' },
     { id: 'lessonSettings', label: 'Lesson settings', placeholder: true },
     { id: 'aiPrompts', label: 'AI Prompts' },
   ] },

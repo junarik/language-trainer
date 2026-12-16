@@ -47,5 +47,6 @@ export function pendingMistakes(history, language, checkpoint = null) {
 }
 
 export function mistakeReviewQueue(history, language, limit = 100) {
-  return pendingMistakes(history, language).slice(0, Math.min(100, Math.max(1, limit))).map(item => item.word);
+  return pendingMistakes(history, language)
+    .slice(0, Math.min(100, Math.max(1, limit))).map(item => item.word);
 }

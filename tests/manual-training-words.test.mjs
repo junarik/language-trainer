@@ -12,7 +12,7 @@ test('pasted lists preserve articles, phrases, umlauts and punctuation and ignor
   const words = parseManualTrainingWords('  \r\n1. die Voraussetzung\r\n- in Betracht ziehen\n• berücksichtigen\n  berücksichtigen  \n2) sich Mühe geben\n* well-known\n  in   Betracht ziehen\n  Cafe\u0301\nCafé\n');
   assert.deepEqual(words.map(w => w.term), ['die Voraussetzung','in Betracht ziehen','berücksichtigen','sich Mühe geben','well-known','Café']);
   assert.equal(new Set(words.map(w=>w.id)).size,words.length);
-  assert.ok(words.every(w=>w.partOfSpeech==='' && w.tags.length===0 && w.questions.length===0));
+  assert.ok(words.every(w=>Object.keys(w).sort().join(',')==='id,term'));
 });
 test('empty and invalid lists cannot generate; exactly 100 unique terms are supported without truncation', () => {
   assert.deepEqual(parseManualTrainingWords('  \n\t'), []);
@@ -45,14 +45,14 @@ test('manual requests can use the existing response validator and session queue 
   assert.equal(parseAIExercises(raw,request).length,2);
   assert.deepEqual(makeAIQueue(request,raw).map(w=>w.term),words.map(w=>w.term));
   assert.ok(makeAIQueue(request,raw).every(w=>w.q.aiQuestion));
-  assert.deepEqual(words.map(w=>w.questions),[[],[]]);
+  assert.ok(words.every(w=>!Object.hasOwn(w,'questions')));
 });
 test('source chooser is shared by the preset grid and both generation paths use the same request',()=>{
   const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
   const page=read('src/pages/AITraining.jsx');
   const grid=read('src/components/training/TrainingPresetGrid.jsx');
-  assert.match(page,/manual \? makeManualTrainingRequest\(manualInput.words, options\) : makeAIRequest\(data.words, options\)/);
-  assert.match(page,/generateWithChatGPT\(buildAIPrompt\(next\)/);
+  assert.match(page,/manual \? makeManualTrainingRequest\(manualInput.words, options\) : makeDictionaryTrainingRequest\(data.words, options\)/);
+  assert.match(page,/startGenerationJob\(job.id,buildAIPrompt\(next\)/);
   assert.match(page,/manualCount=\{manual \? manualInput.words.length : null\}/);
   assert.match(grid,/manualCount \?\? presetAvailability/);
   assert.match(grid,/\{children\}[\s\S]*training-preset-grid/);

@@ -1,0 +1,82 @@
+--- a/src/components/ModelGuidance.jsx
++++ b/src/components/ModelGuidance.jsx
+@@ -1,6 +1,6 @@
+ import React from 'react';
+ import { uiText } from '../i18n/index.js';
+-import { modelGuidance, modelRatings } from './modelGuidance.js';
++import { modelGuidance, modelRatings, recommendedOtherModels } from './modelGuidance.js';
+ import './model-guidance.css';
+ 
+ const ratingLabels = ['Resource efficiency', 'Speed', 'Answer quality'];
+@@ -26,7 +26,7 @@
+ export default function ModelGuidance({ model, models }) {
+   if (!model) return null;
+   const [label, description, suggestedUse] = modelGuidance(model);
+-  const otherModels = models.filter(item => item.slug !== model.slug);
++  const otherModels = recommendedOtherModels(models, model);
+   return (
+     <aside className="lt-model-guidance lt-core-ui" aria-label={uiText('AI model guidance')}>
+       <div aria-live="polite">
+@@ -35,7 +35,7 @@
+         <ModelRatings model={model} />
+       </div>
+       {otherModels.length > 0 && <details>
+-        <summary>{uiText('Compare other models')}</summary>
++        <summary>{uiText('Compare recommended alternatives')}</summary>
+         <dl>
+           {otherModels.map(item => {
+             const [tag, summary, use] = modelGuidance(item);
+--- a/src/components/modelGuidance.js
++++ b/src/components/modelGuidance.js
+@@ -46,3 +46,24 @@
+   const key = modelKey(model);
+   return key ? [...ratings[key]] : null;
+ }
++
++// One representative per use case, in preferred order; older models are fallbacks.
++const recommendationGroups = [
++  ['gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6-sol'],
++  ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6-astra'],
++  ['gpt-6.1-terra'],
++  ['gpt-6-luna', 'gpt-5.6-luna'],
++];
++
++export function recommendedOtherModels(models, selected) {
++  const selectedKey = modelKey(selected);
++  return recommendationGroups.flatMap(group => {
++    // The selected model already represents its use case above the comparison.
++    if (group.includes(selectedKey)) return [];
++    for (const key of group) {
++      const candidate = models.find(item => item.slug !== selected?.slug && modelKey(item) === key);
++      if (candidate) return [candidate];
++    }
++    return [];
++  });
++}
+--- a/tests/model-guidance.test.mjs
++++ b/tests/model-guidance.test.mjs
+@@ -1,6 +1,6 @@
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+-import { modelGuidance, modelRatings } from '../src/components/modelGuidance.js';
++import { modelGuidance, modelRatings, recommendedOtherModels } from '../src/components/modelGuidance.js';
+ 
+ test('all nine displayed models have specific guidance', () => {
+   for (const name of ['GPT-6.3-Astra','GPT-6.2-Sol','GPT-6.2-Astra','GPT-6.1 Terra','GPT-6.1-Sol','GPT-6-Astra','GPT-6-Sol','GPT-6-Luna','GPT-5.6-Luna']) {
+@@ -27,3 +27,16 @@
+   scores[0] = 0;
+   assert.equal(modelRatings({slug:'gpt-6.2-sol'})[0], 3);
+ });
++
++
++test('comparison shows one available representative per use case without duplicating selection', () => {
++  const models = ['gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.3-astra', 'gpt-6.1-sol',
++    'gpt-6.2-sol', 'gpt-6-sol', 'gpt-6.1-terra', 'gpt-5.6-luna', 'gpt-6-luna', 'unknown']
++    .map(slug => ({slug}));
++  const ids = selected => recommendedOtherModels(models, {slug:selected}).map(item => item.slug);
++  assert.deepEqual(ids('gpt-6.3-astra'), ['gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna']);
++  assert.deepEqual(ids('gpt-6.1-sol'), ['gpt-6.3-astra', 'gpt-6.1-terra', 'gpt-6-luna']);
++  assert.deepEqual(ids('unknown'), ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6.1-terra', 'gpt-6-luna']);
++  assert.deepEqual(recommendedOtherModels([{slug:'gpt-6-astra'}, {slug:'gpt-5.6-luna'}], {slug:'unknown'}).map(item => item.slug), ['gpt-6-astra', 'gpt-5.6-luna']);
++  assert.deepEqual(recommendedOtherModels([{slug:'unknown'}], {slug:'unknown'}), []);
++});

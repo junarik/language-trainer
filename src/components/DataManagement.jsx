@@ -1,12 +1,12 @@
 import { uiText, uiLocale } from "../i18n/index.js";
 import React, { useRef, useState } from 'react';
-import { createBackup, downloadBackup, validateBackup, restoreBackup, createSettingsBackup, validateSettingsBackup, restoreSettingsBackup } from '../services/backup.js';
+import { createBackup, downloadBackup, validateBackup, restoreBackup, appendBackupWords, createSettingsBackup, validateSettingsBackup, restoreSettingsBackup } from '../services/backup.js';
 import './DataManagement.css';
 
 const GROUPS = { difficulty: uiText("Difficulty"), mechanics: uiText("Answer modes"), audio: uiText("Sound"), workspace: uiText("Filters") };
 const PANELS = {
-  data: { title: uiText("Learning data"), description: uiText("Dictionary, questions, photos, tags and test history."), file: 'language-trainer-data', icon: 'data', note: uiText("App settings are not included in this file.") },
-  settings: { title: uiText("App settings"), description: uiText("Difficulty, answer counts, tiles, sound and filters."), file: 'language-trainer-settings', icon: 'settings', note: uiText("Dictionary, photos and test history are not included in this file.") }
+  data: { title: uiText("Learning data"), description: uiText("Dictionary, saved tests, history, medals, courses, assessments and saved progress."), file: 'language-trainer-data', icon: 'data', note: uiText("App settings are not included in this file.") },
+  settings: { title: uiText("App settings"), description: uiText("Training presets, interface, appearance, model, sound, filters and prompt reviews."), file: 'language-trainer-settings', icon: 'settings', note: uiText("Dictionary, photos and test history are not included in this file.") }
 };
 function BackupIcon({kind}) {
   return <svg viewBox='0 0 24 24' width='24' height='24' fill='none' stroke='currentColor' strokeWidth='1.7' strokeLinecap='round' strokeLinejoin='round' aria-hidden='true'>
@@ -22,7 +22,12 @@ function Preview({kind, data, scope}) {
         {kind==='data' ? <div className='lt-backup-metrics'>
           <span><b>{d.words.length}</b>{" " + uiText("words")}</span>
           <span><b>{d.words.reduce((n,w)=>n+w.questions.length,0)}</b>{" " + uiText("questions")}</span>
-          <span><b>{d.testHistory.length}</b>{" " + uiText("tests")}</span>
+          <span><b>{d.testHistory.length}</b>{" " + uiText("attempts")}</span>
+          {d.testLibrary!==undefined && <span><b>{d.testLibrary.filter(t=>!t.deleted).length}</b>{" " + uiText("saved tests")}</span>}
+          {d.courseLibrary!==undefined && <span><b>{d.courseLibrary.courses.length}</b>{" " + uiText("courses")}</span>}
+          {d.assessmentLibrary!==undefined && <span><b>{d.assessmentLibrary.assessments.length}</b>{" " + uiText("assessments")}</span>}
+          {d.progress?.checkpoint && <span>{uiText("Paused training")}</span>}
+          {!!Object.keys(d.progress?.assessmentDrafts??{}).length && <span><b>{Object.keys(d.progress.assessmentDrafts).length}</b>{" " + uiText("assessment drafts")}</span>}
         </div> : <div className='lt-backup-groups'>
           {Object.entries(d).map(([group,value])=><span key={group}>{GROUPS[group]} <small>{value===null?uiText("· defaults"):''}</small></span>)}
         </div>}
@@ -32,8 +37,9 @@ function Preview({kind, data, scope}) {
 }
 export default function DataManagement() {
   const running=useRef(false), dataFile=useRef(null), settingsFile=useRef(null);
+  const files={data:dataFile,settings:settingsFile};
   const [busy,setBusy]=useState(false), [status,setStatus]=useState(null);
-  const [candidate,setCandidate]=useState(null), [scope,setScope]=useState('all'), [accepted,setAccepted]=useState(false);
+  const [candidate,setCandidate]=useState(null), [scope,setScope]=useState('all'), [accepted,setAccepted]=useState(false), [importMode,setImportMode]=useState('append');
   function begin() {
     if(running.current)return false;
     running.current=true;setBusy(true);setStatus(null);return true;
@@ -43,7 +49,7 @@ export default function DataManagement() {
   async function handleExport(kind){
     if(!begin())return;
     try{
-      const data=kind==='data'?validateBackup(await createBackup()):validateSettingsBackup(createSettingsBackup());
+      const data=kind==='data'?await createBackup():createSettingsBackup();
       downloadBackup(data);
       notice(kind,true,uiText("File prepared. Check your downloads folder."));
     }catch(e){notice(kind,false,uiText("Export failed: {0}", e.message));}
@@ -52,7 +58,7 @@ export default function DataManagement() {
   async function chooseFile(event,kind){
     const file=event.target.files?.[0];event.target.value='';
     if(!file || !begin())return;
-    setCandidate(null);setScope('all');setAccepted(false);
+    setCandidate(null);setScope('all');setAccepted(false);setImportMode('append');
     try{
       const raw=JSON.parse(await file.text());
       const data=kind==='data'?validateBackup(raw):validateSettingsBackup(raw);
@@ -63,16 +69,23 @@ export default function DataManagement() {
   async function handleRestore(){
     if(!candidate || !accepted || !begin())return;
     const {kind,data}=candidate;
+    const append=kind==='data'&&importMode==='append';
     let release,reloading=false;
     try{
       const what=kind==='data'?uiText("learning data"):uiText("preferences");
-      if(!window.confirm(uiText("Replace {0} for {1}? A backup will be prepared before writing.", what, scope==='all'?'DE + EN':scope.toUpperCase())))return;
+      const target=scope==='all'?'DE + EN':scope.toUpperCase();
+      const confirmation=append?uiText("Add new dictionary words for {0}? Existing words and progress will remain unchanged.",target):uiText("Replace {0} for {1}? A backup will be prepared before writing.",what,target);
+      if(!window.confirm(confirmation))return;
       if(typeof window.languageTrainerBeginBackupRestore!=='function')throw new Error(uiText("The app is not ready yet."));
+      if(!window.dispatchEvent(new Event('trainer:before-backup-restore',{cancelable:true})))throw new Error(uiText('Finish or close the active lesson or assessment before importing.'));
       const guard=window.languageTrainerBeginBackupRestore();release=guard.release;
-      if(kind==='data')await restoreBackup(data,scope,guard.schemaVersion);
-      else await restoreSettingsBackup(data,scope);
+      const added=append?await appendBackupWords(data,scope,guard.schemaVersion):null;
+      if(!append && kind==='data')await restoreBackup(data,scope,guard.schemaVersion);
+      else if(kind==='settings')await restoreSettingsBackup(data,scope);
+      const global=kind==='settings'&&scope==='all'?data.global:null;
+      if(global?.studyLanguage)history.replaceState(null,'','#'+global.studyLanguage);
       try{sessionStorage.setItem('language-trainer-switch-tab','settings');}catch{}
-      window.alert(uiText("Import completed. The page will reload."));
+      window.alert(append?uiText("Added {0} words; skipped {1} existing words. The page will reload.",added.added,added.skipped):uiText("Import completed. The page will reload."));
       reloading=true;window.location.reload();
     }catch(e){
       notice(kind,false,uiText("Import failed: {0}", e.message));
@@ -80,20 +93,20 @@ export default function DataManagement() {
     }finally{if(!reloading){release?.();end();}}
   }
   return <div className='card lt-backup'>
-    <div className='list-head'><h2>{uiText("Data management")}</h2><span className='badge'>JSON · v1</span></div>
+    <div className='list-head'><h2>{uiText("Data management")}</h2><span className='badge'>JSON · v2</span></div>
     <p className='muted'>{uiText("Two independent backups. Choose what to transfer.")}</p>
     <div className='lt-backup-grid'>
-      {Object.entries(PANELS).map(([kind,panel])=><section className='lt-backup-panel' key={kind} aria-labelledby={`backup-title-${kind}`}>
+      {Object.entries(PANELS).map(([kind,panel])=><section className={`lt-backup-panel lt-backup-panel-${kind}`} key={kind} aria-labelledby={`backup-title-${kind}`}>
         <div className='lt-backup-panel-heading'>
-          <span className={`lt-backup-icon lt-backup-icon-${kind}`}><BackupIcon kind={kind}/></span>
+          <span className={`lt-backup-icon lt-backup-icon-${kind}`}><BackupIcon kind={panel.icon}/></span>
           <div><h3 id={`backup-title-${kind}`}>{panel.title}</h3><span className='lt-backup-lang'>DE + EN</span></div>
         </div>
         <p>{panel.description}</p>
         <code className='lt-backup-filename'>{panel.file}.json</code>
         <div className='lt-backup-buttons'>
           <button type='button' className='primary' disabled={busy} onClick={()=>handleExport(kind)}>{uiText("↓ Export")}</button>
-          <button type='button' disabled={busy} onClick={()=> (kind==='data'?dataFile:settingsFile).current?.click()}>{uiText("↑ Import")}</button>
-          <input type='file' ref={kind==='data'?dataFile:settingsFile} accept='.json,application/json' disabled={busy} hidden onChange={e=>chooseFile(e,kind)}/>
+          <button type='button' disabled={busy} onClick={()=> files[kind].current?.click()}>{uiText("↑ Import")}</button>
+          <input type='file' ref={files[kind]} accept='.json,application/json' disabled={busy} hidden onChange={e=>chooseFile(e,kind)}/>
         </div>
         <p className='hint'>{panel.note}</p>
         {status?.kind===kind && <p role='status' className={`lt-backup-status ${status.ok?'good':'bad'}`}>{status.text}</p>}
@@ -107,12 +120,16 @@ export default function DataManagement() {
         <legend>{uiText("Restore for")}</legend>
         {[['all','DE + EN'],['de','DE'],['en','EN']].map(([value,label])=><label key={value} className={scope===value?'is-selected':''}><input type='radio' name='lt-backup-scope' value={value} checked={scope===value} onChange={()=>{setScope(value);setAccepted(false);}}/>{label}</label>)}
       </fieldset>
+      {candidate.kind==='data' && <fieldset disabled={busy} className='lt-backup-scope'>
+        <legend>{uiText("Import mode")}</legend>
+        {[['append',uiText("Add new words only")],['replace',uiText("Replace learning data")]].map(([value,label])=><label key={value} className={importMode===value?'is-selected':''}><input type='radio' name='lt-backup-mode' value={value} checked={importMode===value} onChange={()=>{setImportMode(value);setAccepted(false);}}/>{label}</label>)}
+      </fieldset>}
       <Preview kind={candidate.kind} data={candidate.data} scope={scope}/>
-      <p className='lt-backup-warning'>{candidate.kind==='data'?uiText("Dictionary and history for selected languages will be replaced. Settings will remain."):uiText("Settings for selected languages will be replaced. Dictionary and history will remain. Missing groups are unchanged; null means defaults.")}</p>
-      <label className='lt-backup-confirm'><input type='checkbox' checked={accepted} disabled={busy} onChange={e=>setAccepted(e.target.checked)}/>{" " + uiText("I confirm the replacement.")}</label>
-      <div className='actions'><button className='primary' type='button' disabled={busy||!accepted} onClick={handleRestore}>{uiText("Restore") + " "}{candidate.kind==='data'?uiText("data"):uiText("preferences")}</button><button type='button' disabled={busy} onClick={()=>{setCandidate(null);setAccepted(false);setStatus(null);}}>{uiText("Cancel")}</button></div>
+      <p className='lt-backup-warning'>{candidate.kind==='data'?(importMode==='append'?uiText("Only new dictionary words and their medals will be added. Existing words, tests, history, progress and settings will not change."):uiText("Learning data and saved progress for selected languages will be replaced. Settings will remain.")):uiText("Settings for selected languages will be replaced. Shared settings are restored only with DE + EN. Learning data remains unchanged.")}</p>
+      <label className='lt-backup-confirm'><input type='checkbox' checked={accepted} disabled={busy} onChange={e=>setAccepted(e.target.checked)}/>{" " + uiText(candidate.kind==='data'&&importMode==='append'?"I confirm adding new words.":"I confirm the replacement.")}</label>
+      <div className='actions'><button className='primary' type='button' disabled={busy||!accepted} onClick={handleRestore}>{candidate.kind==='data'&&importMode==='append'?uiText("Add words"):uiText("Restore")+" "+uiText(candidate.kind==='data'?"data":"preferences")}</button><button type='button' disabled={busy} onClick={()=>{setCandidate(null);setAccepted(false);setStatus(null);}}>{uiText("Cancel")}</button></div>
     </section>}
-    <p className='lt-backup-foot hint'>{uiText("Before importing, close other trainer tabs and finish the test. A before-import backup will be prepared. Data is processed locally.")}</p>
+    <p className='lt-backup-foot hint'>{uiText("Before importing, close other trainer tabs, pause or finish tests, and finish or cancel AI generation. A before-import backup will be prepared. Data is processed locally.")}</p>
     {busy && <p role='status' className='hint'>{uiText("Processing file…")}</p>}
   </div>;
 }

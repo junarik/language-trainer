@@ -4,15 +4,16 @@ import { uiText, partOfSpeechOptions } from '../../i18n/index.js';
 import { AI_MAX_WORDS } from '../../services/aiTraining.js';
 import { WORD_IMAGE_ACCEPT } from '../../services/wordImageImport.js';
 
-export default function TrainingWordSource({ mode, onMode, dictionaryParts = [], onDictionaryParts, draft, onDraft, count, error, busy, language, connected, photoBusy, photoError, photoNotice, onImage }) {
+export default function TrainingWordSource({ mode, onMode, dictionaryParts = [], onDictionaryParts, draft, onDraft, count, error, busy, language, connected, photoBusy, photoError, photoNotice, onImage, dictionarySettings }) {
   const imageInput = useRef(null);
   const manual = mode === 'manual';
   return <section className="training-word-source" aria-labelledby="training-word-source-title">
     <h3 id="training-word-source-title">{uiText('Choose words')}</h3>
     <div className="training-source-switch" role="group" aria-label={uiText('Word source')}>
-      <button type="button" aria-pressed={!manual} disabled={busy} onClick={() => onMode('dictionary')}>{uiText('From dictionary')}</button>
       <button type="button" aria-pressed={manual} disabled={busy} onClick={() => onMode('manual')}>{uiText('Enter new words')}</button>
+      <button type="button" aria-pressed={!manual} disabled={busy} onClick={() => onMode('dictionary')}>{uiText('From dictionary')}</button>
     </div>
+    {!manual && dictionarySettings}
     {!manual && <fieldset className="training-dictionary-parts" disabled={busy}>
       <legend>{uiText('Parts of speech')}</legend>
       <p className="hint">{uiText('Choose which parts of speech to include in this test.')}</p>
@@ -33,7 +34,7 @@ export default function TrainingWordSource({ mode, onMode, dictionaryParts = [],
           {uiText(photoBusy ? 'Reading image with ChatGPT…' : 'Import words from image')}
         </button>
       </div>
-      <p className="hint training-image-hint" id="training-image-hint">{uiText(connected ? 'JPEG, PNG or WebP, up to 5 MB. Your image is sent to ChatGPT to extract words.' : 'Connect ChatGPT in Settings to import words from images.')}</p>
+      <p className="hint training-image-hint" id="training-image-hint">{uiText(connected ? 'JPEG, PNG or WebP, up to 5 MB. Your image is sent to ChatGPT to extract words and their visible meanings or context.' : 'Connect ChatGPT in Settings to import words from images.')}</p>
       {photoBusy && <p className="training-image-status" role="status">{uiText('Reading image with ChatGPT…')}</p>}
       {photoError && <p className="bad training-image-status" role="alert">{photoError}</p>}
       {photoNotice && <p className="training-image-status" role="status">{photoNotice}</p>}

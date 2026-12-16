@@ -16,7 +16,6 @@ import MyTests from "./pages/MyTests.jsx";
 import ReviewMistakes from "./pages/ReviewMistakes.jsx";
 import History from "./pages/History.jsx";
 import Settings from "./pages/Settings.jsx";
-import TrainingSettings from "./pages/TrainingSettings.jsx";
 import DevelopmentPage from "./components/DevelopmentPage.jsx";
 import { navigationPages } from "./services/navigationPages.js";
 import { loadLegacy } from "./loadLegacy.js";
@@ -48,7 +47,7 @@ export default class App extends React.Component {
             <div className="dashboard-layout">
               <div className="dashboard-panels">
                 <header className="workspace-topbar">
-                  <div className="workspace-actions"><StreakPopover /></div>
+                  <div className="workspace-actions"><div id="globalGenerationStatus" /><StreakPopover /></div>
                 </header>
                 {navigationPages.filter(page => page.placeholder).map(page => <DevelopmentPage key={page.id} page={page} />)}
                 <Dictionary />
@@ -61,7 +60,6 @@ export default class App extends React.Component {
                 <MyTests />
                 <ReviewMistakes />
                 <History />
-                <TrainingSettings />
                 <Settings />
               </div>
             </div>

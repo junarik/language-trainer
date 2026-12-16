@@ -103,6 +103,15 @@ test('partial submissions award only passed words; invented grades for blank res
   assert.equal(a.status,'graded');assert.deepEqual(passedAssessmentWords(a).map(w=>w.id),s.material.items[0].wordIds);
   const result=awardAssessmentMedals(words,a,stamp);assert.equal(result.awarded,1);assert.equal(result.words.find(w=>w.id===s.wordIds[0]).medals.at(-1).kind,'assessment');assert.equal(awardAssessmentMedals(result.words,a,stamp).awarded,0);
 });
+test('a different passed assessment earns another medal of the same kind',()=>{
+  const base=gradeAll(updateAssessment(answerAll(start()),{kind:'submit',now:time+1000}));
+  const first=awardAssessmentMedals(words,base,stamp);
+  const second=awardAssessmentMedals(first.words,{...base,id:'another-assessment'},stamp);
+  assert.equal(second.awarded,first.awarded);
+  assert.equal(second.words.find(w=>w.id===base.words[0].id).medals.filter(m=>m.kind==='assessment').length,2);
+  assert.ok(second.words.every(w=>validMedals(w.medals)));
+  assert.equal(awardAssessmentMedals(second.words,{...base,id:'another-assessment'},stamp).awarded,0);
+});
 test('individual word grades in grouped tasks cannot include foreign IDs',()=>{
   const a=answerAll(start()),index=a.sections.length-1,s=a.sections[index],ids=s.wordIds;
   assert.equal(validGrades([{points:1,feedback:'Partial.',passedWordIds:['foreign']}],s,true),false);

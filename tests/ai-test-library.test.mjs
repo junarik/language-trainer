@@ -1,7 +1,7 @@
 import { sampleAnswerTiles } from './fixtures/answer-tiles.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LIBRARY_KEY, validLibrary, newLibraryTest, migrateLibrary, summarizeTest, updateLibrary, mutateLibrary, questionRequest, regenerationPrompt, replaceQuestion, editQuestion, goldRequest, goldPrompt, goldQueue, goldSnapshot, latestReviewableAttempt, remainingAttemptMistakes } from '../src/services/aiTestLibrary.js';
+import { LIBRARY_KEY, validLibrary, newLibraryTest, migrateLibrary, summarizeTest, updateLibrary, mutateLibrary, editQuestion, goldRequest, goldPrompt, goldQueue, goldSnapshot, latestReviewableAttempt, remainingAttemptMistakes } from '../src/services/aiTestLibrary.js';
 import { planSavedAttempt } from '../src/services/savedAITests.js';
 import { makeHistoryRecord, validCheckpoint } from '../src/services/aiSessionProgress.js';
 import { validateBackup } from '../src/services/backup.js';
@@ -95,15 +95,15 @@ test('deleted test is not revived by migration; old history and dictionary links
   assert.deepEqual(migrateLibrary([deleted],history,'en'),[deleted]);assert.equal(history.length,2);
   assert.throws(()=>updateLibrary([deleted],initial.id,2,{kind:'archive',value:false},null,time),/changed/);
 });
-test('manual editing and regeneration use strict AI validation and retain target/mechanic',()=>{
+test('manual editing uses strict exercise validation and retain target/mechanic',()=>{
   const fields={prompt:'Water covering land that is usually dry.',expectedAnswer:'flood',alternatives:['inundation'],distractors:[],note:'A natural hazard.'};
   const next=editQuestion(initial,0,fields);
   assert.equal(next[0].q.prompt,fields.prompt);assert.equal(next[0].term,'flood');assert.deepEqual(next[0].q.answers,['flood','inundation']);assert.equal(next[1],initial.queue[1]);
-  assert.throws(()=>editQuestion(initial,0,{...fields,expectedAnswer:'a flood'}),/without an article/);
-  const request=questionRequest(initial,0,'regenerate');assert.match(regenerationPrompt(initial,0,request),/fresh context/);
-  assert.throws(()=>replaceQuestion(initial,0,request,'{}'),/Unsupported exercise/);
-  const raw=JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:[{wordId:request.words[0].id,mechanic:'typed',prompt:fields.prompt,expectedAnswer:fields.expectedAnswer,acceptedAlternatives:fields.alternatives,distractors:[],explanation:fields.note}]});
-  assert.deepEqual(replaceQuestion(initial,0,request,raw),next);
+  assert.equal(editQuestion(initial,0,{...fields,expectedAnswer:'a flood'})[0].q.answers[0],'a flood');
+  assert.throws(()=>editQuestion(initial,0,{...fields,prompt:''}));
+  assert.equal(next[0].q.autoMechanic, initial.queue[0].q.autoMechanic);
+  assert.equal(next[0].q.type, initial.queue[0].q.type);
+
 });
 test('library and test revision round-trip in backup; wrong-language or malformed library rejected',()=>{
   const backup={format:'language-trainer-data',version:1,exportedAt:time,languages:{en:{words:[],testHistory:[attempt('1')],testLibrary:[initial]},de:{words:[],testHistory:[]}}};

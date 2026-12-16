@@ -1,0 +1,13 @@
+diff --git a/src/services/wordFollowup.js b/src/services/wordFollowup.js
+index 9e8f40a..9472600 100644
+--- a/src/services/wordFollowup.js
++++ b/src/services/wordFollowup.js
+@@ -51,7 +51,7 @@ export function buildWordFollowupPrompt(context, messages) {
+   }
+   const conversation = messages.map(({ role, text }) => ({ role, text: clean(text, role === 'user' ? WORD_QUESTION_LIMIT : 4000) }));
+   return [
+-    ['01. ROLE', 'Act as a precise language tutor. Answer the learner’s latest question about the current vocabulary item, using the exercise and the conversation as reference.'],
++    ['01. ROLE', 'Act as a precise language tutor. Answer the learner’s question about the current vocabulary item, using the exercise and the conversation as reference.'],
+     ['03. LANGUAGE', `Use ${exercise.studyLanguage} by default. If the learner asks in another language or requests another language, explain in that language while keeping examples in the study language.`],
+     ['05. QUESTION REQUIREMENTS', 'Focus on the meaning, usage, grammar, nuances, examples or distinctions relevant to the learner’s question. Consider the intended meaning and the learner’s actual answer. If the saved answer or explanation is linguistically wrong, point it out rather than defend it. Do not repeat the original exercise unnecessarily. Be concise by default and explain in more depth when requested.'],
+     ['08. OUTPUT FORMAT', 'Return the answer directly as readable plain text, not JSON. Use short paragraphs or simple lists when helpful.'],

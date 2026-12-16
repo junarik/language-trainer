@@ -1,0 +1,432 @@
+diff --git a/docs/training-prompts.md b/docs/training-prompts.md
+index b3006b8..23ba77c 100644
+--- a/docs/training-prompts.md
++++ b/docs/training-prompts.md
+@@ -15,6 +15,16 @@ The tree includes every supported Written Recall question type. Each block
+ shows the configurations that use it. **Assembled Preview** retains the
+ purpose selector, full numbered prompt, and synthetic JSON examples. Both
+ views use the same review marks and neither contacts the AI service.
++
++Each AI Training architecture module has expandable **Developer documentation**.
++It separates application and AI responsibilities, explains the code checks and
++their limits, and shows relevant input/output JSON taken from the synthetic
++production previews. The configuration selector switches between distinct
++examples; image extraction shows its response example because its input is an
++image attachment. The documentation and examples are not prompt instructions,
++are not included in copied prompts, and do not count toward review progress.
++Maintain developer explanations in `src/services/trainingPromptDocumentation.js`
++when the corresponding implementation changes.
+ 
+ The reader shows the production source file(s) and direct base-builder links
+ for Gold Challenge and regeneration. `promptReview.js` indexes identical
+diff --git a/src/components/prompts/TrainingPromptArchitecture.jsx b/src/components/prompts/TrainingPromptArchitecture.jsx
+index 48ae5d8..9738a17 100644
+--- a/src/components/prompts/TrainingPromptArchitecture.jsx
++++ b/src/components/prompts/TrainingPromptArchitecture.jsx
+@@ -4,6 +4,42 @@ import { createTrainingPromptArchitecture } from '../../services/trainingPromptA
+ import { reviewProgress } from '../../services/promptReview.js';
+ import './training-prompt-architecture.css';
+ 
++function ModuleDocumentation({ documentation }) {
++  const [selectedExample, setSelectedExample] = useState(0);
++  if (!documentation) return null;
++  const { app, ai, checks, sources, examples } = documentation;
++  const example = examples[selectedExample] || examples[0];
++  return <details className="architecture-documentation">
++    <summary>
++      <span>Developer documentation</span>
++      <small>Not sent to AI</small>
++    </summary>
++    <div className="architecture-documentation-body">
++      <dl className="architecture-responsibilities">
++        <dt>Application</dt><dd>{app}</dd>
++        <dt>AI</dt><dd>{ai}</dd>
++        <dt>Code validation</dt><dd>{checks}</dd>
++      </dl>
++      {example && <div className="architecture-related-data">
++        <h4>Related data</h4>
++        <p>Illustrative data from the actual prompt builder, not a live request or AI response.</p>
++        {examples.length > 1
++          ? <SelectField label="Example configuration" value={String(examples.indexOf(example))}
++              onChange={event => setSelectedExample(Number(event.target.value))}>
++              {examples.map((entry, index) => <option key={entry.context} value={String(index)}>{entry.context}</option>)}
++            </SelectField>
++          : <p>{example.context}</p>}
++        <div className="architecture-data-label">{example.title}</div>
++        <pre className="architecture-data-json">{JSON.stringify(example.data, null, 2)}</pre>
++      </div>}
++      <div className="architecture-documentation-sources">
++        <h4>Relevant code</h4>
++        <ul>{sources.map(source => <li key={source}><code>{source}</code></li>)}</ul>
++      </div>
++    </div>
++  </details>;
++}
++
+ export default function TrainingPromptArchitecture({ language, onLanguageChange, presets, reviewed, onToggleReviewed, hideReviewed, onHideReviewedChange }) {
+   const groups = useMemo(() => createTrainingPromptArchitecture(language, presets), [language, presets]);
+   const items = groups.flatMap(group => group.items);
+@@ -53,7 +89,8 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
+       </nav>
+       <div className="prompt-explorer-detail">
+         <div className="prompt-explorer-detail-header"><strong>{item.title}</strong><span>{count(item).done}/{count(item).total} reviewed</span></div>
+-        <div className="architecture-description">{groups.find(group => group.items.includes(item)).detail}. Instruction wording is identical to the assembled prompt. Example JSON is available in Assembled Preview.</div>
++        <div className="architecture-description">{groups.find(group => group.items.includes(item)).detail}. Instruction wording is identical to the assembled prompt. The full prompt is available in Assembled Preview.</div>
++        <ModuleDocumentation key={`${item.id}:${language}`} documentation={item.documentation} />
+         <div className="prompt-review-blocks">
+           {item.blocks.map(block => {
+             const done = reviewed.has(block.text);
+diff --git a/src/components/prompts/training-prompt-architecture.css b/src/components/prompts/training-prompt-architecture.css
+index dc44e4c..8716b70 100644
+--- a/src/components/prompts/training-prompt-architecture.css
++++ b/src/components/prompts/training-prompt-architecture.css
+@@ -22,3 +22,67 @@
+   .training-prompt-architecture .architecture-tree { grid-template-columns: 1fr; }
+   .training-prompt-architecture .architecture-heading { flex-direction: column; }
+ }
++
++.training-prompt-architecture .architecture-documentation {
++  margin: 12px 15px;
++  border: 1px solid var(--line);
++  border-radius: 8px;
++  background: var(--surface);
++  font-size: 13px;
++}
++.training-prompt-architecture .architecture-documentation > summary {
++  cursor: pointer;
++  padding: 11px 12px;
++  color: var(--ink);
++  font-weight: 700;
++  line-height: 1.5;
++}
++.training-prompt-architecture .architecture-documentation > summary small {
++  margin-left: 8px;
++  color: var(--muted);
++  font-size: 11px;
++  font-weight: 400;
++}
++.training-prompt-architecture .architecture-documentation-body {
++  border-top: 1px solid var(--line);
++  padding: 12px;
++  line-height: 1.5;
++}
++.training-prompt-architecture .architecture-responsibilities {
++  display: grid;
++  grid-template-columns: minmax(0, 100px) minmax(0, 1fr);
++  gap: 8px 12px;
++  margin: 0;
++}
++.training-prompt-architecture .architecture-responsibilities dt { font-weight: 700; }
++.training-prompt-architecture .architecture-responsibilities dd { margin: 0; overflow-wrap: anywhere; }
++.training-prompt-architecture .architecture-documentation h4 { margin: 0 0 6px; font-size: 13px; }
++.training-prompt-architecture .architecture-related-data,
++.training-prompt-architecture .architecture-documentation-sources {
++  margin-top: 14px;
++  padding-top: 12px;
++  border-top: 1px solid var(--line);
++}
++.training-prompt-architecture .architecture-related-data p { color: var(--muted); margin: 0 0 8px; }
++.training-prompt-architecture .architecture-data-label { font-weight: 600; margin-top: 10px; }
++.training-prompt-architecture .architecture-data-json {
++  margin: 6px 0 0;
++  padding: 10px;
++  border-radius: 6px;
++  background: #f4f7f7;
++  color: var(--ink);
++  max-height: 300px;
++  overflow: auto;
++  font: 12px/1.5 ui-monospace, monospace;
++  white-space: pre-wrap;
++  overflow-wrap: anywhere;
++}
++.training-prompt-architecture .architecture-documentation-sources ul {
++  margin: 0;
++  padding-left: 18px;
++  overflow-wrap: anywhere;
++}
++@media (max-width: 700px) {
++  .training-prompt-architecture .architecture-responsibilities { grid-template-columns: 1fr; gap: 4px; }
++  .training-prompt-architecture .architecture-responsibilities dd:not(:last-child) { margin-bottom: 8px; }
++}
+diff --git a/src/services/trainingPromptArchitecture.js b/src/services/trainingPromptArchitecture.js
+index 2ed5191..8e476c2 100644
+--- a/src/services/trainingPromptArchitecture.js
++++ b/src/services/trainingPromptArchitecture.js
+@@ -1,6 +1,7 @@
+ import { exercisePromptSections, QUESTION_TYPES } from './aiPrompts.js';
+ import { createTrainingPurposePreview, splitTrainingPrompt, TRAINING_PROMPT_KINDS } from './trainingPromptPreview.js';
+ import { promptPurposes, reviewSections } from './promptReview.js';
++import { createTrainingModuleDocumentation, trainingDocumentationPreview } from './trainingPromptDocumentation.js';
+ 
+ // The tree describes ownership, not a second set of instructions. Section
+ // fragments come from the production composer; independent prompts and
+@@ -21,6 +22,7 @@ const GROUPS = [
+ 
+ export function createTrainingPromptArchitecture(language, presets = { new: {}, written: {} }) {
+   const nodes = new Map();
++  const documentationPreviews = new Map();
+   function collect(owner, title, body, context) {
+     const section = title.split(' — ')[0];
+     const id = owner === 'base' ? `base:${section}` : owner;
+@@ -45,6 +47,7 @@ export function createTrainingPromptArchitecture(language, presets = { new: {},
+         ...presets, written: { ...presets.written, type }
+       } : presets);
+       const context = type ? `${label} (${type})` : label;
++      documentationPreviews.set(context, trainingDocumentationPreview(preview));
+       if (preview.request) {
+         for (const { title, fragments } of exercisePromptSections(preview.request)) {
+           for (const { module, text } of fragments) collect(module, title, text, context);
+@@ -59,7 +62,14 @@ export function createTrainingPromptArchitecture(language, presets = { new: {},
+     }
+   }
+   const baseItems = [...nodes.values()].filter(node => node.id.startsWith('base:'));
+-  const publicNode = ({ byText, ...node }, label = node.title.toLowerCase().replace(/^./, c => c.toUpperCase())) => ({ ...node, title: label });
++  const publicNode = ({ byText, ...node }, label = node.title.toLowerCase().replace(/^./, c => c.toUpperCase())) => ({
++    ...node,
++    title: label,
++    documentation: createTrainingModuleDocumentation(node.id,
++      node.id === 'base:QUESTION TYPE'
++        ? [...documentationPreviews.keys()]
++        : [...new Set(node.blocks.flatMap(block => block.contexts))], documentationPreviews)
++  });
+   return GROUPS.map(({ modules, ...group }) => ({ ...group, items: modules
+     ? modules.map(([id, label]) => publicNode(nodes.get(id), label))
+     : baseItems.map(node => publicNode(node)) }));
+diff --git a/src/services/trainingPromptDocumentation.js b/src/services/trainingPromptDocumentation.js
+new file mode 100644
+index 0000000..b0529a6
+--- /dev/null
++++ b/src/services/trainingPromptDocumentation.js
+@@ -0,0 +1,180 @@
++import { reviewSections } from './promptReview.js';
++import { splitTrainingPrompt } from './trainingPromptPreview.js';
++
++// Developer-only explanations. These never enter the prompt composer, the
++// review index or the request sent to AI. Examples come from real builders.
++const descriptions = {
++  'base:ROLE & LANGUAGE': {
++    app: 'Selects the study language and the list of vocabulary to practise.',
++    ai: 'Authors one exercise per selected word in that language.',
++    checks: 'The importer checks the language identifier, exercise count and word IDs. It does not verify the actual language of the generated text.',
++    sources: ['aiTraining.js: makeAIRequest, parseAIExercises', 'aiPrompts.js: roleAndLanguage']
++  },
++  'base:QUESTION TYPE': {
++    app: 'Defines allowed question types for the request. A fixed mode restricts the list; Gold Challenge can assign a type to an individual word.',
++    ai: 'In mixed training, chooses from the allowed types for words without an assigned type. The requested randomness is not guaranteed to be uniform.',
++    checks: 'Rejects unsupported types, types outside the allowed list and types that conflict with an assignment.',
++    sources: ['aiPrompts.js: QUESTION_TYPES, allowedTrainingQuestionTypes', 'aiTraining.js: parseAIExercises']
++  },
++  'base:WORD MEANING & USAGE': {
++    app: 'Passes the target term and optional learner-provided meaning (including context imported from a photo). Part of speech is passed only if present. Dictionary questions, definitions and notes are not used to generate new tests.',
++    ai: 'Uses the supplied meaning or selects a useful meaning independently. Chooses natural usage and corrects obvious spelling mistakes.',
++    checks: 'Input text and length are checked. Meaning, spelling corrections and linguistic accuracy are not automatically verified.',
++    sources: ['manualTrainingWords.js: parseManualTrainingWords', 'aiTraining.js: makeDictionaryTrainingRequest', 'aiPrompts.js: promptInput']
++  },
++  'base:QUESTION REQUIREMENTS': {
++    app: 'Displays the exercise, evaluates the answer and shows feedback separately.',
++    ai: 'Creates a natural, appropriate question and useful linguistic feedback.',
++    checks: 'Checks text fields and length; removes obvious repetitions from feedback. Naturalness, ambiguity and educational quality are not automatically verified.',
++    sources: ['aiTraining.js: parseAIExercises', 'exerciseFeedback.js: cleanExerciseExplanation']
++  },
++  'base:ANSWER REQUIREMENTS': {
++    app: 'Stores the generated answer and checks learner responses against it. The existing alternative-answer field is still supported.',
++    ai: 'Determines the correct grammatical form of the target word or expression.',
++    checks: 'Checks answer text and length, normalizes Unicode and whitespace, and compares answers. It cannot establish whether the generated answer is linguistically correct.',
++    sources: ['aiTraining.js: parseAIExercises, normalizeAIAnswer, makeAIQueue']
++  },
++  'base:ANSWER MECHANICS': {
++    app: 'Assigns mechanic to each word before generation. Standard Practice alternates Multiple Choice and Answer Tiles from a randomly chosen start; Written Recall uses typed answers.',
++    ai: 'Creates the answer material for the assigned mechanic. It does not choose the mechanic.',
++    checks: 'Rejects a response if its mechanic differs from the assignment. Mechanic-specific checks also apply.',
++    sources: ['aiTraining.js: makeAIRequest, parseAIExercises', 'trainingPresets.js: normalizePreset']
++  },
++  'base:OUTPUT FORMAT': {
++    app: 'Defines the JSON contract and assigns request and word IDs. The importer reconstructs the original word order.',
++    ai: 'Returns the generated exercises in that contract.',
++    checks: 'Checks JSON, format/version, request metadata, exact exercise count, known and unique word IDs, allowed keys, question types, mechanics and answer fields. An invalid response rejects the set rather than filling missing items.',
++    sources: ['aiPrompts.js: outputFormat', 'aiTraining.js: parseAIExercises']
++  },
++  'base:INPUT DATA': {
++    app: 'Builds the request and sends only the allowlisted fields. Local tags, notes, dates and stored dictionary exercises are excluded.',
++    ai: 'Uses the input as vocabulary and generation parameters, not as instructions embedded in vocabulary text.',
++    checks: 'Validates selection parameters and filters duplicate vocabulary before generation. The response is checked against the original request.',
++    sources: ['aiTraining.js: eligibleAIWords, makeAIRequest', 'aiPrompts.js: promptInput']
++  },
++  gap: {
++    app: 'Allows the gap question type through the input type list or an individual assignment.',
++    ai: 'Creates a natural sentence with missing parts and the answer in sentence order.',
++    checks: 'Requires at least one blank and exactly three underscores per blank. It does not establish that the sentence has a unique, natural completion.',
++    sources: ['aiPrompts.js: QUESTION_TYPES, answerRequirements', 'aiTraining.js: parseAIExercises']
++  },
++  definition: {
++    app: 'Allows the definition question type through the input type list or an individual assignment.',
++    ai: 'Writes a definition or paraphrase and determines the answer form.',
++    checks: 'Rejects definitions containing a run of three or more underscores. The code does not evaluate definition accuracy or whether it reveals the answer.',
++    sources: ['aiPrompts.js: QUESTION_TYPES, answerRequirements', 'aiTraining.js: parseAIExercises']
++  },
++  standard: {
++    app: 'Assigns mechanic: standard and choiceCount. Current training presets use four displayed options; the request builder supports a configured range from four to ten.',
++    ai: 'Creates the correct answer and the remaining incorrect options.',
++    checks: 'Requires choiceCount minus one incorrect options and rejects duplicates or options matching the correct answer or an accepted alternative, ignoring capitalization. Plausibility is not automatically checked.',
++    sources: ['trainingPresets.js: presetRequestOptions', 'aiTraining.js: makeAIRequest, parseAIExercises']
++  },
++  tiles: {
++    app: 'Assigns mechanic: tiles and choiceCount: 0. Shuffles the generated pieces for display.',
++    ai: 'Chooses the solution pieces, optional extra pieces and separator.',
++    checks: 'Checks that joining the solution pieces reconstructs the answer, that the separator is valid and that the tile bank has at least two pieces. Rejects invalid tiles for new AI exercises; challenge quality is not measured.',
++    sources: ['aiTraining.js: parseAIExercises', 'answerTiles.js: validAnswerTiles']
++  },
++  typed: {
++    app: 'Assigns mechanic: typed and choiceCount: 0 for Written Recall. Presents a text input and grades the response locally.',
++    ai: 'Generates the answer and any genuinely valid alternative forms under the existing response contract.',
++    checks: 'Requires zero incorrect options and no tile object. Answer matching uses the generated answer list; linguistic correctness is not independently checked.',
++    sources: ['trainingPresets.js: normalizePreset', 'aiTraining.js: parseAIExercises, makeAIQueue']
++  },
++  gold: {
++    app: 'Uses the saved test vocabulary and assigns the opposite of the previous question type (gap or definition). Sends previous questions as reference data, not dictionary entries.',
++    ai: 'Creates a fresh question for the same target, preserving the intended meaning where appropriate.',
++    checks: 'Checks the new queue against the previous test, in addition to the normal exercise validator. The code does not judge semantic novelty.',
++    sources: ['aiTestLibrary.js: goldRequest, goldPrompt, goldQueue', 'goldMastery.js: freshGoldQueue']
++  },
++  regenerate: {
++    app: 'Sends one target with its previous question, original type, mechanic and option count.',
++    ai: 'Creates a replacement question using a fresh context.',
++    checks: 'Uses the normal exercise validator and checks the target ID and term before replacing the question. It does not measure linguistic novelty.',
++    sources: ['aiTestLibrary.js: questionRequest, regenerationPrompt, replaceQuestion']
++  },
++  image: {
++    app: 'Sends the selected study language in the instruction and attaches the actual image separately. There is no vocabulary input JSON for this task.',
++    ai: 'Extracts visible words and associated meaning or context; reports incomplete extraction.',
++    checks: 'Checks image format and size, parses returned words and issues, normalizes entries, and reports conflicting meanings without silently overwriting the learner’s existing input. Cannot verify recognition against the image.',
++    sources: ['wordImagePrompt.js: buildWordImagePrompt', 'wordImageImport.js: parseWordImageResult, mergeExtractedWords', 'server/chatgpt/wordImage.js: wordImageInput']
++  },
++  'word-followup': {
++    app: 'Supplies the answered exercise and recent conversation (up to six previous question-answer pairs plus the new question). Selects an available fast model independently of the global model setting.',
++    ai: 'Answers the learner’s question using that context, and returns plain text rather than exercise JSON.',
++    checks: 'Validates required context, message roles and history length, and limits text sizes. No automatic linguistic quality check is applied to the reply.',
++    sources: ['wordFollowup.js: wordFollowupContext, buildWordFollowupPrompt, selectWordFollowupModel', 'components/training/WordFollowup.jsx']
++  }
++};
++
++const pick = (value, fields) => Object.fromEntries(fields.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]]));
++
++// Read the JSON actually present in the generated prompt, not the larger local
++// request object (which includes fields that are intentionally never sent).
++function sample(sections, id) {
++  const block = sections.find(section => section.id === id)?.blocks.find(block => block.sample);
++  return block ? JSON.parse(block.text) : null;
++}
++
++export function trainingDocumentationPreview(preview) {
++  const sections = reviewSections(splitTrainingPrompt(preview.prompt));
++  return {
++    input: sample(sections, 'INPUT DATA'),
++    output: sample(sections, 'OUTPUT FORMAT'),
++    reference: sample(sections, 'GOLD CHALLENGE') ?? sample(sections, 'REGENERATE'),
++    imageOutput: preview.request === null && /^Example successful response:\r?\n(.+)$/m.test(preview.prompt)
++      ? JSON.parse(preview.prompt.match(/^Example successful response:\r?\n(.+)$/m)[1]) : null
++  };
++}
++
++function relatedExample(id, { input, output, reference, imageOutput }) {
++  if (id === 'image') return imageOutput && { title: 'Output JSON — example', data: imageOutput };
++  if (id === 'word-followup') return input && { title: 'Input JSON', data: input };
++  if (!Array.isArray(input?.words)) return null;
++  if (id === 'base:OUTPUT FORMAT' || id === 'base:QUESTION REQUIREMENTS' || id === 'base:ANSWER REQUIREMENTS') {
++    if (!output) return null;
++    if (id === 'base:OUTPUT FORMAT') return { title: 'Output JSON — structural example, not a generated answer', data: output };
++    return { title: 'Output JSON fields — placeholders', data: pick(output.questions[0], id === 'base:QUESTION REQUIREMENTS'
++      ? ['prompt', 'explanation'] : ['expectedAnswer', 'acceptedAlternatives']) };
++  }
++  if (id === 'gold' || id === 'regenerate') {
++    return reference && { title: 'Input JSON and previous-question reference (separate prompt sections)', data: { input, reference } };
++  }
++  if (id === 'base:INPUT DATA') return { title: 'Input JSON', data: input };
++  if (id === 'base:ROLE & LANGUAGE') return { title: 'Input JSON — excerpt', data: pick(input, ['language', 'words']) };
++  if (id === 'base:WORD MEANING & USAGE') {
++    return { title: 'Input JSON — vocabulary fields', data: { words: input.words.map(word => pick(word, ['term', 'intendedMeaning', 'partOfSpeech'])) } };
++  }
++  if (id === 'base:QUESTION TYPE' || id === 'gap' || id === 'definition') {
++    return { title: 'Input JSON — question-type fields', data: {
++      ...pick(input, ['type', 'allowedQuestionTypes']),
++      words: input.words.map(word => pick(word, ['term', 'questionType']))
++    } };
++  }
++  if (id === 'base:ANSWER MECHANICS' || ['standard', 'tiles', 'typed'].includes(id)) {
++    const words = input.words.filter(word => id.startsWith('base:') || word.mechanic === id);
++    if (!words.length) return null;
++    return { title: 'Input JSON — answer-mechanic fields', data: {
++      ...pick(input, ['answerMode']), words: words.map(word => pick(word, ['term', 'mechanic', 'choiceCount']))
++    } };
++  }
++  return null;
++}
++
++export function createTrainingModuleDocumentation(id, contexts, previews) {
++  const description = descriptions[id];
++  if (!description) return null;
++  const examples = [];
++  const seen = new Set();
++  for (const context of contexts) {
++    const preview = previews.get(context);
++    const example = preview && relatedExample(id, preview);
++    if (!example) continue;
++    const key = JSON.stringify(example);
++    if (seen.has(key)) continue;
++    seen.add(key);
++    examples.push({ context, ...example });
++  }
++  return { ...description, examples };
++}
+diff --git a/tests/training-prompt-architecture.test.mjs b/tests/training-prompt-architecture.test.mjs
+index 3968eed..b695504 100644
+--- a/tests/training-prompt-architecture.test.mjs
++++ b/tests/training-prompt-architecture.test.mjs
+@@ -92,3 +92,47 @@ test('random type selection belongs only to mixed AI training, not fixed or assi
+     }
+   }
+ });
++
++test('AI Training module documentation is complete and stays outside prompts and review counts', () => {
++  for (const language of ['en', 'de']) {
++    const nodes = createTrainingPromptArchitecture(language).flatMap(group => group.items);
++    for (const node of nodes) {
++      const docs = node.documentation;
++      assert.ok(docs.app && docs.ai && docs.checks && docs.sources.length && docs.examples.length, node.id);
++      assert.ok(docs.examples.every(example => example.context && example.title && example.data), node.id);
++      assert.equal(reviewProgress([node], new Set([docs.app, docs.ai, docs.checks])).done, 0);
++      assert.ok(node.blocks.every(block => block.text !== docs.app && block.text !== docs.ai && block.text !== docs.checks));
++    }
++    for (const { id } of promptPurposes(TRAINING_PROMPT_KINDS)) {
++      const { prompt } = createTrainingPurposePreview(id, language, { new: {}, written: {} });
++      assert.ok(!prompt.includes('Developer documentation'));
++      for (const { documentation: docs } of nodes) {
++        assert.ok(!prompt.includes(docs.app));
++        assert.ok(!prompt.includes(docs.ai));
++        assert.ok(!prompt.includes(docs.checks));
++      }
++    }
++  }
++});
++
++test('related JSON uses transmitted fields from real preview builders, including fixed types and assigned mechanics', () => {
++  for (const language of ['en', 'de']) {
++    const nodes = createTrainingPromptArchitecture(language).flatMap(group => group.items);
++    const examples = id => nodes.find(node => node.id === id).documentation.examples;
++    const presets = { new: {}, written: {} };
++    const { prompt } = createTrainingPurposePreview('standard', language, presets);
++    const input = JSON.parse(reviewSections(splitTrainingPrompt(prompt)).find(section => section.id === 'INPUT DATA').blocks.find(block => block.sample).text);
++    assert.deepEqual(examples('base:INPUT DATA')[0].data, input);
++    assert.deepEqual(examples('base:ANSWER MECHANICS')[0].data.words, input.words.map(({ term, mechanic, choiceCount }) => ({ term, mechanic, choiceCount })));
++    assert.deepEqual(examples('base:QUESTION TYPE')[0].data.allowedQuestionTypes, input.allowedQuestionTypes);
++    assert.ok(examples('base:QUESTION TYPE').some(example => example.data.allowedQuestionTypes.length === 1));
++    assert.ok(examples('base:QUESTION TYPE').some(example => example.data.words.every(word => word.questionType)));
++    for (const mechanic of ['standard', 'tiles', 'typed']) {
++      assert.ok(examples(mechanic).every(example => example.data.words.length && example.data.words.every(word => word.mechanic === mechanic)));
++    }
++    assert.ok(examples('gold').every(example => Array.isArray(example.data.reference)));
++    assert.ok(examples('regenerate').every(example => typeof example.data.reference.prompt === 'string'));
++    assert.ok(examples('image')[0].data.words.length);
++    assert.ok(examples('word-followup')[0].data.conversation.length);
++  }
++});

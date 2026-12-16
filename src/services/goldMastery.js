@@ -1,13 +1,19 @@
 // A challenge belongs to a test revision, never to a second library entry.
 export const LIBRARY_KEY = 'ai-test-library-v1';
 export const stageOf = snapshot => snapshot?.stage === 'gold' ? 'gold' : 'standard';
-export const medalKind = queue => queue.every(w => w.q.autoMechanic === 'typed') ? 'written' : 'standard';
+// Visual Clue is a dedicated illustration-only test; do not classify mixed photo/text queues as Visual Gold.
+export const isVisualGoldQueue = queue => Array.isArray(queue) && queue.length > 0 && queue.every(w => w?.q?.type === 'photo' && w.q.autoMechanic === 'standard');
+export const medalKind = queue => isVisualGoldQueue(queue) ? 'visual' : queue.every(w => w.q.autoMechanic === 'typed') ? 'written' : 'standard';
 export const GOLD_MEDAL_TYPES = Object.freeze([
   Object.freeze({kind:'standard', label:'Standard Gold', symbol:'★', mode:'Standard Practice', description:'Complete Standard Practice with 100% exact answers, then complete its Gold Challenge with 100% on new questions.'}),
   Object.freeze({kind:'written', label:'Written Gold', symbol:'✎', mode:'Written Recall', description:'Complete Written Recall with 100% exact answers, then complete its Gold Challenge with 100% typed answers on new questions.'}),
 ]);
 export const ASSESSMENT_MEDAL = Object.freeze({kind:'assessment', label:'Assessment Medal', symbol:'✓', mode:'AI Assessments', description:'Successfully demonstrate knowledge of a word in a timed assessment. Only words actually assessed and passed earn this medal.'});
-export const CURRENT_MEDAL_TYPES = Object.freeze([...GOLD_MEDAL_TYPES, ASSESSMENT_MEDAL]);
+export const VISUAL_GOLD_MEDAL = Object.freeze({kind:'visual', label:'Visual Gold', symbol:'▧', mode:'Visual Clue', description:'Complete a full Visual Clue test with 100% exact answers. Every word in the test earns this medal.'});
+export const LESSON_MEDAL = Object.freeze({kind:'lesson', label:'Lesson Medal', symbol:'▤', mode:'AI Lessons', planned:true, description:'A future reward for vocabulary learned after completing a lesson.'});
+export const ALL_TYPES_MEDAL = Object.freeze({kind:'all-types', label:'All-Round Gold', symbol:'✦', mode:'All question types', planned:true, description:'A future Gold reward for a test covering every supported question type.'});
+// Keep the existing assessment eligibility list (GOLD_MEDAL_TYPES) unchanged.
+export const CURRENT_MEDAL_TYPES = Object.freeze([...GOLD_MEDAL_TYPES, VISUAL_GOLD_MEDAL, ALL_TYPES_MEDAL, ASSESSMENT_MEDAL, LESSON_MEDAL]);
 // Historical awards remain valid and visible on existing dictionary words.
 export const MEDAL_TYPES = Object.freeze([...CURRENT_MEDAL_TYPES,
   Object.freeze({kind:'platinum',label:'Platinum',symbol:'✧',mode:'AI Assessments',description:'Historical assessment medal. No longer awarded.'}),
@@ -32,11 +38,35 @@ export function freshGoldQueue(original, gold) {
       (next.q.autoMechanic !== 'standard' || next.q.distractors.length === 3);
   });
 }
+// Each award has its own identity. Replaying a write must not create another
+// medal, but a different successful test (or revision) can earn the same kind.
+const awardKey = medal => JSON.stringify([medal.kind, medal.testId, medal.revision]);
+export const hasMedalAward = (medals, award) => (medals || []).some(m => awardKey(m) === awardKey(award));
 export function validMedals(medals) {
-  return medals === undefined || (Array.isArray(medals) && medals.length <= MEDAL_TYPES.length &&
-    new Set(medals.map(m => m?.kind)).size === medals.length && medals.every(m => m &&
-      MEDAL_TYPES.some(type => type.kind === m.kind) && date(m.earnedAt) && typeof m.testId === 'string' && !!m.testId &&
-      Number.isSafeInteger(m.revision) && m.revision > 0));
+  return medals === undefined || (Array.isArray(medals) && medals.every(m => m &&
+    MEDAL_TYPES.some(type => type.kind === m.kind) && date(m.earnedAt) && typeof m.testId === 'string' && !!m.testId &&
+    Number.isSafeInteger(m.revision) && m.revision > 0) &&
+    new Set(medals.map(awardKey)).size === medals.length);
+}
+// Show one tile per kind, ordered by the most recent award of that kind.
+// Counts include every distinct award; old backups with one per kind still work.
+export function summarizeMedals(medals) {
+  const groups = new Map(), seen = new Set();
+  for (const [index, medal] of (Array.isArray(medals) ? medals : []).entries()) {
+    if (!medal || !MEDAL_TYPES.some(type => type.kind === medal.kind) || !date(medal.earnedAt)) continue;
+    const key = awardKey(medal);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const time = Date.parse(medal.earnedAt), group = groups.get(medal.kind);
+    if (!group) groups.set(medal.kind, {kind:medal.kind, count:1, earnedAt:medal.earnedAt, earnedDates:[medal.earnedAt], time, index});
+    else {
+      group.count++;
+      group.earnedDates.push(medal.earnedAt);
+      if (time >= group.time) Object.assign(group, {earnedAt:medal.earnedAt, time, index});
+    }
+  }
+  return [...groups.values()].sort((a,b) => b.time - a.time || b.index - a.index)
+    .map(({time,index,...group}) => ({...group, earnedDates:group.earnedDates.sort((a,b) => Date.parse(b) - Date.parse(a))}));
 }
 const parts = ['verb','noun','adjective','adverb','pronoun','preposition','conjunction','determiner','numeral','interjection','phrase','other'];
 // Only invoked by the atomic attempt transaction after validating Gold success.
@@ -45,23 +75,27 @@ export function awardWordMedals(words, test, earnedAt) {
   const kind = medalKind(test.queue);
   const next = words.slice(), byTerm = new Map(next.map((w,i) => [termKey(w.term), i]));
   const ids = new Set(next.map(w => w.id));
-  let added = 0, awarded = 0;
+  let added = 0, awarded = 0, meaningChanged = false;
   for (const [i, source] of test.queue.entries()) {
     const key = termKey(source.term), index = byTerm.get(key);
     const medal = {kind, earnedAt, testId:test.id, revision:test.revision || 1};
     if (index !== undefined) {
-      const existing = next[index];
-      if (existing.medals?.some(m => m.kind === kind)) continue;
+      let existing = next[index];
+      if (!existing.intendedMeaning && source.intendedMeaning) {
+        existing = next[index] = {...existing, intendedMeaning: source.intendedMeaning};
+        meaningChanged = true;
+      }
+      if (hasMedalAward(existing.medals, medal)) continue;
       next[index] = {...existing, medals:[...(existing.medals || []), medal]};
     } else {
       let id = `ai-word:${test.id}:${i}`;
       while (ids.has(id)) id += '-';
       ids.add(id); byTerm.set(key,next.length);
       next.push({id, term:source.term, tags:[...source.tags], partOfSpeech:parts.includes(source.partOfSpeech) ? source.partOfSpeech : '',
-        createdAt:earnedAt, questions:[], medals:[medal], ...(source.extraInfo ? {extraInfo:source.extraInfo} : {})});
+        createdAt:earnedAt, questions:[], medals:[medal], ...(source.intendedMeaning ? {intendedMeaning:source.intendedMeaning} : {}), ...(source.extraInfo ? {extraInfo:source.extraInfo} : {})});
       added++;
     }
     awarded++;
   }
-  return {words:awarded ? next : words, added, awarded, changed:awarded > 0};
+  return {words:awarded || meaningChanged ? next : words, added, awarded, changed:awarded > 0 || meaningChanged};
 }

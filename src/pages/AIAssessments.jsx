@@ -184,9 +184,16 @@ export default function AIAssessments(){
         if(isDirty(a,draftRef.current)&&!operation.current)run(uiText('Saving progress…'),()=>saveDraft(a));
       }
     };
+    // The timer can auto-submit even when this page is hidden. Do not let a
+    // stale in-memory assessment write during a backup replacement.
+    const beforeRestore=e=>{
+      const a=currentRef.current;
+      if(operation.current||isDirty(a,draftRef.current)||(a?.status==='ready'&&a.timing?.startedAt))e.preventDefault();
+    };
     window.addEventListener('trainer:tab',onTab);
+    window.addEventListener('trainer:before-backup-restore',beforeRestore);
     if(!document.getElementById('aiAssessments')?.hidden)refresh();
-    return()=>{readToken.current++;operation.current?.abort();window.removeEventListener('trainer:tab',onTab);};
+    return()=>{readToken.current++;operation.current?.abort();window.removeEventListener('trainer:tab',onTab);window.removeEventListener('trainer:before-backup-restore',beforeRestore);};
   },[language]);
   useEffect(()=>{
     if(!dirty)return;

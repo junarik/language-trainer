@@ -58,3 +58,12 @@
 /* Assessment medal uses a checkmark and an independent teal ribbon. */
 .word-medal-assessment::before { background:#18857a; }
 .word-medal-assessment .word-medal-face { background:radial-gradient(circle,#fff 0 53%,#91c7b9 56%,#e0f5ed 74%,#77aa9d 100%); border-color:#79ada0; color:#17695c; }
+
+/* New medal ribbons and matching dictionary collection tiles. */
+.word-medal-visual::before {background:#bb7042;}
+.word-medal-all-types::before {background:#535fb0;}
+.word-medal-lesson::before {background:#4582b0;}
+.word-medal-lesson .word-medal-face {background:radial-gradient(circle,#fff 0 53%,#98bdd7 56%,#e0f0fb 74%,#79a6c5 100%);border-color:#82accb;color:#326286;}
+#dictionary .dictionary-medal-list .dictionary-medal-tile-visual {--medal-tile-top:#fff7ec;--medal-tile-bottom:#f7e4cd;--medal-tile-edge:#d9b794;--medal-tile-ink:#92552f;}
+#dictionary .dictionary-medal-list .dictionary-medal-tile-all-types {--medal-tile-top:#f6f5ff;--medal-tile-bottom:#e2e5f8;--medal-tile-edge:#b6bce4;--medal-tile-ink:#5159a0;}
+#dictionary .dictionary-medal-list .dictionary-medal-tile-lesson {--medal-tile-top:#f3faff;--medal-tile-bottom:#dcebf7;--medal-tile-edge:#abcbe0;--medal-tile-ink:#326286;}

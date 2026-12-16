@@ -1,4 +1,5 @@
 import { uiText } from "../i18n/index.js";
+import { validSvgIllustrationPhoto } from './svgIllustration.js';
 // The only source of truth for supported question types.
 export function getQuestionTypes(isEn = false) {
   const types = Object.assign(Object.create(null), {
@@ -43,7 +44,7 @@ export function migrateStoredWords(words) {
         return q;
       }
       if (typeof q.prompt !== 'string' || !Array.isArray(q.answers)) throw new Error(uiText("An old question needs manual recovery:") + " " + w.term);
-      const photo = typeof q.photo === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(q.photo);
+      const photo = validPartPhoto(q.photo);
       if (!photo && !q.prompt.trim()) throw new Error(uiText("An old question has no text or photo:") + " " + w.term);
       const type = photo ? 'photo' : q.prompt.includes('___') ? 'gap' : 'definition';
       changed = wordChanged = true;
@@ -75,7 +76,7 @@ export function combinedPrompt(q) {
   if (questionComponents(q).length === 1) return q.prompt;
   return questionParts(q).map(part => part.prompt).filter(value => typeof value === 'string' && value.trim()).join('\n\n');
 }
-const validPartPhoto = value => typeof value === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value);
+const validPartPhoto = value => validSvgIllustrationPhoto(value) || (typeof value === 'string' && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value));
 export function questionPhotos(q) {
   return questionParts(q).filter(part => part.type === 'photo' && validPartPhoto(part.photo)).map(part => part.photo);
 }

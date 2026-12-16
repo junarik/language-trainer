@@ -1,0 +1,231 @@
+diff --git a/src/components/training/TrainingPresetGrid.jsx b/src/components/training/TrainingPresetGrid.jsx
+index 05e48d7..aa8bf4c 100644
+--- a/src/components/training/TrainingPresetGrid.jsx
++++ b/src/components/training/TrainingPresetGrid.jsx
+@@ -1,12 +1,10 @@
+ import React from 'react';
+ import { uiText } from '../../i18n/index.js';
+-import { AI_TYPES } from '../../services/aiTraining.js';
+-import { SelectField } from '../ui/index.js';
+ import { TRAINING_PRESETS, presetAvailability } from '../../services/trainingPresets.js';
+ import TrainingArtwork from './TrainingArtwork.jsx';
+ import TrainingGenerationStatus from './TrainingGenerationStatus.jsx';
+ 
+-export default function TrainingPresetGrid({ source, configs, dictionaryParts = [], busy, onGenerate, onWrittenType, selectionInvalid = false, connected, onConnect, manualCount = null, generation, onCancel, onManual, children }) {
++export default function TrainingPresetGrid({ source, configs, dictionaryParts = [], busy, onGenerate, selectionInvalid = false, connected, onConnect, manualCount = null, generation, onCancel, onManual, children }) {
+   return <>
+     <header className="training-hero">
+       <div><div className="training-eyebrow"><span aria-hidden="true">✧</span><h2>{uiText('AI Training')}</h2>{source && <span className="badge">{source.language.toUpperCase()}</span>}</div>
+@@ -29,12 +27,6 @@ export default function TrainingPresetGrid({ source, configs, dictionaryParts =
+           <div className="training-mode-detail"><span>{!p.available ? uiText('Available when AI results are saved.') : !source ? uiText('Loading dictionary…') : available ? uiText('{0} words', count) : uiText(manualCount === null ? 'No matching words.' : 'Enter words to begin.')}</span>
+             <TrainingArtwork kind={p.id} className="training-mode-art" />
+           </div>
+-          {p.id === 'written' && <div className="training-mode-options">
+-            <SelectField label={uiText('Exercise type')} value={config.type} disabled={busy}
+-              onChange={event => onWrittenType(event.target.value)}>
+-              {Object.entries(AI_TYPES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+-            </SelectField>
+-          </div>}
+           {status && <TrainingGenerationStatus status={status} busy={busy} onCancel={onCancel} onManual={onManual} />}
+           {!loading && <button type="button" aria-describedby={`training-mode-${p.id}-title`} disabled={disabled} onClick={() => onGenerate(p.id)}>{status?.phase === 'error' ? uiText('Try again') : p.available ? uiText(connected?'Start practice':'Generate prompt') : uiText('Coming later')} <span aria-hidden="true">→</span></button>}
+         </article>;
+diff --git a/src/components/training/training-presets.css b/src/components/training/training-presets.css
+index 8172e16..87337dc 100644
+--- a/src/components/training/training-presets.css
++++ b/src/components/training/training-presets.css
+@@ -76,7 +76,4 @@
+ .training-dictionary-settings-grid {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:12px;align-items:end;}
+ .training-dictionary-settings-grid label {display:grid;gap:5px;min-width:0;font-size:13px;font-weight:600;}
+ .training-dictionary-settings-grid :is(input,select) {width:100%;min-width:0;margin:0;}
+-.training-mode-options {margin:8px 0 2px;color:var(--ink);}
+-.training-mode-options .lt-select-field {font-size:13px;}
+-.training-mode-options select {width:100%;background:var(--surface);}
+ @media (max-width:620px) {.training-dictionary-settings-grid {grid-template-columns:minmax(0,1fr);}.training-reset-selection {justify-self:start;}}
+diff --git a/src/pages/AITraining.jsx b/src/pages/AITraining.jsx
+index a36f75b..1d05a4f 100644
+--- a/src/pages/AITraining.jsx
++++ b/src/pages/AITraining.jsx
+@@ -306,8 +306,7 @@ export default function AITraining() {
+           connected={connection.connected} onConnect={()=>window.languageTrainer.showTab('settings')}
+           source={source} configs={configs} dictionaryParts={dictionaryParts} busy={busy || photoBusy || hasPaused} onGenerate={generate}
+           generation={generation} onCancel={cancelGeneration} onManual={useManualGeneration}
+-          selectionInvalid={!manual && !validDictionaryCount}
+-          onWrittenType={type => updatePreferences('written', { type })}>
++          selectionInvalid={!manual && !validDictionaryCount}>
+           {settingsError && <p className="bad" role="alert">{settingsError}</p>}
+           <TrainingWordSource mode={wordSource} onMode={setWordSource} draft={manualDraft}
+             dictionarySettings={<TrainingPresetSettings count={dictionaryCount} validCount={validDictionaryCount}
+diff --git a/src/services/trainingPresets.js b/src/services/trainingPresets.js
+index d4b6fad..3458786 100644
+--- a/src/services/trainingPresets.js
++++ b/src/services/trainingPresets.js
+@@ -1,16 +1,16 @@
+-import { AI_MAX_WORDS, AI_TYPES, AI_PERIODS, eligibleAIWords, DEFAULT_AI_CHOICE_COUNT } from './aiTraining.js';
++import { AI_MAX_WORDS, AI_PERIODS, eligibleAIWords, DEFAULT_AI_CHOICE_COUNT } from './aiTraining.js';
+ import { partOfSpeechOptions } from '../i18n/index.js';
+ 
+ // Presets are UI preferences, not vocabulary or test data. Stable IDs are
+ // shared across interface locales and study languages.
+ export const PRESET_STORAGE_KEY = 'language-trainer-presets-v1';
+ // Dictionary selection is shared by every training mode.
+-const base = { count: 15, type: 'gap', answerMode: 'standard', period: 'month' };
++const base = { count: 15, type: 'mixed', answerMode: 'standard', period: 'month' };
+ const preset = (id, name, description, changes = {}, available = true) => Object.freeze({
+   id, name, description, available, defaults: Object.freeze({ ...base, ...changes })
+ });
+ export const TRAINING_PRESETS = Object.freeze([
+-  preset('new', 'Standard Practice', 'The main AI practice mode: varied questions, multiple choice and answer tiles.', { type: 'mixed', answerMode: 'mixed' }),
++  preset('new', 'Standard Practice', 'The main AI practice mode: varied questions, multiple choice and answer tiles.', { answerMode: 'mixed' }),
+   preset('written', 'Written Recall', 'Recall words from memory and type the answer.', { answerMode: 'typed' })
+ ]);
+ const byId = new Map(TRAINING_PRESETS.map(p => [p.id, p]));
+@@ -23,9 +23,9 @@ export function normalizePreset(id, value = {}) {
+   if (!value || typeof value !== 'object') value = {};
+   return {
+     count: intIn(value.count, 1, AI_MAX_WORDS) ? value.count : defaults.count,
+-    // Mode identity is a constraint, not a preference. Old stored settings
+-    // must not turn Standard Practice into a single-format or typed exercise.
+-    type: id === 'new' ? 'mixed' : Object.hasOwn(AI_TYPES, value.type) ? value.type : defaults.type,
++    // Both practice modes always use mixed question types. Ignore legacy
++    // single-type preferences, including when restoring an old backup.
++    type: defaults.type,
+     answerMode: defaults.answerMode,
+     period: Object.hasOwn(AI_PERIODS, value.period) ? value.period : defaults.period
+   };
+@@ -35,7 +35,7 @@ export function readPresets(storage) {
+   try { saved = JSON.parse((storage ?? globalThis.localStorage)?.getItem(PRESET_STORAGE_KEY) || '{}'); } catch { saved = {}; }
+   // Existing backups can contain different dictionary filters per mode.
+   // Use Standard Practice as the shared selection, or Written Recall if
+-  // that was the only saved preset. Keep each mode's question type.
++  // that was the only saved preset. Both modes use mixed question types.
+   const { count, period } = normalizePreset('new', saved?.new ?? saved?.written);
+   return Object.fromEntries(TRAINING_PRESETS.map(p => [p.id, normalizePreset(p.id, { ...saved?.[p.id], count, period })]));
+ }
+diff --git a/src/services/trainingPromptPreview.js b/src/services/trainingPromptPreview.js
+--- a/src/services/trainingPromptPreview.js
++++ b/src/services/trainingPromptPreview.js
+@@ -1,3 +1,3 @@
+-import { buildAIPrompt, makeAIQueue } from './aiTraining.js';
++import { AI_TYPES, buildAIPrompt, makeAIQueue } from './aiTraining.js';
+ import { makeManualTrainingRequest } from './manualTrainingWords.js';
+ import { presetRequestOptions } from './trainingPresets.js';
+@@ -79,8 +79,11 @@ export function createTrainingPromptPreview
+   const sample = examples[language];
+   const sampleTypes = ['gap', 'definition', 'definition', 'gap'];
+   const words = sample.map(([term, partOfSpeech], index) => ({ id: `example-${index + 1}`, term, partOfSpeech, ...(index === 0 ? {intendedMeaning: language === 'de' ? 'eine Schwierigkeit bewältigen' : 'to deal successfully with a difficulty'} : {}) }));
++  const options = presetRequestOptions(mode, config);
++  // Explicit alternate types are supported only in the read-only prompt preview.
++  if (mode === 'written' && Object.hasOwn(AI_TYPES, config?.type)) options.type = config.type;
+   const request = makeManualTrainingRequest(words, {
+-    ...presetRequestOptions(mode, config), language, requestId: 'example-training'
++    ...options, language, requestId: 'example-training'
+   }, new Date('2026-01-01T12:00:00Z'), () => 0);
+   if (kind === 'training') return { prompt: buildAIPrompt(request), request };
+ 
+diff --git a/tests/dashboard-layout.test.mjs b/tests/dashboard-layout.test.mjs
+index c4f0dd6..39a8786 100644
+--- a/tests/dashboard-layout.test.mjs
++++ b/tests/dashboard-layout.test.mjs
+@@ -100,8 +100,8 @@ test('training preferences live on AI Training rather than a separate settings p
+   assert.match(training, /savePreset\(id, changes\)/);
+   assert.doesNotMatch(training, /showTab\('trainingSettings'\)/);
+   assert.doesNotMatch(grid, /onSettings|Training preferences/);
+-  assert.match(grid, /p.id === 'written' && <div className="training-mode-options">/);
+-  assert.match(grid, /onWrittenType\(event.target.value\)/);
++  assert.doesNotMatch(grid, /training-mode-options|onWrittenType|Exercise type/);
++  assert.doesNotMatch(training, /onWrittenType/);
+   assert.match(grid, /<TrainingArtwork kind=\{p.id\}/);
+   for (const id of ['trainingChoiceMin', 'trainingChoiceMax', 'trainingTileMin', 'trainingTileMax', 'trainingTileExtras', 'resetTrainingSettings', 'questionTypeVisibility']) {
+     assert.ok(!legacy.includes(`$('${id}')`), id);
+diff --git a/tests/training-presets.test.mjs b/tests/training-presets.test.mjs
+index b597373..c582670 100644
+--- a/tests/training-presets.test.mjs
++++ b/tests/training-presets.test.mjs
+@@ -2,6 +2,7 @@ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+ import { TRAINING_PRESETS, PRESET_STORAGE_KEY, normalizePreset, readPresets, savePreset, presetRequestOptions, presetAvailability } from '../src/services/trainingPresets.js';
+ import { makeAIRequest, makeDictionaryTrainingRequest, buildAIPrompt } from '../src/services/aiTraining.js';
++import { makeManualTrainingRequest } from '../src/services/manualTrainingWords.js';
+ import { translate } from '../src/i18n/index.js';
+ import de from '../src/i18n/de.js';
+ import uk from '../src/i18n/uk.js';
+@@ -20,27 +21,27 @@ test('only Standard Practice and Written Recall are generation modes', () => {
+ test('defaults match each mode and malformed preferences fall back safely', () => {
+   const s=storage();s.setItem(PRESET_STORAGE_KEY,'invalid');
+   const presets=readPresets(s);
+-  assert.equal(presets.new.type,'mixed'); assert.equal(presets.new.answerMode,'mixed'); assert.equal(presets.written.answerMode,'typed');
++  assert.equal(presets.new.type,'mixed'); assert.equal(presets.new.answerMode,'mixed'); assert.equal(presets.written.answerMode,'typed'); assert.equal(presets.written.type,'mixed');
+   assert.equal(presets.new.period,'month'); assert.equal(presets.new.count,15);
+   assert.deepEqual(normalizePreset('new',{ count:101,type:'bad',answerMode:'bad',period:'bad',parts:['verb','nope','verb'],choiceMin:9,choiceMax:4}), presets.new);
+   assert.equal(readPresets({getItem(){throw Error('blocked')}}).written.count,15);
+   assert.equal(presets.written.period,'month');
+ });
+-test('legacy preferences share Standard Practice filters but retain mode mechanics and written type', () => {
++test('legacy preferences share Standard Practice filters and normalize both modes to mixed question types', () => {
+   const s=storage();s.setItem(PRESET_STORAGE_KEY,JSON.stringify({quick:{count:5},mixed:{count:25},new:{count:7,type:'gap',answerMode:'typed',parts:['noun']},written:{count:9,answerMode:'standard',type:'definition'}}));
+   const p=readPresets(s);
+   assert.deepEqual(Object.keys(p),['new','written']);
+   assert.equal(p.new.count,7);assert.equal(p.new.type,'mixed');assert.equal(p.new.answerMode,'mixed');assert.equal(p.new.parts,undefined);
+-  assert.equal(p.written.count,7);assert.equal(p.written.period,p.new.period);assert.equal(p.written.answerMode,'typed');assert.equal(p.written.type,'definition');
++  assert.equal(p.written.count,7);assert.equal(p.written.period,p.new.period);assert.equal(p.written.answerMode,'typed');assert.equal(p.written.type,'mixed');
+ });
+-test('dictionary filters persist across modes while Written Recall keeps its own question type', () => {
++test('dictionary filters persist across modes and cannot override mixed question types', () => {
+   const s=storage();
+   savePreset('new',{count:7,period:'week'},s);
+   savePreset('written',{type:'definition'},s);
+   for (const p of Object.values(readPresets(s))) {
+     assert.equal(p.count,7);assert.equal(p.period,'week');
+   }
+-  assert.equal(readPresets(s).written.type,'definition');
++  assert.equal(readPresets(s).written.type,'mixed');
+   assert.equal(readPresets(s).new.type,'mixed');
+   savePreset('new',{count:25,period:'all'},s);
+   assert.equal(readPresets(s).written.count,25);
+@@ -48,7 +49,7 @@ test('dictionary filters persist across modes while Written Recall keeps its own
+   const {count,period}=normalizePreset('new');
+   savePreset('new',{count,period},s);
+   assert.equal(readPresets(s).new.count,15);assert.equal(readPresets(s).written.count,15);
+-  assert.equal(readPresets(s).written.type,'definition');
++  assert.equal(readPresets(s).written.type,'mixed');
+ });
+ test('a legacy Written Recall-only preference is not lost when dictionary filters become shared', () => {
+   const s=storage();
+@@ -69,10 +70,23 @@ test('both actual dictionary generation paths use the same count, date and part-
+     const request=makeDictionaryTrainingRequest(words,{...options,language,requestId:`${language}-${p.id}`},now,()=>0);
+     assert.equal(request.words.length,Math.min(config.count,available));
+     assert.deepEqual(request.words.map(w=>w.id),['a']);
+-    assert.equal(request.type,p.id==='new'?'mixed':'definition');
++    assert.equal(request.type,'mixed');
+     assert.equal(request.answerMode,p.defaults.answerMode);
+   }
+ });
++test('manual and dictionary training always use mixed question types even with old fixed-type settings', () => {
++  for (const language of ['en', 'de']) for (const mode of ['new', 'written']) {
++    for (const type of ['gap', 'definition', 'mixed']) {
++      const config = presetRequestOptions(mode, { type, period: 'all' });
++      const options = { ...config, language, requestId: 'mixed-regression' };
++      for (const request of [makeManualTrainingRequest(words, options, now, () => 0), makeDictionaryTrainingRequest(words, options, now, () => 0)]) {
++        assert.equal(request.type, 'mixed');
++        assert.ok(request.words.every(word => !Object.hasOwn(word, 'questionType')));
++        if (mode === 'written') assert.ok(request.words.every(word => word.mechanic === 'typed'));
++      }
++    }
++  }
++});
+ test('all new multiple choice requests use four options, ignoring old settings', () => {
+   for (const id of ['new','written']) {
+     const options = presetRequestOptions(id,{choiceMin:8,choiceMax:10},{choiceMin:6,choiceMax:9});
+diff --git a/tests/training-prompt-architecture.test.mjs b/tests/training-prompt-architecture.test.mjs
+index 7559982..3f6a30a 100644
+--- a/tests/training-prompt-architecture.test.mjs
++++ b/tests/training-prompt-architecture.test.mjs
+@@ -34,7 +34,7 @@ test('architecture covers reusable live instructions, excluding assembled respon
+ 
+ test('production composition uses only selected mechanic and question modules; common text is inherited', () => {
+   const presets = { new: {}, written: {} };
+-  const purposes = [['standard', ['standard', 'tiles', 'gap', 'definition']], ['written', ['typed', 'gap']]];
++  const purposes = [['standard', ['standard', 'tiles', 'gap', 'definition']], ['written', ['typed', 'gap', 'definition']]];
+   for (const [purpose, expected] of purposes) {
+     const { request } = createTrainingPurposePreview(purpose, 'en', presets);
+     const sections = exercisePromptSections(request);

@@ -37,9 +37,9 @@ export default function Achievements() {
     <div className="achievement-grid">
       {CURRENT_MEDAL_TYPES.map(type => <article key={type.kind} className={`achievement-card achievement-${type.kind}`}>
         <span className={`word-medal word-medal-${type.kind} achievement-medal`} aria-hidden="true"><span className="word-medal-face">{type.symbol}</span></span>
-        <div><p className="achievement-mode">{uiText(type.mode)}</p><h3>{uiText(type.label)}</h3><p>{uiText(type.description)}</p></div>
+        <div><p className="achievement-mode">{uiText(type.mode)}{type.planned && <span className="achievement-planned">{uiText('Coming later')}</span>}</p><h3>{uiText(type.label)}</h3><p>{uiText(type.description)}</p></div>
       </article>)}
     </div>
-    <div className="card achievement-info"><h3>{uiText('Your medals stay with your words')}</h3><p>{uiText('Each word can earn one medal of each type. Completing a Gold Challenge removes the test, not your medals or learning history.')}</p><p>{uiText('Platinum and Diamond are retired. Previously earned medals remain in your dictionary.')}</p><button type="button" className="primary" onClick={()=>window.languageTrainer?.showTab('dictionary')}>{uiText('View my dictionary')} →</button></div>
+    <div className="card achievement-info"><h3>{uiText('Your medals stay with your words')}</h3><p>{uiText('Words can earn the same medal type again in a new successful test. Completing a Gold Challenge removes the test, not your medals or learning history.')}</p><p>{uiText('Platinum and Diamond are retired. Previously earned medals remain in your dictionary.')}</p><button type="button" className="primary" onClick={()=>window.languageTrainer?.showTab('dictionary')}>{uiText('View my dictionary')} →</button></div>
   </section>;
 }
