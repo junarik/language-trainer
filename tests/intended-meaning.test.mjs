@@ -10,7 +10,7 @@ import { validTestQueue } from '../src/services/savedAITests.js';
 import { validateBackup } from '../src/services/backup.js';
 const opts = {language:'en',type:'definition',answerMode:'typed',requestId:'sense',count:1,period:'all'};
 const now = new Date('2026-12-10T12:00:00Z');
-const input = request => JSON.parse(buildAIPrompt(request).split('[08. INPUT DATA]\n\n')[1]);
+const input = request => JSON.parse(buildAIPrompt(request).split('[12. INPUT DATA]\n\n')[1]);
 const saved = {id:'a',term:'charge',partOfSpeech:'verb',tags:[],questions:[{type:'definition',prompt:'To ask someone to pay.',answers:['charge'],note:''}]};
 
 test('meaning follows its own row through insert/remove/paste, optional context is not a term', () => {
@@ -65,9 +65,9 @@ test('the prompt allowlist also excludes stale sense examples in old request obj
   const legacy = {...request,words:request.words.map(w=>({...w,senseExamples:saved.questions}))};
   assert.deepEqual(input(legacy),input(request));
   const prompt = buildAIPrompt(legacy);
-  const meaning = prompt.split('[03. WORD MEANING & USAGE]')[1].split('[04. QUESTION REQUIREMENTS]')[0];
+  const meaning = prompt.split('[02. WORD MEANING & USAGE]')[1].split('[03. INPUT STRUCTURE]')[0];
   assert.match(meaning,/Use the meaning specified by the learner\. Otherwise, prioritize the most common and practically useful meaning of the word or expression\./);
-  assert.match(meaning,/words\[\]\.intendedMeaning is optional learner-supplied meaning or context/);
+  assert.match(prompt.split('[04. WORD PROPERTIES]')[1].split('[05. QUESTION TYPE SELECTION]')[0],/words\[\]\.intendedMeaning is optional learner-supplied meaning or context/);
   assert.doesNotMatch(meaning,/senseExamples|dictionary/i);
   assert.doesNotMatch(prompt,/senseExamples|To ask someone to pay/);
 });

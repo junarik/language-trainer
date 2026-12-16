@@ -190,7 +190,7 @@ export function editQuestion(test,index,fields) {
   const tiles = previous.tiles && typeof fields.expectedAnswer === 'string' && normalizeAIAnswer(fields.expectedAnswer) === normalizeAIAnswer(previous.answers[0]) ? previous.tiles : undefined;
   delete request.tileSource;
   const word=request.words[0];
-  const raw=JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:[{wordId:word.id,mechanic:word.mechanic,prompt:fields.prompt,expectedAnswer:fields.expectedAnswer,acceptedAlternatives:fields.alternatives,distractors:fields.distractors,explanation:fields.note,...(previous.type === 'photo' ? {questionType:'illustration',photo:previous.photo} : {}),...(tiles ? {tiles} : {})}]});
+  const raw=JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:[{wordId:word.id,mechanic:request.allowedAnswers[0],prompt:fields.prompt,expectedAnswer:fields.expectedAnswer,acceptedAlternatives:fields.alternatives,distractors:fields.distractors,explanation:fields.note,...(previous.type === 'photo' ? {questionType:'illustration',photo:previous.photo} : {}),...(tiles ? {tiles} : {})}]});
   return replaceEditedQuestion(test,index,request,raw);
 }
 

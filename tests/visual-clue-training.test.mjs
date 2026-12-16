@@ -21,7 +21,7 @@ const id='visual-clue-test-1234';
 const date='2026-12-10T12:00:00.000Z';
 const words=[{id:'a',term:'reluctant',intendedMeaning:'unwilling'},{id:'b',term:'fragile'}];
 const req = (list=words,language='en') => makeManualTrainingRequest(list,{...presetRequestOptions('illustration',{}),language,requestId:id},new Date(date),()=>0);
-const plan = r => ({format:'language-trainer-ai-exercises',version:2,requestId:r.requestId,language:r.language,type:r.type,answerMode:r.answerMode,questions:r.words.map(w=>({wordId:w.id,mechanic:w.mechanic,questionType:'illustration',prompt:'Which word matches the illustration?',expectedAnswer:w.term,acceptedAlternatives:[],distractors:['eager','evident','reliable'],explanation:'Feedback about the meaning.',svg}))});
+const plan = r => ({format:'language-trainer-ai-exercises',version:2,requestId:r.requestId,language:r.language,type:r.type,answerMode:r.answerMode,questions:r.words.map((w, i)=>({wordId:w.id,mechanic:(r.allowedAnswers[i % r.allowedAnswers.length]),questionType:'illustration',prompt:'Which word matches the illustration?',expectedAnswer:w.term,acceptedAlternatives:[],distractors:['eager','evident','reliable'],explanation:'Feedback about the meaning.',svg}))});
 function generateTextFor(request, seen = []) {
   return async prompt => {
     assert.match(prompt,/VISUAL CLUE/);
@@ -35,7 +35,7 @@ function memory() { const values=new Map();return {getItem:k=>values.get(k)??nul
 const many = n => Array.from({length:n},(_,i)=>({id:String(i),term:`word-${i}`}));
 
 test('Visual Clue is a fixed illustration-only, four-option mode using the normal 100-word limit',()=>{
-  const r=req();assert.deepEqual(r.allowedQuestionTypes,['illustration']);assert.equal(r.type,'illustration');assert.ok(r.words.every(w=>w.mechanic==='standard'&&w.choiceCount===4));
+  const r=req();assert.deepEqual(r.allowedQuestionTypes,['illustration']);assert.equal(r.type,'illustration');assert.ok(r.words.every(w=>!Object.hasOwn(w,'mechanic')&&w.choiceCount===4));
   assert.equal(readPresets(memory()).illustration.type,'illustration');
   assert.equal(presetRequestOptions('illustration',{count:100}).count,AI_MAX_WORDS);
   assert.equal(req(many(100)).words.length,100);

@@ -1,0 +1,47 @@
+diff --git a/src/services/trainingPromptModules.js b/src/services/trainingPromptModules.js
+index f99b10a..cf4c76a 100644
+--- a/src/services/trainingPromptModules.js
++++ b/src/services/trainingPromptModules.js
+@@ -59,9 +59,6 @@ export const ANSWER_MECHANICS = Object.freeze(Object.fromEntries([
+     instructions: inputReference(`For multiple-choice questions, generate the number of answer options specified by that word's choiceCount, with one expected answer and the remaining options incorrect.
+ The incorrect answers must be plausible and match the grammatical form and part of speech of the expected answer.`, {
+       words: [{ choiceCount: 4 }]
+-    }),
+-    outputRequirements: outputReference('For multiple-choice questions, words[].choiceCount is the total number of displayed options, including the expected answer. Put only incorrect options in questions[].distractors, with exactly choiceCount minus one entries. Do not duplicate any option or include the expected answer or an acceptable alternative in distractors, even with different capitalization.', {
+-      questions: [{ distractors: ['<incorrect option 1>', '<incorrect option 2>', '<incorrect option 3>'] }]
+     })
+   })],
+   mechanicModule('tiles', {
+diff --git a/tests/ai-training.test.mjs b/tests/ai-training.test.mjs
+index 2a15e54..ab5293f 100644
+--- a/tests/ai-training.test.mjs
++++ b/tests/ai-training.test.mjs
+@@ -80,7 +80,7 @@ test('oversize JSON and unsupported extra fields rejected',()=>{const r=request(
+ test('choice mode defaults to actual configured choice range; prompt carries per-word count',()=>{
+   const r=makeAIRequest(words,{language:'de',type:'gap',parts:[],period:'all',count:3,requestId:'r',choiceMin:4,choiceMax:10},now,()=>0.99);
+   assert.equal(r.answerMode,'standard');assert.ok(r.words.every(w=>w.mechanic==='standard' && w.choiceCount===10));
+-  assert.match(buildAIPrompt(r),/choiceCount is the total number of displayed options/);assert.equal(parse(r)[0].distractors.length,9);
++  assert.match(buildAIPrompt(r),/the number of answer options specified by that word's choiceCount/);assert.doesNotMatch(buildAIPrompt(r),/choiceCount is the total number of displayed options/);assert.equal(parse(r)[0].distractors.length,9);
+ });
+ test('tiles, typed and mixed modes are planned before prompting',()=>{
+   for(const mode of ['tiles','typed','mixed']){const r=request('gap',words,'de',mode);const qs=parse(r);assert.equal(r.answerMode,mode);assert.ok(qs.every(q=>q.mechanic==='standard'?q.distractors.length===3:q.distractors.length===0));
+diff --git a/tests/training-prompt-architecture.test.mjs b/tests/training-prompt-architecture.test.mjs
+index bc25efa..4bc5550 100644
+--- a/tests/training-prompt-architecture.test.mjs
++++ b/tests/training-prompt-architecture.test.mjs
+@@ -128,11 +128,12 @@ test('mechanic blocks contain their own input selector and JSON, in the producti
+       const payload = JSON.parse(reviewSections(splitTrainingPrompt(prompt)).find(s => s.id === 'INPUT DATA').blocks.find(b => b.sample).text);
+       assert.ok(payload.words.some(word => word.mechanic === mechanic));
+       assert.equal(payload.words.length, request.words.length);
+-      if (mechanic !== 'typed') {
++      if (mechanic === 'tiles') {
+         const output = instruction(nodes.get(mechanic), 'OUTPUT FORMAT', 'Output');
+-        assert.equal(reference(output, 'Output').questions[0].mechanic, mechanic === 'standard' ? undefined : mechanic);
+-        if (mechanic === 'standard') assert.doesNotMatch(output.text, /words\[\]\.mechanic/);
++        assert.equal(reference(output, 'Output').questions[0].mechanic, mechanic);
+         assert.ok(prompt.includes(output.text));
++      } else if (mechanic === 'standard') {
++        assert.ok(!nodes.get(mechanic).blocks.some(block => block.section === 'OUTPUT FORMAT'));
+       }
+     }
+     for (const questionType of ['gap', 'definition']) {

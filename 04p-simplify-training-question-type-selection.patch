@@ -1,0 +1,147 @@
+diff --git a/src/services/aiPrompts.js b/src/services/aiPrompts.js
+index dd44e81..c65412e 100644
+--- a/src/services/aiPrompts.js
++++ b/src/services/aiPrompts.js
+@@ -86,6 +86,7 @@ function outputFormat(request, types, mechanics) {
+   return [
+     responseContract("Return exactly one JSON object with the following keys, no prose and no Markdown fences. Use format, version, requestId, type and answerMode exactly as shown in the output example. Copy language exactly. For each input word, copy words[].id to questions[].wordId and words[].mechanic to questions[].mechanic. Each selected wordId must occur exactly once. No additional keys."),
+     responseContract(request.type === 'mixed' ? outputReference('Include questions[].questionType for each exercise, using a value from allowedQuestionTypes. The top-level type remains mixed.', { questions: [{ questionType: '<selected question type>' }] }) : ''),
++    responseContract(request.words.some(word => word.questionType) ? inputReference('Assigned words[].questionType values take precedence over random selection. Preserve them in questions[].questionType.', { words: [{ questionType: '<assigned question type>' }] }) : ''),
+     responseContract('Prompts must be nonempty and at most 4000 characters. All answers, alternatives and distractors must be nonempty and at most 300 characters each. Use expectedAnswer for the selected target answer. Put acceptable alternative answers in acceptedAlternatives (up to 10 entries; use [] if none).'),
+     responseContract('explanation: a string of at most 4000 characters containing the additional feedback described above. Use an empty string if no additional feedback is useful.'),
+     ...types.map(type => fragment(type, QUESTION_TYPES[type].outputRequirements)),
+@@ -119,15 +120,10 @@ export function exercisePromptSections(request) {
+   const mixed = request.type === 'mixed';
+   const types = allowedTrainingQuestionTypes(request);
+   const mechanics = Object.keys(ANSWER_MECHANICS).filter(mechanic => request.words.some(word => word.mechanic === mechanic));
+-  const hasAssigned = request.words.some(word => word.questionType);
+-  const hasUnassigned = request.words.some(word => !word.questionType);
+   const questionType = [
+-    ...(mixed && hasUnassigned && types.length > 1 ? [base(inputReference(hasAssigned
+-      ? 'For words without words[].questionType, randomly choose from the allowedQuestionTypes array in the JSON input.'
+-      : 'Randomly choose a question type for each word from the allowedQuestionTypes array in the JSON input.', {
+-        allowedQuestionTypes: ['<question type 1>', '<question type 2>'],
+-        ...(hasAssigned ? { words: [{ questionType: '<assigned question type>' }] } : {})
+-      }))] : []),
++    base(inputReference('Randomly choose a question type for each word from the allowedQuestionTypes array in the JSON input.', {
++      allowedQuestionTypes: ['<question type>']
++    })),
+     ...types.map(type => fragment(type, QUESTION_TYPES[type].instructions))
+   ];
+   return [
+diff --git a/src/services/trainingPromptModules.js b/src/services/trainingPromptModules.js
+index d469152..4829e83 100644
+--- a/src/services/trainingPromptModules.js
++++ b/src/services/trainingPromptModules.js
+@@ -1,16 +1,13 @@
+ import { inputReference, outputReference } from './trainingPromptReferences.js';
+ import { MAX_SVG_CHARS } from './svgIllustration.js';
+ 
+-// A module owns its instructions, input selector/example, and any specialized
++// A module owns its instructions and any specialized
+ // answer/output rules. The composer only selects modules; the explorer reads
+ // the same modules through the composer. No separate UI example registry.
+ function questionModule(id, { label, title, name, task, answerRequirements, outputRequirements }) {
+-  const selector = `When words[].questionType is "${id}", or "${id}" is selected from allowedQuestionTypes for a word without an assigned type (including when it is the only allowed value),`;
+   return [id, Object.freeze({
+     label, title,
+-    instructions: inputReference(`${name} (${id}): ${selector} ${task}`, {
+-      allowedQuestionTypes: [id], words: [{ questionType: id }]
+-    }),
++    instructions: `${name} (${id}): ${task[0].toUpperCase()}${task.slice(1)}`,
+     answerRequirements,
+     ...(outputRequirements ? { outputRequirements } : {})
+   })];
+diff --git a/tests/ai-training.test.mjs b/tests/ai-training.test.mjs
+index 2a15e54..0f97b12 100644
+--- a/tests/ai-training.test.mjs
++++ b/tests/ai-training.test.mjs
+@@ -494,8 +494,9 @@ test('allowed question types reject invalid configuration and preserve assigned
+   const mixed = request('mixed');
+   mixed.words[0].questionType = 'definition';
+   const p = buildAIPrompt(mixed);
+-  assert.match(p, /When words\[\]\.questionType is "definition"/);
+-  assert.match(p, /For words without words\[\]\.questionType, randomly choose from the allowedQuestionTypes array/);
++  assert.match(p, /Assigned words\[\]\.questionType values take precedence over random selection/);
++  assert.match(p, /Randomly choose a question type for each word from the allowedQuestionTypes array in the JSON input/);
++  assert.doesNotMatch(p, /When words\[\]\.questionType is|For words without words\[\]\.questionType/);
+   assert.doesNotMatch(p, /Use the specified question type for each/);
+   assert.equal(parse(mixed)[0].questionType, 'definition');
+   const wrong = response(mixed);
+diff --git a/tests/training-prompt-architecture.test.mjs b/tests/training-prompt-architecture.test.mjs
+index d939dd9..960f051 100644
+--- a/tests/training-prompt-architecture.test.mjs
++++ b/tests/training-prompt-architecture.test.mjs
+@@ -77,7 +77,7 @@ test('question clarity rules belong to their question type, not the shared base'
+   }
+ });
+ 
+-test('random type selection belongs only to mixed AI training, not fixed or assigned types', () => {
++test('generic type selection is shared by all training, with assigned types taking precedence', () => {
+   const randomRule = 'Randomly choose a question type for each word from the allowedQuestionTypes array in the JSON input.';
+   const assignedRule = 'Use the specified question type for each exercise.';
+   for (const language of ['en', 'de']) {
+@@ -90,7 +90,8 @@ test('random type selection belongs only to mixed AI training, not fixed or assi
+         ['gold:written', false, true]
+       ]) {
+         const { prompt, request } = createTrainingPurposePreview(id, language, presets);
+-        assert.equal(prompt.includes(randomRule), random, id);
++        assert.equal(prompt.split(randomRule).length - 1, 1, id);
++        assert.equal(prompt.includes('Assigned words[].questionType values take precedence over random selection.'), assigned, id);
+         assert.ok(!prompt.includes(assignedRule), id);
+         assert.doesNotMatch(prompt, /most suitable question type|approximately balanced mix|including within each answer mechanic/);
+         if (random) assert.ok(request.words.every(word => !Object.hasOwn(word, 'questionType')));
+@@ -135,13 +136,12 @@ test('mechanic blocks contain their own input selector and JSON, in the producti
+       }
+     }
+     for (const questionType of ['gap', 'definition']) {
+-      const block = instruction(nodes.get(questionType), 'QUESTION TYPE');
+-      assert.deepEqual(reference(block), { allowedQuestionTypes: [questionType], words: [{ questionType }] });
+-      assert.match(block.text, /words\[\]\.questionType/);
+-      assert.match(block.text, /allowedQuestionTypes/);
++      const block = nodes.get(questionType).blocks.find(block => block.section === 'QUESTION TYPE');
++      assert.ok(block);
++      assert.doesNotMatch(block.text, /words\[\]\.questionType|allowedQuestionTypes/);
+     }
+     const mixed = instruction(nodes.get('base:QUESTION TYPE'), 'QUESTION TYPE');
+-    assert.deepEqual(reference(mixed), { allowedQuestionTypes: ['<question type 1>', '<question type 2>'] });
++    assert.deepEqual(reference(mixed), { allowedQuestionTypes: ['<question type>'] });
+     const meaning = instruction(nodes.get('base:WORD MEANING & USAGE'), 'WORD MEANING & USAGE');
+     assert.ok(Object.hasOwn(reference(meaning).words[0], 'intendedMeaning'));
+     assert.match(meaning.text, /words\[\]\.intendedMeaning/);
+@@ -208,7 +208,7 @@ test('AI input omits internal headers, but output metadata remains exact across
+ test('all base JSON references are generic placeholders, while specialized modules and real data retain concrete values', () => {
+   const expected = new Map([
+     ['ROLE & LANGUAGE', [{ words: [{ term: '<target word>' }] }, { language: '<study language code>' }]],
+-    ['QUESTION TYPE', [{ allowedQuestionTypes: ['<question type 1>', '<question type 2>'] }]],
++    ['QUESTION TYPE', [{ allowedQuestionTypes: ['<question type>'] }]],
+     ['WORD MEANING & USAGE', [{ words: [{ term: '<target word>', partOfSpeech: '<part of speech>', intendedMeaning: '<learner context>' }] }]],
+     ['QUESTION REQUIREMENTS', [{ questions: [{ prompt: '<question>', explanation: '<feedback>' }] }]],
+     ['ANSWER REQUIREMENTS', [{ questions: [{ expectedAnswer: '<answer>' }] }]],
+@@ -237,10 +237,9 @@ test('all base JSON references are generic placeholders, while specialized modul
+     const partial = { ...request, words: request.words.map((word, i) => i === 0 ? { ...word, questionType: 'definition' } : word) };
+     const section = exercisePromptSections(partial).find(section => section.title.startsWith('QUESTION TYPE'));
+     const partialRule = section.fragments.find(fragment => fragment.module === 'base');
+-    assert.deepEqual(reference(partialRule), {
+-      allowedQuestionTypes: ['<question type 1>', '<question type 2>'], words: [{ questionType: '<assigned question type>' }]
+-    });
+-    assert.match(partialRule.text, /For words without words\[\]\.questionType/);
++    assert.deepEqual(reference(partialRule), { allowedQuestionTypes: ['<question type>'] });
++    assert.equal(partialRule.text, instruction(base.find(node => node.id === 'base:QUESTION TYPE'), 'QUESTION TYPE').text);
++    assert.match(buildAIPrompt(partial), /Assigned words\[\]\.questionType values take precedence over random selection/);
+     const actual = JSON.parse(splitTrainingPrompt(buildAIPrompt(partial)).find(section => section.id === 'INPUT DATA').body);
+     assert.equal(actual.words[0].questionType, 'definition');
+     assert.ok(actual.words.slice(1).every(word => !Object.hasOwn(word, 'questionType')));
+diff --git a/tests/visual-clue-prompt.test.mjs b/tests/visual-clue-prompt.test.mjs
+index 7b265e3..ab6986f 100644
+--- a/tests/visual-clue-prompt.test.mjs
++++ b/tests/visual-clue-prompt.test.mjs
+@@ -11,7 +11,7 @@ const module = QUESTION_TYPES.illustration;
+ 
+ test('Visual Clue retains the reviewed specialized prompt and is an actual generation recipe', () => {
+   assert.equal(module.label, 'Visual Clue');
+-  assert.deepEqual(reference(module.instructions), { allowedQuestionTypes: ['illustration'], words: [{ questionType: 'illustration' }] });
++  assert.doesNotMatch(module.instructions, /words\[\]\.questionType|allowedQuestionTypes/);
+   assert.deepEqual(reference(module.outputRequirements), { questions: [{ questionType: 'illustration', prompt: '<neutral learner instruction>', svg: '<complete SVG markup>' }] });
+   assert.match(module.instructions, /requires the learner to infer the answer/);
+   assert.deepEqual(trainingPurposePicker(TRAINING_PROMPT_KINDS, 'illustration').variants, []);

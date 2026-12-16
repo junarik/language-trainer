@@ -115,6 +115,13 @@ export default function AIPrompts() {
     setTrainingView('preview');
   }
 
+  function openTrainingOutputExample(purpose) {
+    if (!purpose) return;
+    setTrainingPreviewTarget(purpose);
+    setTrainingPreviewSection('output-example-link');
+    setTrainingView('preview');
+  }
+
   function toggleReviewed(text) {
     setReviewed(previous => {
       const next = new Set(previous);
@@ -172,7 +179,7 @@ export default function AIPrompts() {
       </div>}
       {active && familyId === 'training' && trainingView === 'architecture' && <TrainingPromptArchitecture
         language={language} onLanguageChange={setLanguage} presets={writtenType === 'saved' ? presets : { ...presets, written: { ...presets.written, type: writtenType } }}
-        selected={architectureModule} onSelect={setArchitectureModule} onOpenInputData={openTrainingInputData}
+        selected={architectureModule} onSelect={setArchitectureModule} onOpenInputData={openTrainingInputData} onOpenOutputExample={openTrainingOutputExample}
         reviewed={reviewed} onToggleReviewed={toggleReviewed} hideReviewed={hideReviewed} onHideReviewedChange={setHideReviewed}
       />}
       {active && (familyId !== 'training' || trainingView === 'preview') && <PromptExplorer key={familyId}

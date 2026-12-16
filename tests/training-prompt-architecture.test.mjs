@@ -7,7 +7,7 @@ import { makeAIRequest } from '../src/services/aiTraining.js';
 import { readFileSync } from 'node:fs';
 import { promptPurposes, reviewProgress, reviewSections } from '../src/services/promptReview.js';
 
-test('architecture covers reusable live instructions, excluding assembled response contracts and illustrative JSON', () => {
+test('architecture covers reusable live instructions, including response instructions but excluding standalone JSON samples', () => {
   for (const language of ['en', 'de']) {
     const nodes = createTrainingPromptArchitecture(language).flatMap(group => group.items);
     const actual = new Set(nodes.filter(node => !node.draft).flatMap(node => node.blocks.map(block => block.text)));
@@ -17,18 +17,35 @@ test('architecture covers reusable live instructions, excluding assembled respon
       for (const section of reviewSections(splitTrainingPrompt(preview.prompt))) {
         for (const block of section.blocks) {
           if (block.sample) continue;
-          // Exercise response contracts are reviewed in the assembled view only.
-          if (preview.request && section.id === 'OUTPUT FORMAT' && !block.text.startsWith('For multiple-choice questions,') && !block.text.startsWith('For tiles (assemble the answer),')) continue;
           expected.add(block.text);
         }
       }
     }
     assert.deepEqual(actual, expected);
-    assert.ok(!nodes.some(node => ['base:INPUT DATA', 'base:OUTPUT FORMAT'].includes(node.id)));
-    assert.ok(nodes.filter(node => node.id.startsWith('base:')).every(node => node.blocks.every(block => block.section !== 'OUTPUT FORMAT')));
+    assert.ok(!nodes.some(node => node.id === 'base:INPUT DATA'));
+    assert.ok(nodes.some(node => node.id === 'base:OUTPUT FORMAT'));
+    assert.deepEqual(createTrainingPromptArchitecture(language)[0].subgroups.map(group => group.label), ['General Instructions', 'Input JSON', 'Output JSON']);
     assert.ok(nodes.every(node => node.blocks.length > 0));
     for (const node of nodes) assert.equal(new Set(node.blocks.map(block => block.text)).size, node.blocks.length);
     assert.deepEqual(nodes.filter(node => ['standard', 'tiles', 'typed'].includes(node.id)).map(node => node.id), ['standard', 'tiles', 'typed']);
+  }
+});
+
+test('base subgroups separate general rules, input interpretation and output instructions', () => {
+  for (const language of ['en', 'de']) {
+    const base = createTrainingPromptArchitecture(language)[0];
+    const [general, input, output] = base.subgroups;
+    assert.deepEqual(base.items.map(node => node.id), base.subgroups.flatMap(group => group.items.map(node => node.id)));
+    assert.equal(new Set(base.items.map(node => node.id)).size, base.items.length);
+    const text = group => group.items.flatMap(node => node.blocks.map(block => block.text)).join('\n');
+    assert.doesNotMatch(text(general), /(?:Input|Output) JSON example|words\[\]|questions\[\]/);
+    assert.match(text(input), /Randomly choose a question type for each word from the allowedQuestionTypes array/);
+    assert.match(text(input), /Randomly choose an answer type for each word from the allowedAnswers array/);
+    assert.match(text(input), /Assigned words\[\]\.questionType values take precedence/);
+    assert.doesNotMatch(text(input), /Output JSON example/);
+    assert.match(text(output), /Return exactly one JSON object/);
+    assert.match(text(output), /questions\[\]\.expectedAnswer/);
+    assert.doesNotMatch(text(output), /Input JSON example|Randomly choose/);
   }
 });
 
@@ -77,7 +94,7 @@ test('question clarity rules belong to their question type, not the shared base'
   }
 });
 
-test('random type selection belongs only to mixed AI training, not fixed or assigned types', () => {
+test('generic type selection is shared by all training, with assigned types taking precedence', () => {
   const randomRule = 'Randomly choose a question type for each word from the allowedQuestionTypes array in the JSON input.';
   const assignedRule = 'Use the specified question type for each exercise.';
   for (const language of ['en', 'de']) {
@@ -90,7 +107,8 @@ test('random type selection belongs only to mixed AI training, not fixed or assi
         ['gold:written', false, true]
       ]) {
         const { prompt, request } = createTrainingPurposePreview(id, language, presets);
-        assert.equal(prompt.includes(randomRule), random, id);
+        assert.equal(prompt.split(randomRule).length - 1, 1, id);
+        assert.equal(prompt.includes('Assigned words[].questionType values take precedence over random selection.'), assigned, id);
         assert.ok(!prompt.includes(assignedRule), id);
         assert.doesNotMatch(prompt, /most suitable question type|approximately balanced mix|including within each answer mechanic/);
         if (random) assert.ok(request.words.every(word => !Object.hasOwn(word, 'questionType')));
@@ -114,38 +132,36 @@ function instruction(node, section, direction = 'Input') {
   return block;
 }
 
-test('mechanic blocks contain their own input selector and JSON, in the production prompt', () => {
+test('mechanic blocks contain generation instructions without input assignments', () => {
   for (const language of ['en', 'de']) for (const type of ['gap', 'definition', 'mixed']) {
     const presets = { new: {}, written: { type } };
     const nodes = new Map(createTrainingPromptArchitecture(language, presets).flatMap(group => group.items).map(node => [node.id, node]));
     for (const [mechanic, purpose] of [['standard', 'standard'], ['tiles', 'standard'], ['typed', 'written']]) {
-      const block = instruction(nodes.get(mechanic), 'ANSWER MECHANICS');
-      const expected = { words: [{ mechanic, ...(mechanic === 'standard' ? { choiceCount: 4 } : {}) }] };
-      assert.deepEqual(reference(block), expected);
-      assert.ok(block.text.includes('words[].mechanic'));
+      const block = nodes.get(mechanic).blocks.find(block => block.section === 'ANSWER MECHANICS');
+      assert.ok(block);
+      if (mechanic === 'standard') assert.match(block.text, /choiceCount/);
+      assert.doesNotMatch(block.text, /words\[\]\.mechanic/);
       const { prompt, request } = createTrainingPurposePreview(purpose, language, presets);
       assert.ok(prompt.includes(block.text));
       const payload = JSON.parse(reviewSections(splitTrainingPrompt(prompt)).find(s => s.id === 'INPUT DATA').blocks.find(b => b.sample).text);
-      assert.ok(payload.words.some(word => word.mechanic === mechanic));
+      assert.ok(payload.allowedAnswers.includes(mechanic));
       assert.equal(payload.words.length, request.words.length);
-      if (mechanic !== 'typed') {
+      if (mechanic === 'tiles') {
         const output = instruction(nodes.get(mechanic), 'OUTPUT FORMAT', 'Output');
         assert.equal(reference(output, 'Output').questions[0].mechanic, mechanic);
         assert.ok(prompt.includes(output.text));
+      } else if (mechanic === 'standard') {
+        assert.ok(!nodes.get(mechanic).blocks.some(block => block.section === 'OUTPUT FORMAT'));
       }
     }
     for (const questionType of ['gap', 'definition']) {
-      const block = instruction(nodes.get(questionType), 'QUESTION TYPE');
-      assert.deepEqual(reference(block), { allowedQuestionTypes: [questionType], words: [{ questionType }] });
-      assert.match(block.text, /words\[\]\.questionType/);
-      assert.match(block.text, /allowedQuestionTypes/);
+      const block = nodes.get(questionType).blocks.find(block => block.section === 'QUESTION TYPE');
+      assert.ok(block);
+      assert.doesNotMatch(block.text, /words\[\]\.questionType|allowedQuestionTypes/);
     }
-    const mixed = instruction(nodes.get('base:QUESTION TYPE'), 'QUESTION TYPE');
-    assert.deepEqual(reference(mixed), { allowedQuestionTypes: ['<question type 1>', '<question type 2>'] });
-    const meaning = instruction(nodes.get('base:WORD MEANING & USAGE'), 'WORD MEANING & USAGE');
-    assert.ok(Object.hasOwn(reference(meaning).words[0], 'intendedMeaning'));
-    assert.match(meaning.text, /words\[\]\.intendedMeaning/);
-    assert.equal(reference(instruction(nodes.get('base:ANSWER MECHANICS'), 'ANSWER MECHANICS')).words[0].mechanic, '<assigned mechanic>');
+    assert.match(nodes.get('base:QUESTION TYPE SELECTION').blocks[0].text, /allowedQuestionTypes/);
+    assert.match(nodes.get('base:WORD PROPERTIES').blocks[0].text, /words\[\]\.intendedMeaning/);
+    assert.match(nodes.get('base:ANSWER TYPE SELECTION').blocks[0].text, /allowedAnswers/);
     assert.ok(nodes.get('gold').blocks.some(block => block.text.includes('words[].id') && Array.isArray(reference(block))));
     assert.ok(!nodes.has('regenerate'));
     assert.ok(nodes.get('word-followup').blocks.some(block => block.text.includes('exercise.term') && reference(block).conversation[0].role === 'user'));
@@ -154,21 +170,22 @@ test('mechanic blocks contain their own input selector and JSON, in the producti
   }
 });
 
-test('mechanic modules are included by the actual per-word assignment, not a redundant mixed-mode setting', () => {
+test('mechanic modules are included by allowed answers even for a single word', () => {
   const options = { language: 'en', type: 'mixed', answerMode: 'mixed', period: 'all', count: 1, requestId: 'one-word', choiceMin: 7, choiceMax: 7 };
   for (const random of [() => 0, () => .99]) {
     const request = makeAIRequest([{ id: 'real-id', term: 'real-vocabulary' }], options, new Date(), random);
-    const mechanic = request.words[0].mechanic;
+    const mechanic = 'standard';
     const other = mechanic === 'tiles' ? 'standard' : 'tiles';
     const fragments = exercisePromptSections(request).flatMap(section => section.fragments);
     assert.ok(fragments.some(fragment => fragment.module === mechanic));
-    assert.ok(!fragments.some(fragment => fragment.module === other));
+    assert.ok(fragments.some(fragment => fragment.module === other));
     const prompt = buildAIPrompt(request);
     const data = JSON.parse(reviewSections(splitTrainingPrompt(prompt)).find(s => s.id === 'INPUT DATA').blocks.find(b => b.sample).text);
     assert.equal(data.words.length, 1);
     assert.equal(data.words[0].term, 'real-vocabulary');
-    assert.equal(data.words[0].mechanic, mechanic);
-    assert.equal(data.words[0].choiceCount, mechanic === 'standard' ? 7 : 0);
+    assert.ok(!Object.hasOwn(data.words[0], 'mechanic'));
+    assert.deepEqual(data.allowedAnswers, ['standard', 'tiles']);
+    assert.equal(data.words[0].choiceCount, 7);
     if (mechanic === 'standard') assert.match(prompt, /the number of answer options specified by that word's choiceCount/);
   }
 });
@@ -194,9 +211,9 @@ test('AI input omits internal headers, but output metadata remains exact across 
       const sections = reviewSections(splitTrainingPrompt(prompt));
       const sample = section => JSON.parse(sections.find(s => s.id === section).blocks.find(b => b.sample).text);
       const input = sample('INPUT DATA');
-      assert.deepEqual(Object.keys(input), ['language', 'allowedQuestionTypes', 'words']);
+      assert.deepEqual(Object.keys(input), ['language', 'allowedQuestionTypes', 'allowedAnswers', 'words']);
       assert.equal(input.language, request.language);
-      assert.deepEqual(input.words.map(w => w.mechanic), request.words.map(w => w.mechanic));
+      assert.deepEqual(input.allowedAnswers, request.allowedAnswers);
       const output = sample('OUTPUT FORMAT');
       assert.equal(output.format, 'language-trainer-ai-exercises');
       for (const key of ['version', 'requestId', 'language', 'type', 'answerMode']) assert.equal(output[key], request[key]);
@@ -207,12 +224,10 @@ test('AI input omits internal headers, but output metadata remains exact across 
 
 test('all base JSON references are generic placeholders, while specialized modules and real data retain concrete values', () => {
   const expected = new Map([
-    ['ROLE & LANGUAGE', [{ words: [{ term: '<target word>' }] }, { language: '<study language code>' }]],
-    ['QUESTION TYPE', [{ allowedQuestionTypes: ['<question type 1>', '<question type 2>'] }]],
-    ['WORD MEANING & USAGE', [{ words: [{ term: '<target word>', partOfSpeech: '<part of speech>', intendedMeaning: '<learner context>' }] }]],
+    ['INPUT STRUCTURE', [{ language: '<study language code>', allowedQuestionTypes: ['<question type>'], allowedAnswers: ['<answer type>'], words: [{ id: '<word id>', term: '<target word>', partOfSpeech: '<part of speech>', intendedMeaning: '<learner context>', choiceCount: 4 }] }]],
     ['QUESTION REQUIREMENTS', [{ questions: [{ prompt: '<question>', explanation: '<feedback>' }] }]],
     ['ANSWER REQUIREMENTS', [{ questions: [{ expectedAnswer: '<answer>' }] }]],
-    ['ANSWER MECHANICS', [{ words: [{ mechanic: '<assigned mechanic>' }] }]]
+    ['OUTPUT FORMAT', [{ questions: [{ questionType: '<selected question type>' }] }]]
   ]);
   const genericTexts = [];
   for (const language of ['en', 'de']) {
@@ -230,17 +245,16 @@ test('all base JSON references are generic placeholders, while specialized modul
     assert.equal(data.language, language);
     assert.deepEqual(data.allowedQuestionTypes, request.allowedQuestionTypes);
     assert.deepEqual(data.words, request.words.map(({ id, term, partOfSpeech, intendedMeaning, mechanic, choiceCount }) => ({
-      id, term, ...(partOfSpeech ? { partOfSpeech } : {}), ...(intendedMeaning ? { intendedMeaning } : {}), mechanic, choiceCount
+      id, term, ...(partOfSpeech ? { partOfSpeech } : {}), ...(intendedMeaning ? { intendedMeaning } : {}), choiceCount
     })));
 
     // A real request can also contain assigned and unassigned words together.
     const partial = { ...request, words: request.words.map((word, i) => i === 0 ? { ...word, questionType: 'definition' } : word) };
-    const section = exercisePromptSections(partial).find(section => section.title.startsWith('QUESTION TYPE'));
+    const section = exercisePromptSections(partial).find(section => section.title === 'QUESTION TYPE SELECTION');
     const partialRule = section.fragments.find(fragment => fragment.module === 'base');
-    assert.deepEqual(reference(partialRule), {
-      allowedQuestionTypes: ['<question type 1>', '<question type 2>'], words: [{ questionType: '<assigned question type>' }]
-    });
-    assert.match(partialRule.text, /For words without words\[\]\.questionType/);
+    assert.match(partialRule.text, /allowedQuestionTypes/);
+    assert.equal(partialRule.text, base.find(node => node.id === 'base:QUESTION TYPE SELECTION').blocks[0].text);
+    assert.match(buildAIPrompt(partial), /Assigned words\[\]\.questionType values take precedence over random selection/);
     const actual = JSON.parse(splitTrainingPrompt(buildAIPrompt(partial)).find(section => section.id === 'INPUT DATA').body);
     assert.equal(actual.words[0].questionType, 'definition');
     assert.ok(actual.words.slice(1).every(word => !Object.hasOwn(word, 'questionType')));
@@ -289,14 +303,16 @@ test('output example hyperlinks point to the existing complete response example 
       assert.deepEqual(Object.keys(json), ['format', 'version', 'requestId', 'language', 'type', 'answerMode', 'questions']);
       assert.equal(json.requestId, request.requestId);
       assert.equal(json.questions[0].wordId, request.words[0].id);
-      assert.equal(json.questions[0].mechanic, request.words[0].mechanic);
-      assert.equal(Object.hasOwn(json.questions[0], 'tiles'), request.words[0].mechanic === 'tiles');
+      assert.equal(json.questions[0].mechanic, request.allowedAnswers[0]);
+      assert.equal(Object.hasOwn(json.questions[0], 'tiles'), request.allowedAnswers[0] === 'tiles');
     }
   }
   const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
   assert.match(read('src/components/prompts/PromptInstructionText.jsx'), /#training-prompt-output-example/);
-  assert.doesNotMatch(read('src/components/prompts/TrainingPromptArchitecture.jsx'), /base:OUTPUT FORMAT|onOpenOutputExample/);
-  assert.match(read('src/components/prompts/TrainingPromptArchitecture.jsx'), /complete response format is in Prompts to AI/);
+  assert.match(read('src/components/prompts/TrainingPromptArchitecture.jsx'), /onOpenOutputExample\(block.purposes\[0\]\)/);
+  assert.match(read('src/pages/AIPrompts.jsx'), /setTrainingPreviewSection\('output-example-link'\)/);
+  assert.match(read('src/components/prompts/TrainingFullPrompt.jsx'), /initialSection === 'output-example-link'\) jumpTo\(outputExample\)/);
+  assert.match(read('src/components/prompts/TrainingPromptArchitecture.jsx'), /Complete configuration-specific JSON examples are in Prompts to AI/);
   const reader = read('src/components/prompts/TrainingFullPrompt.jsx');
   assert.match(reader, /id: 'training-prompt-output-example', ref: outputExample/);
   assert.match(reader, /onClick=\{\(\) => jumpTo\(outputExample\)\}/);

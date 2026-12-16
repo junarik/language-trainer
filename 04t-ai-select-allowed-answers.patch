@@ -1,0 +1,649 @@
+diff --git a/server/chatgpt/visualClue.js b/server/chatgpt/visualClue.js
+index 632428a..6efcff1 100644
+--- a/server/chatgpt/visualClue.js
++++ b/server/chatgpt/visualClue.js
+@@ -8,10 +8,11 @@ export function validateVisualRequest(request, id) {
+   if (!request || request.requestId !== id || request.type !== 'illustration' || request.answerMode !== 'standard' ||
+       !['en','de'].includes(request.language) || request.format !== 'language-trainer-ai-request' || request.version !== 2 ||
+       !Array.isArray(request.allowedQuestionTypes) || request.allowedQuestionTypes.length !== 1 || request.allowedQuestionTypes[0] !== 'illustration' ||
++      (request.allowedAnswers !== undefined && (!Array.isArray(request.allowedAnswers) || request.allowedAnswers.length !== 1 || request.allowedAnswers[0] !== 'standard')) ||
+       !Array.isArray(request.words) || !request.words.length || request.words.length > AI_MAX_WORDS ||
+       new Set(request.words.map(w => w?.id)).size !== request.words.length ||
+       request.words.some(w => !w || typeof w.id !== 'string' || !w.id || typeof w.term !== 'string' || !w.term.trim() || w.term.length > 300 ||
+-        w.mechanic !== 'standard' || w.choiceCount !== 4 || (w.questionType !== undefined && w.questionType !== 'illustration'))) throw new ConnectionError('invalid_request');
++        (w.mechanic !== undefined && w.mechanic !== 'standard') || w.choiceCount !== 4 || (w.questionType !== undefined && w.questionType !== 'illustration'))) throw new ConnectionError('invalid_request');
+   return request;
+ }
+ export async function generateVisualClue(request, model, profileId, signal, { generateText }) {
+diff --git a/src/services/aiPrompts.js b/src/services/aiPrompts.js
+index c65412e..ef2e8b8 100644
+--- a/src/services/aiPrompts.js
++++ b/src/services/aiPrompts.js
+@@ -32,6 +32,18 @@ export function allowedTrainingQuestionTypes({ type, allowedQuestionTypes, words
+   return [...types];
+ }
+ 
++// New requests expose the allowed mechanics; legacy requests retain assignments.
++export function allowedTrainingAnswers(request) {
++  const expected = request.answerMode === 'mixed' ? ['standard', 'tiles'] : [request.answerMode];
++  const allowed = request.allowedAnswers === undefined ? expected : request.allowedAnswers;
++  if (!Array.isArray(allowed) || !allowed.length || new Set(allowed).size !== allowed.length ||
++      allowed.some(mode => !Object.hasOwn(ANSWER_MECHANICS, mode) || !expected.includes(mode)) ||
++      request.words.some(word => word.mechanic !== undefined && !allowed.includes(word.mechanic))) {
++    throw new RangeError('Invalid allowed answers.');
++  }
++  return [...allowed];
++}
++
+ // [WORD MEANING & USAGE]
+ const WORD_MEANING_USAGE = inputReference(`Use the meaning specified by the learner. Otherwise, prioritize the most common and practically useful meaning of the word or expression. The target is words[].term; words[].intendedMeaning is optional learner-supplied meaning or context. Consider words[].partOfSpeech when supplied.`, { words: [{ term: '<target word>', partOfSpeech: '<part of speech>', intendedMeaning: '<learner context>' }] }) + `
+ 
+@@ -56,13 +68,14 @@ function answerRequirements(request, types) {
+ 
+ // [ANSWER MECHANICS]
+ function answerMechanics(mechanics) {
+-  return [base(inputReference('Follow the assigned answer mechanic for each word, specified by words[].mechanic.', { words: [{ mechanic: '<assigned mechanic>' }] })), ...mechanics.map(mode => fragment(mode, ANSWER_MECHANICS[mode].instructions))];
++  return [base(inputReference('Randomly choose an answer type for each word from the allowedAnswers array in the JSON input.', { allowedAnswers: ['<answer type>'] })), ...mechanics.map(mode => fragment(mode, ANSWER_MECHANICS[mode].instructions))];
+ }
+ 
+ // [OUTPUT FORMAT] -- assembled response contract, not a reusable base block.
+ const responseContract = text => fragment('response-contract', text);
+ function outputFormat(request, types, mechanics) {
+   const first = request.words[0];
++  const exampleMechanic = first.mechanic ?? mechanics[0];
+   const example = {
+     format: 'language-trainer-ai-exercises',
+     version: 2,
+@@ -72,19 +85,20 @@ function outputFormat(request, types, mechanics) {
+     answerMode: request.answerMode,
+     questions: [{
+       wordId: first.id,
+-      mechanic: first.mechanic,
++      mechanic: exampleMechanic,
+       prompt: '...',
+       expectedAnswer: '...',
+       acceptedAlternatives: [],
+-      distractors: Array.from({ length: Math.max(0, first.choiceCount - 1) }, (_, i) => `incorrect option ${i + 1}`),
++      distractors: Array.from({ length: exampleMechanic === 'standard' ? first.choiceCount - 1 : 0 }, (_, i) => `incorrect option ${i + 1}`),
+       explanation: '...',
+       ...(request.type === 'mixed' ? { questionType: first.questionType || types[0] } : {}),
+       ...(request.type === 'illustration' ? { questionType: 'illustration', svg: '<complete SVG markup>' } : {}),
+-      ...(first.mechanic === 'tiles' ? { tiles: { parts: ['...', '...'], extras: [], separator: '' } } : {})
++      ...(exampleMechanic === 'tiles' ? { tiles: { parts: ['...', '...'], extras: [], separator: '' } } : {})
+     }]
+   };
+   return [
+-    responseContract("Return exactly one JSON object with the following keys, no prose and no Markdown fences. Use format, version, requestId, type and answerMode exactly as shown in the output example. Copy language exactly. For each input word, copy words[].id to questions[].wordId and words[].mechanic to questions[].mechanic. Each selected wordId must occur exactly once. No additional keys."),
++    responseContract("Return exactly one JSON object with the following keys, no prose and no Markdown fences. Use format, version, requestId, type and answerMode exactly as shown in the output example. Copy language exactly. For each input word, copy words[].id to questions[].wordId and put the selected answer type in questions[].mechanic. Each selected wordId must occur exactly once. No additional keys."),
++    responseContract(request.words.some(word => word.mechanic !== undefined) ? 'Preserve any assigned words[].mechanic values in questions[].mechanic.' : ''),
+     responseContract(request.type === 'mixed' ? outputReference('Include questions[].questionType for each exercise, using a value from allowedQuestionTypes. The top-level type remains mixed.', { questions: [{ questionType: '<selected question type>' }] }) : ''),
+     responseContract(request.words.some(word => word.questionType) ? inputReference('Assigned words[].questionType values take precedence over random selection. Preserve them in questions[].questionType.', { words: [{ questionType: '<assigned question type>' }] }) : ''),
+     responseContract('Prompts must be nonempty and at most 4000 characters. All answers, alternatives and distractors must be nonempty and at most 300 characters each. Use expectedAnswer for the selected target answer. Put acceptable alternative answers in acceptedAlternatives (up to 10 entries; use [] if none).'),
+@@ -92,7 +106,7 @@ function outputFormat(request, types, mechanics) {
+     ...types.map(type => fragment(type, QUESTION_TYPES[type].outputRequirements)),
+     ...mechanics.map(mechanic => fragment(mechanic, ANSWER_MECHANICS[mechanic].outputRequirements)),
+     responseContract('Return the JSON directly as response text, not as a file.'),
+-    responseContract("The following is a structural example for the first word only. Replace placeholders with real content and generate an entry for every selected word, using that word's own mechanic and choiceCount:"),
++    responseContract("The following is a structural example for the first word only. Replace placeholders with real content and generate an entry for every selected word, using the selected mechanic and that word's choiceCount where applicable:"),
+     responseContract(JSON.stringify(example, null, 2)),
+   ];
+ }
+@@ -104,12 +118,13 @@ function promptInput(request, types) {
+   return {
+     language,
+     allowedQuestionTypes: types,
++    allowedAnswers: allowedTrainingAnswers(request),
+     words: words.map(({ id, term, partOfSpeech, intendedMeaning, questionType, mechanic, choiceCount }) => ({
+       id, term,
+       ...(partOfSpeech ? { partOfSpeech } : {}),
+       ...(intendedMeaning ? { intendedMeaning } : {}),
+       ...(questionType ? { questionType } : {}),
+-      mechanic, choiceCount
++      ...(mechanic !== undefined ? { mechanic } : {}), choiceCount
+     }))
+   };
+ }
+@@ -119,7 +134,7 @@ function promptInput(request, types) {
+ export function exercisePromptSections(request) {
+   const mixed = request.type === 'mixed';
+   const types = allowedTrainingQuestionTypes(request);
+-  const mechanics = Object.keys(ANSWER_MECHANICS).filter(mechanic => request.words.some(word => word.mechanic === mechanic));
++  const mechanics = allowedTrainingAnswers(request);
+   const questionType = [
+     base(inputReference('Randomly choose a question type for each word from the allowedQuestionTypes array in the JSON input.', {
+       allowedQuestionTypes: ['<question type>']
+diff --git a/src/services/aiTestLibrary.js b/src/services/aiTestLibrary.js
+index 49b36d3..e6081a7 100644
+--- a/src/services/aiTestLibrary.js
++++ b/src/services/aiTestLibrary.js
+@@ -190,7 +190,7 @@ export function editQuestion(test,index,fields) {
+   const tiles = previous.tiles && typeof fields.expectedAnswer === 'string' && normalizeAIAnswer(fields.expectedAnswer) === normalizeAIAnswer(previous.answers[0]) ? previous.tiles : undefined;
+   delete request.tileSource;
+   const word=request.words[0];
+-  const raw=JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:[{wordId:word.id,mechanic:word.mechanic,prompt:fields.prompt,expectedAnswer:fields.expectedAnswer,acceptedAlternatives:fields.alternatives,distractors:fields.distractors,explanation:fields.note,...(previous.type === 'photo' ? {questionType:'illustration',photo:previous.photo} : {}),...(tiles ? {tiles} : {})}]});
++  const raw=JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:[{wordId:word.id,mechanic:request.allowedAnswers[0],prompt:fields.prompt,expectedAnswer:fields.expectedAnswer,acceptedAlternatives:fields.alternatives,distractors:fields.distractors,explanation:fields.note,...(previous.type === 'photo' ? {questionType:'illustration',photo:previous.photo} : {}),...(tiles ? {tiles} : {})}]});
+   return replaceEditedQuestion(test,index,request,raw);
+ }
+ 
+diff --git a/src/services/aiTraining.js b/src/services/aiTraining.js
+index ecde369..b7cab1a 100644
+--- a/src/services/aiTraining.js
++++ b/src/services/aiTraining.js
+@@ -3,7 +3,7 @@ import { validAnswerTiles } from "./answerTiles.js";
+ import { cleanExerciseExplanation } from "./exerciseFeedback.js";
+ // Vocabulary selection and versioned, request-bound AI exercise exchange.
+ // Preserve the existing public import path; prompt templates live separately.
+-import { allowedTrainingQuestionTypes } from './aiPrompts.js';
++import { allowedTrainingQuestionTypes, allowedTrainingAnswers } from './aiPrompts.js';
+ import { validIllustrationPhoto } from './visualClue.js';
+ import { svgIllustrationPhoto } from './svgIllustration.js';
+ export { buildAIPrompt } from './aiPrompts.js';
+@@ -76,18 +76,12 @@ export function makeAIRequest(words, { language, type, parts, period, count, req
+   const questionTypes = allowedTrainingQuestionTypes({ type, allowedQuestionTypes });
+   const selected = randomAIWords(eligibleAIWords(words, { parts, period }, now), count, random);
+   if (!selected.length) throw new Error(uiText("No words match the selected filters."));
+-  // The app assigns answer mechanics and option counts. A fixed type is passed
+-  // in request.type; for mixed training, the prompt asks AI to choose randomly.
+-  // Gold Challenge assigns the opposite type separately in goldRequest().
+-  const first = random() < 0.5 ? 'standard' : 'tiles';
+-  const other = first === 'standard' ? 'tiles' : 'standard';
+-  const mechanicPlan = answerMode !== 'mixed' ? [answerMode] : [first, other];
+-  const wordsWithModes = selected.map((word, i) => {
+-    const mechanic = mechanicPlan[i % mechanicPlan.length];
+-    const choiceCount = mechanic === 'standard' ? choiceMin + Math.floor(random() * (choiceMax - choiceMin + 1)) : 0;
+-    return { ...textualWord(word), mechanic, choiceCount };
+-  });
+-  return { format: 'language-trainer-ai-request', version: 2, requestId, language, type, answerMode, allowedQuestionTypes: questionTypes, tileSource: 'ai', words: wordsWithModes };
++  const allowedAnswers = answerMode === 'mixed' ? [...AI_SELECTABLE_MODES] : [answerMode];
++  const wordsWithCounts = selected.map(word => ({
++    ...textualWord(word),
++    choiceCount: allowedAnswers.includes('standard') ? choiceMin + Math.floor(random() * (choiceMax - choiceMin + 1)) : 0
++  }));
++  return { format: 'language-trainer-ai-request', version: 2, requestId, language, type, answerMode, allowedQuestionTypes: questionTypes, allowedAnswers, tileSource: 'ai', words: wordsWithCounts };
+ }
+ // Learned words can be selected by their local metadata, but the dictionary
+ // is not a source of linguistic context. Start a fresh exercise from each term.
+@@ -110,6 +104,7 @@ export function parseAIExercises(raw, request, { requireSvg = false } = {}) {
+   if (parsed.requestId !== request.requestId || parsed.language !== request.language || parsed.type !== request.type || parsed.answerMode !== request.answerMode) invalid(uiText("The response belongs to another request, language or exercise type."));
+   if (!Array.isArray(parsed.questions) || parsed.questions.length !== request.words.length) invalid(uiText("Expected exactly {0} exercises.", request.words.length));
+   const questionTypes = allowedTrainingQuestionTypes(request);
++  const allowedAnswers = allowedTrainingAnswers(request);
+   const source = new Map(request.words.map(w => [w.id, w]));
+   const imported = new Map();
+   for (const [i, q] of parsed.questions.entries()) {
+@@ -134,8 +129,8 @@ export function parseAIExercises(raw, request, { requireSvg = false } = {}) {
+     // the same lexical target; JSON validation cannot establish linguistic equivalence.
+     const acceptedAlternatives = [...new Set(q.acceptedAlternatives.map(normalizeAIAnswer))].filter(a => a !== expectedAnswer);
+     const word = source.get(q.wordId);
+-    if (q.mechanic !== word.mechanic) invalid(prefix + uiText("incorrect answer mode."));
+-    const count = word.mechanic === 'standard' ? word.choiceCount - 1 : 0;
++    if (!allowedAnswers.includes(q.mechanic) || (word.mechanic !== undefined && q.mechanic !== word.mechanic)) invalid(prefix + uiText("incorrect answer mode."));
++    const count = q.mechanic === 'standard' ? word.choiceCount - 1 : 0;
+     if (!Array.isArray(q.distractors) || q.distractors.length !== count || !q.distractors.every(a => validText(a, 300))) invalid(prefix + uiText("exactly {0} incorrect options are required.", count));
+     const distractors = q.distractors.map(normalizeAIAnswer);
+     const excluded = new Set([expectedAnswer, ...acceptedAlternatives].map(a => a.toLowerCase()));
+@@ -144,8 +139,8 @@ export function parseAIExercises(raw, request, { requireSvg = false } = {}) {
+       if (excluded.has(key)) invalid(prefix + uiText("an option is duplicated or matches a correct answer."));
+       excluded.add(key);
+     }
+-    const needsTiles = word.mechanic === 'tiles' && request.tileSource === 'ai';
+-    if ((needsTiles || q.tiles !== undefined) && (word.mechanic !== 'tiles' || !validAnswerTiles(q.tiles, expectedAnswer))) {
++    const needsTiles = q.mechanic === 'tiles' && request.tileSource === 'ai';
++    if ((needsTiles || q.tiles !== undefined) && (q.mechanic !== 'tiles' || !validAnswerTiles(q.tiles, expectedAnswer))) {
+       invalid(prefix + uiText("Invalid answer tiles. The ordered pieces must assemble the expected answer."));
+     }
+     const tiles = q.tiles === undefined ? undefined : {
+diff --git a/src/services/trainingPromptModules.js b/src/services/trainingPromptModules.js
+index dafcd9a..a03175b 100644
+--- a/src/services/trainingPromptModules.js
++++ b/src/services/trainingPromptModules.js
+@@ -37,14 +37,11 @@ export const QUESTION_TYPES = Object.freeze(Object.fromEntries([
+ // Text-only practice deliberately excludes the separately generated image type.
+ export const TEXT_QUESTION_TYPES = Object.freeze(Object.keys(QUESTION_TYPES).filter(id => id !== 'illustration'));
+ 
+-function mechanicModule(id, { label, introduction, task, inputFields = {}, outputTask, outputFields }) {
+-  const condition = `when words[].mechanic is "${id}"`;
++function mechanicModule(id, { label, introduction, task, outputTask, outputFields }) {
+   return [id, Object.freeze({
+     label,
+-    instructions: inputReference(`${introduction}, ${condition}, ${task}`, {
+-      words: [{ mechanic: id, ...inputFields }]
+-    }),
+-    outputRequirements: outputTask ? outputReference(`${introduction}, ${condition}, ${outputTask}`, {
++    instructions: `${introduction}, ${task}`,
++    outputRequirements: outputTask ? outputReference(`${introduction}, ${outputTask}`, {
+       questions: [{ mechanic: id, ...outputFields }]
+     }) : ''
+   })];
+diff --git a/src/services/trainingPromptPreview.js b/src/services/trainingPromptPreview.js
+index 1ca871f..b2cf4bb 100644
+--- a/src/services/trainingPromptPreview.js
++++ b/src/services/trainingPromptPreview.js
+@@ -102,11 +102,12 @@ export function createTrainingPromptPreview(kind, mode, language, config) {
+     language, type: request.type, answerMode: request.answerMode,
+     questions: request.words.map((word, i) => {
+       const [term, , gap, definition, incorrect] = sample[i];
++      const mechanic = request.allowedAnswers[i % request.allowedAnswers.length];
+       const type = request.type === 'mixed' ? sampleTypes[i] : request.type;
+       const question = type === 'gap' ? gap : definition;
+-      return { wordId: word.id, mechanic: word.mechanic, ...(request.type === 'mixed' ? { questionType: type } : {}),
+-        ...(word.mechanic === 'tiles' ? { tiles: { parts: term.match(/.{1,3}/gu), extras: ['xy', 'zz', 'qq'] } } : {}), prompt: word.mechanic === 'typed' ? question : question.replace(/ \([^)]*\)$/, ''),
+-        expectedAnswer: term, acceptedAlternatives: [], distractors: word.mechanic === 'standard' ? incorrect : [],
++      return { wordId: word.id, mechanic, ...(request.type === 'mixed' ? { questionType: type } : {}),
++        ...(mechanic === 'tiles' ? { tiles: { parts: term.match(/.{1,3}/gu), extras: ['xy', 'zz', 'qq'] } } : {}), prompt: mechanic === 'typed' ? question : question.replace(/ \([^)]*\)$/, ''),
++        expectedAnswer: term, acceptedAlternatives: [], distractors: mechanic === 'standard' ? Array.from({ length: word.choiceCount - 1 }, (_, j) => incorrect[j] ?? `option ${j + 1}`) : [],
+         explanation: language === 'en' ? 'Illustrative previous answer.' : 'Beispiel für eine frühere Antwort.' };
+     })
+   };
+diff --git a/tests/ai-test-library.test.mjs b/tests/ai-test-library.test.mjs
+index da101ee..9abd1f5 100644
+--- a/tests/ai-test-library.test.mjs
++++ b/tests/ai-test-library.test.mjs
+@@ -76,7 +76,7 @@ test('Gold requests preserve all targets, use the other question type and valida
+   assert.deepEqual(request.words.map(w=>w.id),queue.map(w=>w.id));
+   assert.equal(request.answerMode,'typed');assert.ok(request.words.every(w=>w.questionType==='gap'));
+   assert.match(goldPrompt(unlocked,request),/GOLD CHALLENGE/);
+-  const response={format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map(w=>({wordId:w.id,mechanic:w.mechanic,prompt:`A new ___ in context.`,expectedAnswer:w.term,...(w.mechanic==='tiles'?{tiles:sampleAnswerTiles(w.term)}:{}),acceptedAlternatives:[],distractors:[],explanation:'New context.'}))};
++  const response={format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map((w, i)=>({wordId:w.id,mechanic:(request.allowedAnswers[i % request.allowedAnswers.length]),prompt:`A new ___ in context.`,expectedAnswer:w.term,...((request.allowedAnswers[i % request.allowedAnswers.length])==='tiles'?{tiles:sampleAnswerTiles(w.term)}:{}),acceptedAlternatives:[],distractors:[],explanation:'New context.'}))};
+   const generated=goldQueue(unlocked,request,JSON.stringify(response));
+   const [ready]=updateLibrary([unlocked],unlocked.id,unlocked.change,{kind:'gold-queue',queue:generated},null,time);
+   assert.equal(ready.id,initial.id);assert.equal(ready.revision,initial.revision);assert.equal(goldSnapshot(ready).stage,'gold');
+@@ -154,10 +154,10 @@ test('Standard Gold keeps all targets, uses four options and no written answers;
+   const [unlocked]=migrateLibrary([test],[attempt('1',test)],'en');
+   const request=goldRequest(unlocked,'standard-gold-request');
+   assert.equal(request.answerMode,'mixed');assert.deepEqual(request.words.map(w=>w.term),standardQueue.map(w=>w.term));
+-  assert.ok(request.words.every(w=>['standard','tiles'].includes(w.mechanic) && w.choiceCount===(w.mechanic==='standard'?4:0)));
++  assert.ok(request.words.every(w=>!Object.hasOwn(w,'mechanic') && w.choiceCount===4));
+   assert.ok(request.words.every(w=>!Object.hasOwn(w,'questions')));
+   assert.deepEqual(migrateLibrary([unlocked],[],'en'),[unlocked]);
+-  const response={format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map(w=>({wordId:w.id,mechanic:w.mechanic,prompt:`A new ___ in context.`,expectedAnswer:w.term,...(w.mechanic==='tiles'?{tiles:sampleAnswerTiles(w.term)}:{}),acceptedAlternatives:[],distractors:w.mechanic==='standard'?['one','two','three']:[],explanation:'New context.'}))};
++  const response={format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map((w, i)=>({wordId:w.id,mechanic:(request.allowedAnswers[i % request.allowedAnswers.length]),prompt:`A new ___ in context.`,expectedAnswer:w.term,...((request.allowedAnswers[i % request.allowedAnswers.length])==='tiles'?{tiles:sampleAnswerTiles(w.term)}:{}),acceptedAlternatives:[],distractors:(request.allowedAnswers[i % request.allowedAnswers.length])==='standard'?['one','two','three']:[],explanation:'New context.'}))};
+   const generated=goldQueue(unlocked,request,JSON.stringify(response));
+   const [ready]=updateLibrary([unlocked],unlocked.id,unlocked.change,{kind:'gold-queue',queue:generated},null,time);
+   const record=attempt('2',goldSnapshot(ready),'exact',{testStage:'gold'});
+diff --git a/tests/ai-training.test.mjs b/tests/ai-training.test.mjs
+index 77947a2..faa40fc 100644
+--- a/tests/ai-training.test.mjs
++++ b/tests/ai-training.test.mjs
+@@ -18,13 +18,14 @@ const response = r => ({
+   format: 'language-trainer-ai-exercises', version: 2, requestId: r.requestId,
+   language: r.language, type: r.type, answerMode: r.answerMode,
+   questions: r.words.map((w, i) => {
++    const mechanic = w.mechanic ?? r.allowedAnswers[i % r.allowedAnswers.length];
+     const type = w.questionType || (r.type === 'mixed' ? ['gap','definition','definition','gap'][i % 4] : r.type);
+     const answer = type === 'definition' && r.language === 'en' && w.partOfSpeech === 'noun' ? w.term.replace(/^(?:a|an|the)\s+/i,'') : w.term;
+-    return { wordId: w.id, mechanic: w.mechanic, ...(r.type === 'mixed' ? {questionType:type} : {}),
+-      distractors: Array.from({length:Math.max(0,w.choiceCount-1)},(_,i)=>'Distractor '+i),
++    return { wordId: w.id, mechanic, ...(r.type === 'mixed' ? {questionType:type} : {}),
++      distractors: Array.from({length:mechanic === 'standard' ? w.choiceCount - 1 : 0},(_,i)=>'Distractor '+i),
+       prompt: type === 'gap' ? 'Das ist ___.' : 'Eine kurze Erklärung.', expectedAnswer: answer,
+       acceptedAlternatives: [], explanation: 'Eine Erklärung.',
+-      ...(w.mechanic === 'tiles' ? {tiles:sampleAnswerTiles(answer)} : {}) };
++      ...(mechanic === 'tiles' ? {tiles:sampleAnswerTiles(answer)} : {}) };
+   })
+ });
+ const parse = (r, value=response(r)) => parseAIExercises(JSON.stringify(value),r);
+@@ -79,10 +80,10 @@ test('oversize JSON and unsupported extra fields rejected',()=>{const r=request(
+ 
+ test('choice mode defaults to actual configured choice range; prompt carries per-word count',()=>{
+   const r=makeAIRequest(words,{language:'de',type:'gap',parts:[],period:'all',count:3,requestId:'r',choiceMin:4,choiceMax:10},now,()=>0.99);
+-  assert.equal(r.answerMode,'standard');assert.ok(r.words.every(w=>w.mechanic==='standard' && w.choiceCount===10));
++  assert.equal(r.answerMode,'standard');assert.ok(r.words.every(w=>!Object.hasOwn(w,'mechanic') && w.choiceCount===10));
+   assert.match(buildAIPrompt(r),/the number of answer options specified by that word's choiceCount/);assert.doesNotMatch(buildAIPrompt(r),/choiceCount is the total number of displayed options/);assert.equal(parse(r)[0].distractors.length,9);
+ });
+-test('tiles, typed and mixed modes are planned before prompting',()=>{
++test('tiles, typed and mixed modes are selected from allowed answers',()=>{
+   for(const mode of ['tiles','typed','mixed']){const r=request('gap',words,'de',mode);const qs=parse(r);assert.equal(r.answerMode,mode);assert.ok(qs.every(q=>q.mechanic==='standard'?q.distractors.length===3:q.distractors.length===0));
+   assert.deepEqual(new Set(qs.map(q=>q.mechanic)),new Set(mode==='mixed'?['standard','tiles']:[mode]));}
+ });
+@@ -92,7 +93,7 @@ test('reject mismatched mode, per-question mechanic, duplicate and accepted opti
+ });
+ test('legacy queue adapter carries exact generated answers, alternatives and distractors without mutating dictionary',()=>{
+   const r=request('gap',words,'de','mixed'), x=response(r);x.questions[0].acceptedAlternatives=['alternative'];const q=makeAIQueue(r,JSON.stringify(x));
+-  assert.deepEqual(q[0].q.answers,[x.questions[0].expectedAnswer,'alternative']);assert.deepEqual(q[0].q.correctAlternatives ?? [],[]);assert.deepEqual(q[0].q.distractors,x.questions[0].distractors);assert.equal(q[0].q.note,x.questions[0].explanation);assert.ok(q.every((w,i)=>w.q.aiQuestion&&w.q.autoMechanic===r.words[i].mechanic));assert.equal(words[0].questions[0].answers[0],'abbauen');
++  assert.deepEqual(q[0].q.answers,[x.questions[0].expectedAnswer,'alternative']);assert.deepEqual(q[0].q.correctAlternatives ?? [],[]);assert.deepEqual(q[0].q.distractors,x.questions[0].distractors);assert.equal(q[0].q.note,x.questions[0].explanation);assert.ok(q.every((w,i)=>w.q.aiQuestion&&w.q.autoMechanic===x.questions[i].mechanic));assert.equal(words[0].questions[0].answers[0],'abbauen');
+   const noun=request('definition',[{id:'a',term:'the house',partOfSpeech:'noun'}],'en','typed');assert.equal(makeAIQueue(noun,JSON.stringify(response(noun)))[0].q.answerFormPreset,undefined);
+ });
+ 
+@@ -171,13 +172,13 @@ function readPromptInput(body) {
+ 
+ function assertPromptInput(sections, request) {
+   const input = readPromptInput(sections['08. INPUT DATA']);
+-  const { words, language, allowedQuestionTypes } = request;
++  const { words, language, allowedQuestionTypes, allowedAnswers } = request;
+   assert.deepEqual(input, {
+-    language, allowedQuestionTypes,
++    language, allowedQuestionTypes, allowedAnswers,
+     words: words.map(w => ({ id: w.id, term: w.term,
+       ...(w.partOfSpeech ? {partOfSpeech:w.partOfSpeech} : {}),
+       ...(w.questionType ? {questionType:w.questionType} : {}),
+-      mechanic:w.mechanic, choiceCount:w.choiceCount }))
++      choiceCount:w.choiceCount }))
+   });
+ }
+ test('numbered prompt blocks are ordered and only required AI data is sent across all languages, types and modes', () => {
+@@ -197,8 +198,8 @@ test('numbered prompt blocks are ordered and only required AI data is sent acros
+     assert.equal(sample.version, 2);
+     assert.equal(sample.requestId, r.requestId);
+     assert.equal(sample.questions[0].wordId, r.words[0].id);
+-    assert.equal(sample.questions[0].mechanic, r.words[0].mechanic);
+-    assert.equal(sample.questions[0].distractors.length, Math.max(0, r.words[0].choiceCount - 1));
++    assert.equal(sample.questions[0].mechanic, r.allowedAnswers[0]);
++    assert.equal(sample.questions[0].distractors.length, r.allowedAnswers[0] === 'standard' ? r.words[0].choiceCount - 1 : 0);
+   }
+ });
+ test('legacy dictionary context does not affect the prompt and remains untouched', () => {
+@@ -278,18 +279,16 @@ test('prompt removes obsolete alternative-answer paragraph but preserves answer
+ });
+ 
+ 
+-test('mixed question batches let AI choose question types while the app assigns mechanics', () => {
++test('mixed question batches let AI choose question types and answer mechanics', () => {
+   for (const language of ['en','de']) for (const count of [1,2,3,4,5,100]) {
+     const list=Array.from({length:count},(_,i)=>({id:String(i),term:`word-${i}`,questions:[]}));
+     const r=request('mixed',list,language,'mixed');
+     assert.ok(r.words.every(w=>!Object.hasOwn(w,'questionType')));
+-    assert.ok(r.words.every(w=>w.mechanic!=='typed'));
+-    if(count>=2) {
+-      assert.equal(new Set(r.words.map(w=>w.mechanic)).size,2);
+-    }
++    assert.deepEqual(r.allowedAnswers, ['standard', 'tiles']);
++    assert.ok(r.words.every(w=>!Object.hasOwn(w,'mechanic')));
+     const queue=makeAIQueue(r,JSON.stringify(response(r)));
+     assert.deepEqual(queue.map(w=>w.q.type),response(r).questions.map(q=>q.questionType));
+-    assert.deepEqual(queue.map(w=>w.q.autoMechanic),r.words.map(w=>w.mechanic));
++    assert.deepEqual(queue.map(w=>w.q.autoMechanic),response(r).questions.map(q=>q.mechanic));
+   }
+ });
+ test('mixed prompt includes both question instructions and the combined eight-section structure', () => {
+@@ -337,7 +336,7 @@ test('written recall can mix question types without including other answer mecha
+   const r=request('mixed',words,'de','typed');
+   assert.ok(r.words.every(w=>!Object.hasOwn(w,'questionType')));
+   assert.equal(new Set(parse(r).map(q=>q.questionType)).size,2);
+-  assert.ok(r.words.every(w=>w.mechanic==='typed'&&w.choiceCount===0));
++  assert.ok(r.words.every(w=>!Object.hasOwn(w,'mechanic')&&w.choiceCount===0));
+   assert.ok(makeAIQueue(r,JSON.stringify(response(r))).every(w=>w.q.autoMechanic==='typed'));
+ });
+ 
+@@ -364,8 +363,8 @@ test('a mixed test can be saved, replayed and manually edit a concrete question
+ test('new requests default to four options regardless of random selection', () => {
+   for (const language of ['en','de']) for (const random of [()=>0,()=>0.99]) {
+     const r = makeAIRequest(words,{language,type:'mixed',answerMode:'mixed',count:5,requestId:'default-four'},now,random);
+-    assert.ok(r.words.some(w=>w.mechanic==='standard'));
+-    assert.ok(r.words.every(w=>w.choiceCount===(w.mechanic==='standard'?4:0)));
++    assert.ok(r.allowedAnswers.includes('standard'));
++    assert.ok(r.words.every(w=>w.choiceCount===4));
+     assert.ok(parse(r).every(q=>q.distractors.length===(q.mechanic==='standard'?3:0)));
+   }
+ });
+@@ -507,3 +506,40 @@ test('allowed question types reject invalid configuration and preserve assigned
+   assert.deepEqual(readPromptInput(promptSections(buildAIPrompt(mixed))['08. INPUT DATA']).allowedQuestionTypes, ['gap', 'definition']);
+   assert.equal(parse(mixed).length, mixed.words.length);
+ });
++
++
++test('AI may choose any allowed answer distribution, including one word or all the same mechanic', () => {
++  for (const count of [1, 3]) for (const mechanic of ['standard', 'tiles']) {
++    const r = request('gap', words.slice(0, count), 'de', 'mixed');
++    const x = response(r);
++    for (const q of x.questions) {
++      q.mechanic = mechanic;
++      q.distractors = mechanic === 'standard' ? ['one', 'two', 'three'] : [];
++      if (mechanic === 'tiles') q.tiles = sampleAnswerTiles(q.expectedAnswer);
++      else delete q.tiles;
++    }
++    assert.ok(parse(r, x).every(q => q.mechanic === mechanic));
++    assert.ok(makeAIQueue(r, JSON.stringify(x)).every(w => w.q.autoMechanic === mechanic));
++    const legacy = {...r, words: r.words.map(w => ({...w, mechanic: mechanic === 'standard' ? 'tiles' : 'standard'}))};
++    delete legacy.allowedAnswers;
++    assert.throws(() => parse(legacy, x), /incorrect answer mode/);
++    const correctLegacy = {...legacy, words: r.words.map(w => ({...w, mechanic, choiceCount: mechanic === 'standard' ? 4 : 0}))};
++    assert.equal(parse(correctLegacy, x).length, count);
++    assert.match(buildAIPrompt(correctLegacy), /Preserve any assigned words/);
++  }
++});
++
++test('allowedAnswers validates selection and excludes unsupported mechanics', () => {
++  const r = request('gap', words, 'de', 'mixed');
++  const p = buildAIPrompt(r);
++  assert.match(p, /Randomly choose an answer type for each word from the allowedAnswers array in the JSON input/);
++  assert.doesNotMatch(p, /words\[\]\.mechanic/);
++  for (const allowedAnswers of [[], null, ['typed'], ['standard', 'standard'], ['unknown']]) {
++    const bad = {...r, allowedAnswers};
++    assert.throws(() => buildAIPrompt(bad), /Invalid allowed answers/);
++    assert.throws(() => parse(bad, response(r)), /Invalid allowed answers/);
++  }
++  const x = response(r);
++  x.questions[0].mechanic = 'typed';
++  assert.throws(() => parse(r, x), /incorrect answer mode/);
++});
+diff --git a/tests/manual-training-words.test.mjs b/tests/manual-training-words.test.mjs
+index 2b481ae..583d433 100644
+--- a/tests/manual-training-words.test.mjs
++++ b/tests/manual-training-words.test.mjs
+@@ -32,7 +32,7 @@ test('all available presets use every explicit word, independently of dictionary
+     assert.deepEqual(request.words.map(w=>w.term),words.map(w=>w.term));
+     assert.equal(request.answerMode,options.answerMode);
+     assert.equal(request.language,language);
+-    assert.ok(request.words.every(w=>w.mechanic==='standard'?w.choiceCount===4:w.choiceCount===0));
++    assert.ok(request.words.every(w=>w.choiceCount === (request.allowedAnswers.includes('standard') ? 4 : 0)));
+     assert.match(buildAIPrompt(request),/most common and practically useful meaning/);
+     assert.doesNotMatch(buildAIPrompt(request),/infer its part of speech/);
+     assert.ok(request.words.every(w=>!Object.hasOwn(w,'questions')));
+@@ -41,7 +41,7 @@ test('all available presets use every explicit word, independently of dictionary
+ test('manual requests can use the existing response validator and session queue without dictionary entries',()=>{
+   const words=parseManualTrainingWords('in Betracht ziehen\nberücksichtigen');
+   const request=makeManualTrainingRequest(words,{language:'de',type:'gap',answerMode:'mixed',choiceMin:4,choiceMax:4,requestId:'new-list'},now,()=>0);
+-  const raw=JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map(w=>({wordId:w.id,mechanic:w.mechanic,prompt:'Wir müssen das ___.',expectedAnswer:w.term,...(w.mechanic==='tiles'?{tiles:sampleAnswerTiles(w.term)}:{}),acceptedAlternatives:[],distractors:w.mechanic==='standard'?['verwerfen','ignorieren','vergessen']:[],explanation:'A sample response for structural validation.'}))});
++  const raw=JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map((w, i)=>({wordId:w.id,mechanic:(request.allowedAnswers[i % request.allowedAnswers.length]),prompt:'Wir müssen das ___.',expectedAnswer:w.term,...((request.allowedAnswers[i % request.allowedAnswers.length])==='tiles'?{tiles:sampleAnswerTiles(w.term)}:{}),acceptedAlternatives:[],distractors:(request.allowedAnswers[i % request.allowedAnswers.length])==='standard'?['verwerfen','ignorieren','vergessen']:[],explanation:'A sample response for structural validation.'}))});
+   assert.equal(parseAIExercises(raw,request).length,2);
+   assert.deepEqual(makeAIQueue(request,raw).map(w=>w.term),words.map(w=>w.term));
+   assert.ok(makeAIQueue(request,raw).every(w=>w.q.aiQuestion));
+diff --git a/tests/training-presets.test.mjs b/tests/training-presets.test.mjs
+index de7e2e5..3857e4b 100644
+--- a/tests/training-presets.test.mjs
++++ b/tests/training-presets.test.mjs
+@@ -82,7 +82,7 @@ test('manual and dictionary training always use mixed question types even with o
+       for (const request of [makeManualTrainingRequest(words, options, now, () => 0), makeDictionaryTrainingRequest(words, options, now, () => 0)]) {
+         assert.equal(request.type, 'mixed');
+         assert.ok(request.words.every(word => !Object.hasOwn(word, 'questionType')));
+-        if (mode === 'written') assert.ok(request.words.every(word => word.mechanic === 'typed'));
++        if (mode === 'written') assert.ok(request.allowedAnswers.join() === 'typed');
+       }
+     }
+   }
+@@ -106,12 +106,12 @@ test('both presets use the shared AI request and eight-section prompt for both s
+     assert.equal(request.words.length,2);
+     assert.equal([...buildAIPrompt(request).matchAll(/^\[0[1-9]\. /gm)].length,8);
+     if(p.id==='new') {
+-      assert.ok(request.words.every(w=>w.choiceCount === (w.mechanic==='standard'?4:0)));
+-      assert.deepEqual(new Set(request.words.map(w=>w.mechanic)),new Set(['standard','tiles']));
++      assert.ok(request.words.every(w=>w.choiceCount === 4));
++      assert.deepEqual(request.allowedAnswers,['standard','tiles']);
+       assert.ok(request.words.every(w=>!Object.hasOwn(w,'questionType')));
+       assert.match(buildAIPrompt(request), /Randomly choose a question type for each word from the allowedQuestionTypes array in the JSON input\./);
+     }
+-    if(p.id==='written') assert.ok(request.words.every(w=>w.mechanic==='typed'));
++    if(p.id==='written') assert.ok(request.allowedAnswers.join() === 'typed');
+   }
+ });
+ test('all mode names and descriptions are localized without changing preset IDs', () => {
+diff --git a/tests/training-prompt-architecture.test.mjs b/tests/training-prompt-architecture.test.mjs
+index bde7809..f508809 100644
+--- a/tests/training-prompt-architecture.test.mjs
++++ b/tests/training-prompt-architecture.test.mjs
+@@ -115,19 +115,19 @@ function instruction(node, section, direction = 'Input') {
+   return block;
+ }
+ 
+-test('mechanic blocks contain their own input selector and JSON, in the production prompt', () => {
++test('mechanic blocks contain generation instructions without input assignments', () => {
+   for (const language of ['en', 'de']) for (const type of ['gap', 'definition', 'mixed']) {
+     const presets = { new: {}, written: { type } };
+     const nodes = new Map(createTrainingPromptArchitecture(language, presets).flatMap(group => group.items).map(node => [node.id, node]));
+     for (const [mechanic, purpose] of [['standard', 'standard'], ['tiles', 'standard'], ['typed', 'written']]) {
+-      const block = instruction(nodes.get(mechanic), 'ANSWER MECHANICS');
+-      const expected = { words: [mechanic === 'standard' ? { choiceCount: 4 } : { mechanic }] };
+-      assert.deepEqual(reference(block), expected);
+-      assert.equal(block.text.includes('words[].mechanic'), mechanic !== 'standard');
++      const block = nodes.get(mechanic).blocks.find(block => block.section === 'ANSWER MECHANICS');
++      assert.ok(block);
++      if (mechanic === 'standard') assert.deepEqual(reference(block), { words: [{ choiceCount: 4 }] });
++      assert.doesNotMatch(block.text, /words\[\]\.mechanic/);
+       const { prompt, request } = createTrainingPurposePreview(purpose, language, presets);
+       assert.ok(prompt.includes(block.text));
+       const payload = JSON.parse(reviewSections(splitTrainingPrompt(prompt)).find(s => s.id === 'INPUT DATA').blocks.find(b => b.sample).text);
+-      assert.ok(payload.words.some(word => word.mechanic === mechanic));
++      assert.ok(payload.allowedAnswers.includes(mechanic));
+       assert.equal(payload.words.length, request.words.length);
+       if (mechanic === 'tiles') {
+         const output = instruction(nodes.get(mechanic), 'OUTPUT FORMAT', 'Output');
+@@ -147,7 +147,7 @@ test('mechanic blocks contain their own input selector and JSON, in the producti
+     const meaning = instruction(nodes.get('base:WORD MEANING & USAGE'), 'WORD MEANING & USAGE');
+     assert.ok(Object.hasOwn(reference(meaning).words[0], 'intendedMeaning'));
+     assert.match(meaning.text, /words\[\]\.intendedMeaning/);
+-    assert.equal(reference(instruction(nodes.get('base:ANSWER MECHANICS'), 'ANSWER MECHANICS')).words[0].mechanic, '<assigned mechanic>');
++    assert.deepEqual(reference(instruction(nodes.get('base:ANSWER MECHANICS'), 'ANSWER MECHANICS')), { allowedAnswers: ['<answer type>'] });
+     assert.ok(nodes.get('gold').blocks.some(block => block.text.includes('words[].id') && Array.isArray(reference(block))));
+     assert.ok(!nodes.has('regenerate'));
+     assert.ok(nodes.get('word-followup').blocks.some(block => block.text.includes('exercise.term') && reference(block).conversation[0].role === 'user'));
+@@ -156,21 +156,22 @@ test('mechanic blocks contain their own input selector and JSON, in the producti
+   }
+ });
+ 
+-test('mechanic modules are included by the actual per-word assignment, not a redundant mixed-mode setting', () => {
++test('mechanic modules are included by allowed answers even for a single word', () => {
+   const options = { language: 'en', type: 'mixed', answerMode: 'mixed', period: 'all', count: 1, requestId: 'one-word', choiceMin: 7, choiceMax: 7 };
+   for (const random of [() => 0, () => .99]) {
+     const request = makeAIRequest([{ id: 'real-id', term: 'real-vocabulary' }], options, new Date(), random);
+-    const mechanic = request.words[0].mechanic;
++    const mechanic = 'standard';
+     const other = mechanic === 'tiles' ? 'standard' : 'tiles';
+     const fragments = exercisePromptSections(request).flatMap(section => section.fragments);
+     assert.ok(fragments.some(fragment => fragment.module === mechanic));
+-    assert.ok(!fragments.some(fragment => fragment.module === other));
++    assert.ok(fragments.some(fragment => fragment.module === other));
+     const prompt = buildAIPrompt(request);
+     const data = JSON.parse(reviewSections(splitTrainingPrompt(prompt)).find(s => s.id === 'INPUT DATA').blocks.find(b => b.sample).text);
+     assert.equal(data.words.length, 1);
+     assert.equal(data.words[0].term, 'real-vocabulary');
+-    assert.equal(data.words[0].mechanic, mechanic);
+-    assert.equal(data.words[0].choiceCount, mechanic === 'standard' ? 7 : 0);
++    assert.ok(!Object.hasOwn(data.words[0], 'mechanic'));
++    assert.deepEqual(data.allowedAnswers, ['standard', 'tiles']);
++    assert.equal(data.words[0].choiceCount, 7);
+     if (mechanic === 'standard') assert.match(prompt, /the number of answer options specified by that word's choiceCount/);
+   }
+ });
+@@ -196,9 +197,9 @@ test('AI input omits internal headers, but output metadata remains exact across
+       const sections = reviewSections(splitTrainingPrompt(prompt));
+       const sample = section => JSON.parse(sections.find(s => s.id === section).blocks.find(b => b.sample).text);
+       const input = sample('INPUT DATA');
+-      assert.deepEqual(Object.keys(input), ['language', 'allowedQuestionTypes', 'words']);
++      assert.deepEqual(Object.keys(input), ['language', 'allowedQuestionTypes', 'allowedAnswers', 'words']);
+       assert.equal(input.language, request.language);
+-      assert.deepEqual(input.words.map(w => w.mechanic), request.words.map(w => w.mechanic));
++      assert.deepEqual(input.allowedAnswers, request.allowedAnswers);
+       const output = sample('OUTPUT FORMAT');
+       assert.equal(output.format, 'language-trainer-ai-exercises');
+       for (const key of ['version', 'requestId', 'language', 'type', 'answerMode']) assert.equal(output[key], request[key]);
+@@ -214,7 +215,7 @@ test('all base JSON references are generic placeholders, while specialized modul
+     ['WORD MEANING & USAGE', [{ words: [{ term: '<target word>', partOfSpeech: '<part of speech>', intendedMeaning: '<learner context>' }] }]],
+     ['QUESTION REQUIREMENTS', [{ questions: [{ prompt: '<question>', explanation: '<feedback>' }] }]],
+     ['ANSWER REQUIREMENTS', [{ questions: [{ expectedAnswer: '<answer>' }] }]],
+-    ['ANSWER MECHANICS', [{ words: [{ mechanic: '<assigned mechanic>' }] }]]
++    ['ANSWER MECHANICS', [{ allowedAnswers: ['<answer type>'] }]]
+   ]);
+   const genericTexts = [];
+   for (const language of ['en', 'de']) {
+@@ -232,7 +233,7 @@ test('all base JSON references are generic placeholders, while specialized modul
+     assert.equal(data.language, language);
+     assert.deepEqual(data.allowedQuestionTypes, request.allowedQuestionTypes);
+     assert.deepEqual(data.words, request.words.map(({ id, term, partOfSpeech, intendedMeaning, mechanic, choiceCount }) => ({
+-      id, term, ...(partOfSpeech ? { partOfSpeech } : {}), ...(intendedMeaning ? { intendedMeaning } : {}), mechanic, choiceCount
++      id, term, ...(partOfSpeech ? { partOfSpeech } : {}), ...(intendedMeaning ? { intendedMeaning } : {}), choiceCount
+     })));
+ 
+     // A real request can also contain assigned and unassigned words together.
+@@ -290,8 +291,8 @@ test('output example hyperlinks point to the existing complete response example
+       assert.deepEqual(Object.keys(json), ['format', 'version', 'requestId', 'language', 'type', 'answerMode', 'questions']);
+       assert.equal(json.requestId, request.requestId);
+       assert.equal(json.questions[0].wordId, request.words[0].id);
+-      assert.equal(json.questions[0].mechanic, request.words[0].mechanic);
+-      assert.equal(Object.hasOwn(json.questions[0], 'tiles'), request.words[0].mechanic === 'tiles');
++      assert.equal(json.questions[0].mechanic, request.allowedAnswers[0]);
++      assert.equal(Object.hasOwn(json.questions[0], 'tiles'), request.allowedAnswers[0] === 'tiles');
+     }
+   }
+   const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+diff --git a/tests/training-prompt-preview.test.mjs b/tests/training-prompt-preview.test.mjs
+index 1ce9151..65752aa 100644
+--- a/tests/training-prompt-preview.test.mjs
++++ b/tests/training-prompt-preview.test.mjs
+@@ -23,10 +23,10 @@ test('test previews display the exact production prompt, with four illustrative
+     assert.equal(request.words.length, 4);
+     assert.ok(request.words.every(w => w.id.startsWith('example-')));
+     assert.equal(request.type, mode === 'new' ? 'mixed' : 'definition');
+-    if (mode === 'written') assert.ok(request.words.every(w => w.mechanic === 'typed' && w.choiceCount === 0));
++    if (mode === 'written') assert.ok(request.words.every(w => !Object.hasOwn(w,'mechanic') && w.choiceCount === 0));
+     else {
+-      assert.deepEqual(new Set(request.words.map(w => w.mechanic)), new Set(['standard', 'tiles']));
+-      assert.ok(request.words.every(w => w.choiceCount === (w.mechanic === 'standard' ? 4 : 0)));
++      assert.deepEqual(request.allowedAnswers, ['standard', 'tiles']);
++      assert.ok(request.words.every(w => w.choiceCount === 4));
+     }
+   }
+ });
+@@ -95,7 +95,7 @@ test('section reader displays every numbered block in order, and keeps JSON inta
+       ...(w.partOfSpeech ? {partOfSpeech:w.partOfSpeech} : {}),
+       ...(w.intendedMeaning ? {intendedMeaning:w.intendedMeaning} : {}),
+       ...(w.questionType ? {questionType:w.questionType} : {}),
+-      mechanic:w.mechanic, choiceCount:w.choiceCount})));
++      choiceCount:w.choiceCount})));
+     assert.equal(sections.map(s => `[${s.number}. ${s.title}]\n\n${s.body}`).join('\n\n'), prompt);
+   }
+ });
+@@ -157,7 +157,7 @@ test('AI Training section navigation omits standalone input data while retaining
+       if (request) {
+         const input = JSON.parse(payload.body);
+         assert.deepEqual(input.words.map(word => word.id), request.words.map(word => word.id));
+-        assert.deepEqual(input.words.map(word => word.mechanic), request.words.map(word => word.mechanic));
++        assert.deepEqual(input.allowedAnswers, request.allowedAnswers);
+       } else if (id === 'word-followup') {
+         assert.ok(JSON.parse(payload.body).conversation.length);
+       } else assert.equal(payload, undefined);
+diff --git a/tests/training-session.test.mjs b/tests/training-session.test.mjs
+index 8d3d58a..6a82201 100644
+--- a/tests/training-session.test.mjs
++++ b/tests/training-session.test.mjs
+@@ -90,7 +90,7 @@ function fixture(language, mode = 'standard') {
+   const words = [{ id: 'a', term: 'alpha', tags: [], questions: [] }, { id: 'b', term: 'two words', tags: [], questions: [] }];
+   const request = makeAIRequest(words, { language, type: 'definition', period: 'all', count: 2, answerMode: mode, choiceMin: 4, choiceMax: 4, requestId: 'session' }, new Date(), () => 0.99);
+   const raw = JSON.stringify({ format: 'language-trainer-ai-exercises', version: 2, requestId: request.requestId, language, type: request.type, answerMode: mode,
+-    questions: request.words.map(w => ({ wordId: w.id, mechanic: w.mechanic, prompt: 'A definition.', expectedAnswer: w.term, ...(w.mechanic === 'tiles' ? {tiles: sampleAnswerTiles(w.term)} : {}), acceptedAlternatives: ['alternative'], distractors: Array.from({length: Math.max(0, (w.choiceCount || 0)-1)}, (_, i) => `wrong ${i}`), explanation: 'An explanation.' })) });
++    questions: request.words.map((w, i) => ({ wordId: w.id, mechanic: (request.allowedAnswers[i % request.allowedAnswers.length]), prompt: 'A definition.', expectedAnswer: w.term, ...((request.allowedAnswers[i % request.allowedAnswers.length]) === 'tiles' ? {tiles: sampleAnswerTiles(w.term)} : {}), acceptedAlternatives: ['alternative'], distractors: Array.from({length: request.allowedAnswers[i % request.allowedAnswers.length] === 'standard' ? w.choiceCount - 1 : 0}, (_, i) => `wrong ${i}`), explanation: 'An explanation.' })) });
+   return { request, raw };
+ }
+ for (const language of ['de', 'en']) {
+diff --git a/tests/visual-clue-training.test.mjs b/tests/visual-clue-training.test.mjs
+index 5acb497..7266e46 100644
+--- a/tests/visual-clue-training.test.mjs
++++ b/tests/visual-clue-training.test.mjs
+@@ -21,7 +21,7 @@ const id='visual-clue-test-1234';
+ const date='2026-12-10T12:00:00.000Z';
+ const words=[{id:'a',term:'reluctant',intendedMeaning:'unwilling'},{id:'b',term:'fragile'}];
+ const req = (list=words,language='en') => makeManualTrainingRequest(list,{...presetRequestOptions('illustration',{}),language,requestId:id},new Date(date),()=>0);
+-const plan = r => ({format:'language-trainer-ai-exercises',version:2,requestId:r.requestId,language:r.language,type:r.type,answerMode:r.answerMode,questions:r.words.map(w=>({wordId:w.id,mechanic:w.mechanic,questionType:'illustration',prompt:'Which word matches the illustration?',expectedAnswer:w.term,acceptedAlternatives:[],distractors:['eager','evident','reliable'],explanation:'Feedback about the meaning.',svg}))});
++const plan = r => ({format:'language-trainer-ai-exercises',version:2,requestId:r.requestId,language:r.language,type:r.type,answerMode:r.answerMode,questions:r.words.map((w, i)=>({wordId:w.id,mechanic:(r.allowedAnswers[i % r.allowedAnswers.length]),questionType:'illustration',prompt:'Which word matches the illustration?',expectedAnswer:w.term,acceptedAlternatives:[],distractors:['eager','evident','reliable'],explanation:'Feedback about the meaning.',svg}))});
+ function generateTextFor(request, seen = []) {
+   return async prompt => {
+     assert.match(prompt,/VISUAL CLUE/);
+@@ -35,7 +35,7 @@ function memory() { const values=new Map();return {getItem:k=>values.get(k)??nul
+ const many = n => Array.from({length:n},(_,i)=>({id:String(i),term:`word-${i}`}));
+ 
+ test('Visual Clue is a fixed illustration-only, four-option mode using the normal 100-word limit',()=>{
+-  const r=req();assert.deepEqual(r.allowedQuestionTypes,['illustration']);assert.equal(r.type,'illustration');assert.ok(r.words.every(w=>w.mechanic==='standard'&&w.choiceCount===4));
++  const r=req();assert.deepEqual(r.allowedQuestionTypes,['illustration']);assert.equal(r.type,'illustration');assert.ok(r.words.every(w=>!Object.hasOwn(w,'mechanic')&&w.choiceCount===4));
+   assert.equal(readPresets(memory()).illustration.type,'illustration');
+   assert.equal(presetRequestOptions('illustration',{count:100}).count,AI_MAX_WORDS);
+   assert.equal(req(many(100)).words.length,100);

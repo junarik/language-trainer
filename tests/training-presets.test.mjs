@@ -82,7 +82,7 @@ test('manual and dictionary training always use mixed question types even with o
       for (const request of [makeManualTrainingRequest(words, options, now, () => 0), makeDictionaryTrainingRequest(words, options, now, () => 0)]) {
         assert.equal(request.type, 'mixed');
         assert.ok(request.words.every(word => !Object.hasOwn(word, 'questionType')));
-        if (mode === 'written') assert.ok(request.words.every(word => word.mechanic === 'typed'));
+        if (mode === 'written') assert.ok(request.allowedAnswers.join() === 'typed');
       }
     }
   }
@@ -99,19 +99,19 @@ test('availability reflects each mode’s date and part of speech filters', () =
   assert.equal(presetAvailability('written',{},words,now,['noun']),1);
   assert.equal(presetAvailability('written',{period:'today'},words,now),0);
 });
-test('both presets use the shared AI request and eight-section prompt for both study languages', () => {
+test('both presets use the shared AI request and twelve-section prompt for both study languages', () => {
   for(const language of ['de','en']) for(const p of TRAINING_PRESETS) {
     const request=makeAIRequest(words,{...presetRequestOptions(p.id,{},{}),language,requestId:`${language}-${p.id}`},now,()=>0.5);
     assert.equal(request.language,language);assert.equal(request.answerMode,p.defaults.answerMode);
     assert.equal(request.words.length,2);
-    assert.equal([...buildAIPrompt(request).matchAll(/^\[0[1-9]\. /gm)].length,8);
+    assert.equal([...buildAIPrompt(request).matchAll(/^\[\d{2}\. /gm)].length,12);
     if(p.id==='new') {
-      assert.ok(request.words.every(w=>w.choiceCount === (w.mechanic==='standard'?4:0)));
-      assert.deepEqual(new Set(request.words.map(w=>w.mechanic)),new Set(['standard','tiles']));
+      assert.ok(request.words.every(w=>w.choiceCount === 4));
+      assert.deepEqual(request.allowedAnswers,['standard','tiles']);
       assert.ok(request.words.every(w=>!Object.hasOwn(w,'questionType')));
       assert.match(buildAIPrompt(request), /Randomly choose a question type for each word from the allowedQuestionTypes array in the JSON input\./);
     }
-    if(p.id==='written') assert.ok(request.words.every(w=>w.mechanic==='typed'));
+    if(p.id==='written') assert.ok(request.allowedAnswers.join() === 'typed');
   }
 });
 test('all mode names and descriptions are localized without changing preset IDs', () => {

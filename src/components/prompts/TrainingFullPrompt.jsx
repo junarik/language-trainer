@@ -71,6 +71,7 @@ export default function TrainingFullPrompt({ kinds, kind, onSelect, language, on
   useEffect(() => {
     if (content.current) content.current.scrollTop = 0;
     if (initialSection === 'input-data-link') jumpTo(inputDataHeading);
+    if (initialSection === 'output-example-link') jumpTo(outputExample);
   }, [preview, initialSection]);
 
   return <div className="training-full-prompt">

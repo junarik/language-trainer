@@ -8,10 +8,11 @@ export function validateVisualRequest(request, id) {
   if (!request || request.requestId !== id || request.type !== 'illustration' || request.answerMode !== 'standard' ||
       !['en','de'].includes(request.language) || request.format !== 'language-trainer-ai-request' || request.version !== 2 ||
       !Array.isArray(request.allowedQuestionTypes) || request.allowedQuestionTypes.length !== 1 || request.allowedQuestionTypes[0] !== 'illustration' ||
+      (request.allowedAnswers !== undefined && (!Array.isArray(request.allowedAnswers) || request.allowedAnswers.length !== 1 || request.allowedAnswers[0] !== 'standard')) ||
       !Array.isArray(request.words) || !request.words.length || request.words.length > AI_MAX_WORDS ||
       new Set(request.words.map(w => w?.id)).size !== request.words.length ||
       request.words.some(w => !w || typeof w.id !== 'string' || !w.id || typeof w.term !== 'string' || !w.term.trim() || w.term.length > 300 ||
-        w.mechanic !== 'standard' || w.choiceCount !== 4 || (w.questionType !== undefined && w.questionType !== 'illustration'))) throw new ConnectionError('invalid_request');
+        (w.mechanic !== undefined && w.mechanic !== 'standard') || w.choiceCount !== 4 || (w.questionType !== undefined && w.questionType !== 'illustration'))) throw new ConnectionError('invalid_request');
   return request;
 }
 export async function generateVisualClue(request, model, profileId, signal, { generateText }) {

@@ -197,7 +197,7 @@ test('photo context stays associated with the correct editable row and reaches t
   const words = parseManualTrainingWords(result.draft);
   for (const answerMode of ['standard', 'tiles', 'typed', 'mixed']) {
     const request = makeManualTrainingRequest(words, { language: 'en', requestId: 'image-sense', type: 'mixed', answerMode });
-    const input = JSON.parse(buildAIPrompt(request).split('[08. INPUT DATA]\n\n')[1]);
+    const input = JSON.parse(buildAIPrompt(request).split('[12. INPUT DATA]\n\n')[1]);
     assert.deepEqual(Object.fromEntries(input.words.map(w => [w.term, w.intendedMeaning || ''])),
       Object.fromEntries(entries.map(({word, intendedMeaning}) => [word, intendedMeaning])));
   }
@@ -213,7 +213,7 @@ test('German entries accept source context in any language and keep confidently 
   const result = mergeExtractedWords('', extraction(entries, issue));
   assert.deepEqual(result.issue, issue);
   const request = makeManualTrainingRequest(parseManualTrainingWords(result.draft), { language: 'de', requestId: 'de-image', type: 'definition', answerMode: 'typed' });
-  const input = JSON.parse(buildAIPrompt(request).split('[08. INPUT DATA]\n\n')[1]);
+  const input = JSON.parse(buildAIPrompt(request).split('[12. INPUT DATA]\n\n')[1]);
   assert.deepEqual(Object.fromEntries(input.words.map(w => [w.term, w.intendedMeaning || ''])),
       Object.fromEntries(entries.map(({word, intendedMeaning}) => [word, intendedMeaning])));
 });

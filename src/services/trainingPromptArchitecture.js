@@ -6,6 +6,11 @@ import { promptPurposes, reviewSections } from './promptReview.js';
 // The tree describes ownership, not a second set of instructions. Section
 // fragments come from the production composer; independent prompts and
 // extensions come from their real builders via synthetic previews.
+const BASE_SUBGROUPS = [
+  { id: 'general', label: 'General Instructions', sections: ['ROLE & LANGUAGE', 'WORD MEANING & USAGE'] },
+  { id: 'input', label: 'Input JSON', sections: ['INPUT STRUCTURE', 'WORD PROPERTIES', 'QUESTION TYPE SELECTION', 'ANSWER TYPE SELECTION'] },
+  { id: 'output', label: 'Output JSON', sections: ['OUTPUT FORMAT', 'QUESTION REQUIREMENTS', 'ANSWER REQUIREMENTS'] }
+];
 const GROUPS = [
   { id: 'base', label: 'Base Exercise Prompt', detail: 'Shared by all exercise generation modes' },
   { id: 'types', label: 'Question Types', detail: 'Inherited when the question type is used', modules: Object.entries(QUESTION_TYPES).map(([id, type]) => [id, type.label]) },
@@ -21,9 +26,8 @@ const GROUPS = [
 export function createTrainingPromptArchitecture(language, presets = { new: {}, written: {} }) {
   const nodes = new Map();
   function collect(owner, title, body, context, purpose) {
-    // The full response contract is reviewed in each assembled prompt.
-    // Specialized mechanic output rules still belong to their mechanic blocks.
-    if (owner === 'response-contract') return;
+    // Review response instructions here as well; variable JSON samples stay in the full prompt.
+    if (owner === 'response-contract') owner = 'base';
     const section = title.split(' — ')[0];
     const id = owner === 'base' ? `base:${section}` : owner;
     const blocks = reviewSections([{ id, title, body }])[0].blocks.filter(block => !block.sample);
@@ -64,7 +68,11 @@ export function createTrainingPromptArchitecture(language, presets = { new: {}, 
   }
   const baseItems = [...nodes.values()].filter(node => node.id.startsWith('base:'));
   const publicNode = ({ byText, ...node }, label = node.title.toLowerCase().replace(/^./, c => c.toUpperCase())) => ({ ...node, title: label });
-  return GROUPS.map(({ modules, ...group }) => ({ ...group, items: modules
-    ? modules.map(([id, label]) => publicNode(nodes.get(id), label))
-    : baseItems.map(node => publicNode(node)) }));
+  return GROUPS.map(({ modules, ...group }) => {
+    if (modules) return { ...group, items: modules.map(([id, label]) => publicNode(nodes.get(id), label)) };
+    const subgroups = BASE_SUBGROUPS.map(({ sections, ...subgroup }) => ({ ...subgroup,
+      items: sections.map(section => publicNode(baseItems.find(node => node.id === `base:${section}`)))
+    }));
+    return { ...group, subgroups, items: subgroups.flatMap(subgroup => subgroup.items) };
+  });
 }

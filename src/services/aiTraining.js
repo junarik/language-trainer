@@ -3,7 +3,7 @@ import { validAnswerTiles } from "./answerTiles.js";
 import { cleanExerciseExplanation } from "./exerciseFeedback.js";
 // Vocabulary selection and versioned, request-bound AI exercise exchange.
 // Preserve the existing public import path; prompt templates live separately.
-import { allowedTrainingQuestionTypes } from './aiPrompts.js';
+import { allowedTrainingQuestionTypes, allowedTrainingAnswers } from './aiPrompts.js';
 import { validIllustrationPhoto } from './visualClue.js';
 import { svgIllustrationPhoto } from './svgIllustration.js';
 export { buildAIPrompt } from './aiPrompts.js';
@@ -76,18 +76,12 @@ export function makeAIRequest(words, { language, type, parts, period, count, req
   const questionTypes = allowedTrainingQuestionTypes({ type, allowedQuestionTypes });
   const selected = randomAIWords(eligibleAIWords(words, { parts, period }, now), count, random);
   if (!selected.length) throw new Error(uiText("No words match the selected filters."));
-  // The app assigns answer mechanics and option counts. A fixed type is passed
-  // in request.type; for mixed training, the prompt asks AI to choose randomly.
-  // Gold Challenge assigns the opposite type separately in goldRequest().
-  const first = random() < 0.5 ? 'standard' : 'tiles';
-  const other = first === 'standard' ? 'tiles' : 'standard';
-  const mechanicPlan = answerMode !== 'mixed' ? [answerMode] : [first, other];
-  const wordsWithModes = selected.map((word, i) => {
-    const mechanic = mechanicPlan[i % mechanicPlan.length];
-    const choiceCount = mechanic === 'standard' ? choiceMin + Math.floor(random() * (choiceMax - choiceMin + 1)) : 0;
-    return { ...textualWord(word), mechanic, choiceCount };
-  });
-  return { format: 'language-trainer-ai-request', version: 2, requestId, language, type, answerMode, allowedQuestionTypes: questionTypes, tileSource: 'ai', words: wordsWithModes };
+  const allowedAnswers = answerMode === 'mixed' ? [...AI_SELECTABLE_MODES] : [answerMode];
+  const wordsWithCounts = selected.map(word => ({
+    ...textualWord(word),
+    choiceCount: allowedAnswers.includes('standard') ? choiceMin + Math.floor(random() * (choiceMax - choiceMin + 1)) : 0
+  }));
+  return { format: 'language-trainer-ai-request', version: 2, requestId, language, type, answerMode, allowedQuestionTypes: questionTypes, allowedAnswers, tileSource: 'ai', words: wordsWithCounts };
 }
 // Learned words can be selected by their local metadata, but the dictionary
 // is not a source of linguistic context. Start a fresh exercise from each term.
@@ -110,6 +104,7 @@ export function parseAIExercises(raw, request, { requireSvg = false } = {}) {
   if (parsed.requestId !== request.requestId || parsed.language !== request.language || parsed.type !== request.type || parsed.answerMode !== request.answerMode) invalid(uiText("The response belongs to another request, language or exercise type."));
   if (!Array.isArray(parsed.questions) || parsed.questions.length !== request.words.length) invalid(uiText("Expected exactly {0} exercises.", request.words.length));
   const questionTypes = allowedTrainingQuestionTypes(request);
+  const allowedAnswers = allowedTrainingAnswers(request);
   const source = new Map(request.words.map(w => [w.id, w]));
   const imported = new Map();
   for (const [i, q] of parsed.questions.entries()) {
@@ -134,8 +129,8 @@ export function parseAIExercises(raw, request, { requireSvg = false } = {}) {
     // the same lexical target; JSON validation cannot establish linguistic equivalence.
     const acceptedAlternatives = [...new Set(q.acceptedAlternatives.map(normalizeAIAnswer))].filter(a => a !== expectedAnswer);
     const word = source.get(q.wordId);
-    if (q.mechanic !== word.mechanic) invalid(prefix + uiText("incorrect answer mode."));
-    const count = word.mechanic === 'standard' ? word.choiceCount - 1 : 0;
+    if (!allowedAnswers.includes(q.mechanic) || (word.mechanic !== undefined && q.mechanic !== word.mechanic)) invalid(prefix + uiText("incorrect answer mode."));
+    const count = q.mechanic === 'standard' ? word.choiceCount - 1 : 0;
     if (!Array.isArray(q.distractors) || q.distractors.length !== count || !q.distractors.every(a => validText(a, 300))) invalid(prefix + uiText("exactly {0} incorrect options are required.", count));
     const distractors = q.distractors.map(normalizeAIAnswer);
     const excluded = new Set([expectedAnswer, ...acceptedAlternatives].map(a => a.toLowerCase()));
@@ -144,8 +139,8 @@ export function parseAIExercises(raw, request, { requireSvg = false } = {}) {
       if (excluded.has(key)) invalid(prefix + uiText("an option is duplicated or matches a correct answer."));
       excluded.add(key);
     }
-    const needsTiles = word.mechanic === 'tiles' && request.tileSource === 'ai';
-    if ((needsTiles || q.tiles !== undefined) && (word.mechanic !== 'tiles' || !validAnswerTiles(q.tiles, expectedAnswer))) {
+    const needsTiles = q.mechanic === 'tiles' && request.tileSource === 'ai';
+    if ((needsTiles || q.tiles !== undefined) && (q.mechanic !== 'tiles' || !validAnswerTiles(q.tiles, expectedAnswer))) {
       invalid(prefix + uiText("Invalid answer tiles. The ordered pieces must assemble the expected answer."));
     }
     const tiles = q.tiles === undefined ? undefined : {
