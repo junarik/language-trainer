@@ -21,7 +21,7 @@ const id='visual-clue-test-1234';
 const date='2026-12-10T12:00:00.000Z';
 const words=[{id:'a',term:'reluctant',intendedMeaning:'unwilling'},{id:'b',term:'fragile'}];
 const req = (list=words,language='en') => makeManualTrainingRequest(list,{...presetRequestOptions('illustration',{}),language,requestId:id},new Date(date),()=>0);
-const plan = r => ({format:'language-trainer-ai-exercises',version:2,requestId:r.requestId,language:r.language,type:r.type,answerMode:r.answerMode,questions:r.words.map((w, i)=>({wordId:w.id,mechanic:(r.allowedAnswers[i % r.allowedAnswers.length]),questionType:'illustration',prompt:'Which word matches the illustration?',expectedAnswer:w.term,acceptedAlternatives:[],distractors:['eager','evident','reliable'],explanation:'Feedback about the meaning.',svg}))});
+const plan = r => ({format:'language-trainer-ai-exercises',version:2,requestId:r.requestId,language:r.language,type:r.type,answerMode:r.answerMode,questions:r.words.map((w, i)=>({wordId:w.id,mechanic:(r.allowedAnswers[i % r.allowedAnswers.length].mode),questionType:'illustration',prompt:'Which word matches the illustration?',expectedAnswer:w.term,acceptedAlternatives:[],distractors:['eager','evident','reliable'],explanation:'Feedback about the meaning.',svg}))});
 function generateTextFor(request, seen = []) {
   return async prompt => {
     assert.match(prompt,/VISUAL CLUE/);
@@ -35,7 +35,7 @@ function memory() { const values=new Map();return {getItem:k=>values.get(k)??nul
 const many = n => Array.from({length:n},(_,i)=>({id:String(i),term:`word-${i}`}));
 
 test('Visual Clue is a fixed illustration-only, four-option mode using the normal 100-word limit',()=>{
-  const r=req();assert.deepEqual(r.allowedQuestionTypes,['illustration']);assert.equal(r.type,'illustration');assert.ok(r.words.every(w=>!Object.hasOwn(w,'mechanic')&&w.choiceCount===4));
+  const r=req();assert.deepEqual(r.allowedQuestionTypes,['illustration']);assert.equal(r.type,'illustration');assert.ok(r.words.every(w=>!Object.hasOwn(w,'mechanic')&&!Object.hasOwn(w,'choiceCount')));
   assert.equal(readPresets(memory()).illustration.type,'illustration');
   assert.equal(presetRequestOptions('illustration',{count:100}).count,AI_MAX_WORDS);
   assert.equal(req(many(100)).words.length,100);
@@ -43,6 +43,10 @@ test('Visual Clue is a fixed illustration-only, four-option mode using the norma
   assert.throws(()=>makeAIRequest(words,{language:'en',type:'mixed',allowedQuestionTypes:['gap','illustration'],count:2,period:'all',requestId:id}));
   assert.throws(()=>validateVisualRequest({...r,answerMode:'mixed'},id));
   assert.equal(validateVisualRequest(req(many(100)),id).words.length,100);
+  assert.deepEqual(r.allowedAnswers,[{mode:'standard',conditions:{choiceCount:4}}]);
+  assert.throws(()=>validateVisualRequest({...r,allowedAnswers:[{mode:'standard',conditions:{choiceCount:5}}]},id));
+  const legacy={...r,allowedAnswers:['standard'],words:r.words.map(w=>({...w,choiceCount:4}))};
+  assert.equal(validateVisualRequest(legacy,id),legacy);
 });
 
 test('SVG allowlist rejects scripts, external resources, CSS, text, malformed XML and oversize data',()=>{

@@ -3,7 +3,7 @@ import { validAnswerTiles } from "./answerTiles.js";
 import { cleanExerciseExplanation } from "./exerciseFeedback.js";
 // Vocabulary selection and versioned, request-bound AI exercise exchange.
 // Preserve the existing public import path; prompt templates live separately.
-import { allowedTrainingQuestionTypes, allowedTrainingAnswers } from './aiPrompts.js';
+import { allowedTrainingQuestionTypes, allowedTrainingAnswers, trainingChoiceCount } from './aiPrompts.js';
 import { validIllustrationPhoto } from './visualClue.js';
 import { svgIllustrationPhoto } from './svgIllustration.js';
 export { buildAIPrompt } from './aiPrompts.js';
@@ -76,12 +76,11 @@ export function makeAIRequest(words, { language, type, parts, period, count, req
   const questionTypes = allowedTrainingQuestionTypes({ type, allowedQuestionTypes });
   const selected = randomAIWords(eligibleAIWords(words, { parts, period }, now), count, random);
   if (!selected.length) throw new Error(uiText("No words match the selected filters."));
-  const allowedAnswers = answerMode === 'mixed' ? [...AI_SELECTABLE_MODES] : [answerMode];
-  const wordsWithCounts = selected.map(word => ({
-    ...textualWord(word),
-    choiceCount: allowedAnswers.includes('standard') ? choiceMin + Math.floor(random() * (choiceMax - choiceMin + 1)) : 0
-  }));
-  return { format: 'language-trainer-ai-request', version: 2, requestId, language, type, answerMode, allowedQuestionTypes: questionTypes, allowedAnswers, tileSource: 'ai', words: wordsWithCounts };
+  const modes = answerMode === 'mixed' ? AI_SELECTABLE_MODES : [answerMode];
+  const allowedAnswers = modes.map(mode => mode === 'standard'
+    ? { mode, conditions: { choiceCount: choiceMin + Math.floor(random() * (choiceMax - choiceMin + 1)) } }
+    : { mode });
+  return { format: 'language-trainer-ai-request', version: 2, requestId, language, type, answerMode, allowedQuestionTypes: questionTypes, allowedAnswers, tileSource: 'ai', words: selected.map(textualWord) };
 }
 // Learned words can be selected by their local metadata, but the dictionary
 // is not a source of linguistic context. Start a fresh exercise from each term.
@@ -112,6 +111,7 @@ export function parseAIExercises(raw, request, { requireSvg = false } = {}) {
     if (!keys(q, ['wordId', 'mechanic', 'prompt', 'expectedAnswer', 'acceptedAlternatives', 'distractors', 'explanation', 'questionType', 'tiles', 'svg', 'photo']) || !source.has(q.wordId) || imported.has(q.wordId)) invalid(prefix + uiText("unknown or duplicate word ID, or extra fields."));
     if (!validText(q.prompt, 4000) || !validText(q.expectedAnswer, 300) || (typeof q.explanation !== 'string' || q.explanation.length > 4000 || /\b(?:data:|blob:)/i.test(q.explanation))) invalid(prefix + uiText("invalid text, answer or explanation."));
     if (!Array.isArray(q.acceptedAlternatives) || q.acceptedAlternatives.length > 10 || !q.acceptedAlternatives.every(a => validText(a, 300))) invalid(prefix + uiText("invalid alternatives."));
+    // Per-word assignments are read only for importing responses to older pending requests.
     const assignedType = request.type === 'mixed' ? source.get(q.wordId).questionType : request.type;
     const questionType = q.questionType === undefined ? assignedType : q.questionType;
     if (!questionTypes.includes(questionType) || (assignedType && questionType !== assignedType)) invalid(prefix + uiText("Invalid generation parameters."));
@@ -130,7 +130,7 @@ export function parseAIExercises(raw, request, { requireSvg = false } = {}) {
     const acceptedAlternatives = [...new Set(q.acceptedAlternatives.map(normalizeAIAnswer))].filter(a => a !== expectedAnswer);
     const word = source.get(q.wordId);
     if (!allowedAnswers.includes(q.mechanic) || (word.mechanic !== undefined && q.mechanic !== word.mechanic)) invalid(prefix + uiText("incorrect answer mode."));
-    const count = q.mechanic === 'standard' ? word.choiceCount - 1 : 0;
+    const count = q.mechanic === 'standard' ? trainingChoiceCount(request, word) - 1 : 0;
     if (!Array.isArray(q.distractors) || q.distractors.length !== count || !q.distractors.every(a => validText(a, 300))) invalid(prefix + uiText("exactly {0} incorrect options are required.", count));
     const distractors = q.distractors.map(normalizeAIAnswer);
     const excluded = new Set([expectedAnswer, ...acceptedAlternatives].map(a => a.toLowerCase()));

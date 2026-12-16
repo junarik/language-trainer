@@ -8,7 +8,7 @@ import { promptPurposes, reviewSections } from './promptReview.js';
 // extensions come from their real builders via synthetic previews.
 const BASE_SUBGROUPS = [
   { id: 'general', label: 'General Instructions', sections: ['ROLE & LANGUAGE', 'WORD MEANING & USAGE'] },
-  { id: 'input', label: 'Input JSON', sections: ['INPUT STRUCTURE', 'WORD PROPERTIES', 'QUESTION TYPE SELECTION', 'ANSWER TYPE SELECTION'] },
+  { id: 'input', label: 'Input JSON', sections: ['INPUT PROCESSING', 'WORD PROPERTIES', 'QUESTION TYPE SELECTION', 'ANSWER TYPE SELECTION'] },
   { id: 'output', label: 'Output JSON', sections: ['OUTPUT FORMAT', 'QUESTION REQUIREMENTS', 'ANSWER REQUIREMENTS'] }
 ];
 const GROUPS = [
@@ -25,6 +25,7 @@ const GROUPS = [
 
 export function createTrainingPromptArchitecture(language, presets = { new: {}, written: {} }) {
   const nodes = new Map();
+  let inputExample;
   function collect(owner, title, body, context, purpose) {
     // Review response instructions here as well; variable JSON samples stay in the full prompt.
     if (owner === 'response-contract') owner = 'base';
@@ -55,6 +56,10 @@ export function createTrainingPromptArchitecture(language, presets = { new: {}, 
       const context = type ? `${label} (${type})` : label;
       if (preview.request) {
         for (const { title, fragments } of exercisePromptSections(preview.request)) {
+          // Display the real synthetic Standard Practice payload separately from reviewable instructions.
+          if (id === 'standard' && title === 'INPUT DATA') {
+            inputExample = fragments.map(fragment => fragment.text).join('\n\n');
+          }
           for (const { module, text } of fragments) collect(module, title, text, context, id);
         }
         if (owner === 'gold') {
@@ -71,7 +76,10 @@ export function createTrainingPromptArchitecture(language, presets = { new: {}, 
   return GROUPS.map(({ modules, ...group }) => {
     if (modules) return { ...group, items: modules.map(([id, label]) => publicNode(nodes.get(id), label)) };
     const subgroups = BASE_SUBGROUPS.map(({ sections, ...subgroup }) => ({ ...subgroup,
-      items: sections.map(section => publicNode(baseItems.find(node => node.id === `base:${section}`)))
+      items: [
+        ...sections.map(section => publicNode(baseItems.find(node => node.id === `base:${section}`))),
+        ...(subgroup.id === 'input' ? [{ id: 'preview:input-data', title: 'Illustrative INPUT DATA', blocks: [], inputExample }] : [])
+      ]
     }));
     return { ...group, subgroups, items: subgroups.flatMap(subgroup => subgroup.items) };
   });

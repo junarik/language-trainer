@@ -218,8 +218,6 @@
 @media (max-width: 700px) { .prompt-explorer .prompt-review-blocks { max-height: 350px; } }
 
 /* Inline reference text belongs to the prompt, so only its presentation changes. */
-.prompt-explorer .prompt-inline-json-label { display: block; margin-top: 10px; color: var(--muted); font-size: 11px; }
-.prompt-explorer .prompt-inline-json { display: block; padding: 8px 10px; margin-top: 4px; background: var(--blue-soft); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 
 /* Reader-only hyperlinks to the actual payload in Full prompt. */
 .prompt-explorer .prompt-input-data-link { color: var(--green-dark); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }

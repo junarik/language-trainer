@@ -13,10 +13,7 @@ export function InputDataLinks({ text, onOpenInputData, onOpenOutputExample }) {
   });
 }
 
-// Render exactly the transmitted instruction. The example is embedded in the
-// same text (and reviewed with it), never fetched from another preview.
+// Render the transmitted instruction; navigation links are reader-only.
 export default function PromptInstructionText({ text, onOpenInputData, onOpenOutputExample }) {
-  const match = /\n((?:Input|Output) JSON example \(partial, illustrative only\):)\n([^\n]+)$/.exec(text);
-  if (!match) return <pre className="prompt-explorer-content"><InputDataLinks text={text} onOpenInputData={onOpenInputData} onOpenOutputExample={onOpenOutputExample} /></pre>;
-  return <pre className="prompt-explorer-content"><InputDataLinks text={text.slice(0, match.index)} onOpenInputData={onOpenInputData} onOpenOutputExample={onOpenOutputExample} />{'\n'}<span className="prompt-inline-json-label">{match[1]}</span>{'\n'}<code className="prompt-inline-json">{match[2]}</code></pre>;
+  return <pre className="prompt-explorer-content"><InputDataLinks text={text} onOpenInputData={onOpenInputData} onOpenOutputExample={onOpenOutputExample} /></pre>;
 }

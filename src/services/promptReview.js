@@ -6,8 +6,8 @@ export function promptPurposes(kinds) {
     : [kind]);
 }
 
-// Separate illustrative JSON from instruction text. It stays visible, but
-// changing an example request ID should not reset instructional review progress.
+// Keep standalone JSON data and response examples visible but outside
+// instructional review tracking.
 function isSample(text) {
   if (!/^(?:\{|\[)/.test(text)) return false;
   try { return typeof JSON.parse(text) === 'object'; }

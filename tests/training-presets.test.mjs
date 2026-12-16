@@ -82,7 +82,7 @@ test('manual and dictionary training always use mixed question types even with o
       for (const request of [makeManualTrainingRequest(words, options, now, () => 0), makeDictionaryTrainingRequest(words, options, now, () => 0)]) {
         assert.equal(request.type, 'mixed');
         assert.ok(request.words.every(word => !Object.hasOwn(word, 'questionType')));
-        if (mode === 'written') assert.ok(request.allowedAnswers.join() === 'typed');
+        if (mode === 'written') assert.ok(request.allowedAnswers.map(entry => entry.mode).join() === 'typed');
       }
     }
   }
@@ -106,12 +106,12 @@ test('both presets use the shared AI request and twelve-section prompt for both 
     assert.equal(request.words.length,2);
     assert.equal([...buildAIPrompt(request).matchAll(/^\[\d{2}\. /gm)].length,12);
     if(p.id==='new') {
-      assert.ok(request.words.every(w=>w.choiceCount === 4));
-      assert.deepEqual(request.allowedAnswers,['standard','tiles']);
+      assert.ok(request.words.every(w=>!Object.hasOwn(w,'choiceCount')));
+      assert.deepEqual(request.allowedAnswers,[{mode:'standard',conditions:{choiceCount:4}},{mode:'tiles'}]);
       assert.ok(request.words.every(w=>!Object.hasOwn(w,'questionType')));
       assert.match(buildAIPrompt(request), /Randomly choose a question type for each word from the allowedQuestionTypes array in the JSON input\./);
     }
-    if(p.id==='written') assert.ok(request.allowedAnswers.join() === 'typed');
+    if(p.id==='written') assert.ok(request.allowedAnswers.map(entry => entry.mode).join() === 'typed');
   }
 });
 test('all mode names and descriptions are localized without changing preset IDs', () => {

@@ -65,9 +65,9 @@ test('the prompt allowlist also excludes stale sense examples in old request obj
   const legacy = {...request,words:request.words.map(w=>({...w,senseExamples:saved.questions}))};
   assert.deepEqual(input(legacy),input(request));
   const prompt = buildAIPrompt(legacy);
-  const meaning = prompt.split('[02. WORD MEANING & USAGE]')[1].split('[03. INPUT STRUCTURE]')[0];
+  const meaning = prompt.split('[02. WORD MEANING & USAGE]')[1].split('[03. INPUT PROCESSING]')[0];
   assert.match(meaning,/Use the meaning specified by the learner\. Otherwise, prioritize the most common and practically useful meaning of the word or expression\./);
-  assert.match(prompt.split('[04. WORD PROPERTIES]')[1].split('[05. QUESTION TYPE SELECTION]')[0],/words\[\]\.intendedMeaning is optional learner-supplied meaning or context/);
+  assert.match(prompt.split('[04. WORD PROPERTIES]')[1].split('[05. QUESTION TYPE SELECTION]')[0],/words\[\]\.intendedMeaning — Optional learner-supplied meaning or context/);
   assert.doesNotMatch(meaning,/senseExamples|dictionary/i);
   assert.doesNotMatch(prompt,/senseExamples|To ask someone to pay/);
 });

@@ -36,13 +36,14 @@ function checkReferences(index) {
 
 test('training purpose options resolve every actual builder path in both languages', () => {
   assert.deepEqual(promptPurposes(TRAINING_PROMPT_KINDS).map(p => p.id), [
-    'standard', 'written', 'gold:new', 'gold:written', 'image', 'word-followup'
+    'standard', 'written', 'illustration', 'gold:new', 'gold:written', 'image', 'word-followup'
   ]);
   for (const language of ['en', 'de']) for (const type of ['gap', 'definition', 'mixed']) {
     const index = trainingIndex(language, type);
     const p = id => index.previews.get(id);
     assert.equal(p('standard').prompt, buildAIPrompt(p('standard').request));
     assert.equal(p('written').prompt, buildAIPrompt(p('written').request));
+    assert.equal(p('illustration').prompt, buildAIPrompt(p('illustration').request));
     assert.equal(p('written').request.type, type);
     for (const id of ['gold:new', 'gold:written']) {
       const preview = p(id);
@@ -62,7 +63,7 @@ test('identical instruction blocks share review marks across all purposes', () =
   assert.equal(roleSection.title, 'ROLE & LANGUAGE');
   assert.equal(roleSection.blocks.length, 1);
   const [role] = roleSection.blocks.map(block => block.text);
-  const language = p('standard').sections.find(s => s.id === 'INPUT STRUCTURE').blocks[0].text;
+  const language = p('standard').sections.find(s => s.id === 'INPUT PROCESSING').blocks[0].text;
   const reviewed = new Set([role]);
   const related = ['standard', 'written', 'gold:new', 'gold:written'];
   for (const id of related) {
@@ -72,9 +73,9 @@ test('identical instruction blocks share review marks across all purposes', () =
   assert.equal(reviewProgress(p('word-followup').sections, reviewed).done, 0);
   assert.equal(reviewProgress(trainingIndex('de', 'gap').previews.get('standard').sections, reviewed).done, 1);
   reviewed.add(language);
-  for (const id of related) assert.deepEqual(reviewProgress(p(id).sections.filter(s => ['ROLE & LANGUAGE', 'INPUT STRUCTURE'].includes(s.id)), reviewed), { total: 2, done: 2 });
+  for (const id of related) assert.deepEqual(reviewProgress(p(id).sections.filter(s => ['ROLE & LANGUAGE', 'INPUT PROCESSING'].includes(s.id)), reviewed), { total: 2, done: 2 });
   reviewed.delete(role);
-  for (const id of related) assert.deepEqual(reviewProgress(p(id).sections.filter(s => ['ROLE & LANGUAGE', 'INPUT STRUCTURE'].includes(s.id)), reviewed), { total: 2, done: 1 });
+  for (const id of related) assert.deepEqual(reviewProgress(p(id).sections.filter(s => ['ROLE & LANGUAGE', 'INPUT PROCESSING'].includes(s.id)), reviewed), { total: 2, done: 1 });
   const updated = reviewSections([{ id: '01', body: role + ' Edited.' }]);
   assert.deepEqual(reviewProgress(updated, reviewed), { total: 1, done: 0 });
 });

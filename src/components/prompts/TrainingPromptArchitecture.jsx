@@ -14,7 +14,7 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
   const complete = node => { const progress = count(node); return progress.total > 0 && progress.done === progress.total; };
   function nextUnread() {
     const position = items.indexOf(item);
-    const next = [...items.slice(position + 1), ...items.slice(0, position + 1)].find(node => !complete(node));
+    const next = [...items.slice(position + 1), ...items.slice(0, position + 1)].find(node => node.blocks.length > 0 && !complete(node));
     if (next) onSelect(next.id);
   }
   function renderGroup(group) {
@@ -25,14 +25,14 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
         {group.subgroups ? group.subgroups.map(renderGroup) : group.items.map(node => <Button key={node.id} variant="selection"
           className={`architecture-node ${complete(node) ? 'prompt-section-reviewed' : ''}`}
           aria-pressed={node.id === item.id} onClick={() => onSelect(node.id)}>
-          <span>{node.title}</span><small>{complete(node) ? 'Reviewed' : `${count(node).total - count(node).done} unread`}</small>
+          <span>{node.title}</span>{node.inputExample !== undefined ? <small>Preview only</small> : <small>{complete(node) ? 'Reviewed' : `${count(node).total - count(node).done} unread`}</small>}
         </Button>)}
       </div>
     </details>;
   }
   return <Card as="section" className="prompt-explorer training-prompt-architecture lt-core-ui">
     <div className="architecture-heading">
-      <div><h3 className="prompt-reader-title">Prompt blocks</h3><p>Reusable instructions, input interpretation and output requirements. Complete configuration-specific JSON examples are in Prompts to AI.</p></div>
+      <div><h3 className="prompt-reader-title">Prompt blocks</h3><p>Reusable instructions, input interpretation and output requirements. Input JSON includes a separate, local input example. Full prompts and complete response examples are in Prompts to AI.</p></div>
       <SelectField label="Study language" value={language} onChange={event => onLanguageChange(event.target.value)}>
         <option value="en">English (EN)</option><option value="de">Deutsch (DE)</option>
       </SelectField>
@@ -52,22 +52,28 @@ export default function TrainingPromptArchitecture({ language, onLanguageChange,
         {renderGroup(groups[4])}
       </nav>
       <div className="prompt-explorer-detail">
-        <div className="prompt-explorer-detail-header"><strong>{item.title}</strong><span>{count(item).done}/{count(item).total} reviewed</span></div>
-        <div className="architecture-description">{`${groups.find(group => group.items.includes(item)).detail}. Each block below, including its JSON references, is part of the actual AI prompt.`}</div>
-        <div className="prompt-review-blocks">
-          {item.blocks.map(block => {
-            const done = reviewed.has(block.text);
-            return <article className="prompt-review-block" key={block.id}>
-              <div className="prompt-review-block-header"><span className="prompt-review-badge">{block.section || 'Instruction'}</span>
-                <Button size="small" aria-pressed={done} onClick={() => onToggleReviewed(block.text)}>{done ? 'Mark unread' : 'Mark reviewed'}</Button>
-              </div>
-              {done && hideReviewed ? <p className="prompt-review-collapsed">Reviewed — text collapsed</p> : <PromptInstructionText text={block.text} onOpenInputData={onOpenInputData && block.purposes.length ? () => onOpenInputData(block.purposes[0]) : undefined} onOpenOutputExample={onOpenOutputExample && block.purposes.length && item.id === 'base:OUTPUT FORMAT' ? () => onOpenOutputExample(block.purposes[0]) : undefined} />}
-              <details className="prompt-review-references"><summary>Used by {block.contexts.length} {block.contexts.length === 1 ? 'configuration' : 'configurations'}</summary>
-                <ul className="architecture-contexts">{block.contexts.map(context => <li key={context}>{context}</li>)}</ul>
-              </details>
-            </article>;
-          })}
-        </div>
+        <div className="prompt-explorer-detail-header"><strong>{item.title}</strong>{item.inputExample === undefined && <span>{count(item).done}/{count(item).total} reviewed</span>}</div>
+        {item.inputExample !== undefined ? <article className="architecture-input-example" id="training-prompt-input-data">
+          <h4>Illustrative INPUT DATA — Standard Practice</h4>
+          <p>Preview only — synthetic vocabulary generated with the real input builder for the selected study language. This example is not added to AI prompts or counted as a reviewable instruction.</p>
+          <pre className="prompt-explorer-content prompt-code" tabIndex={0}>{item.inputExample}</pre>
+        </article> : <>
+          <div className="architecture-description">{`${groups.find(group => group.items.includes(item)).detail}. Each block below is part of the actual AI prompt.`}</div>
+          <div className="prompt-review-blocks">
+            {item.blocks.map(block => {
+              const done = reviewed.has(block.text);
+              return <article className="prompt-review-block" key={block.id}>
+                <div className="prompt-review-block-header"><span className="prompt-review-badge">{block.section || 'Instruction'}</span>
+                  <Button size="small" aria-pressed={done} onClick={() => onToggleReviewed(block.text)}>{done ? 'Mark unread' : 'Mark reviewed'}</Button>
+                </div>
+                {done && hideReviewed ? <p className="prompt-review-collapsed">Reviewed — text collapsed</p> : <PromptInstructionText text={block.text} onOpenInputData={item.id === 'base:INPUT PROCESSING' ? () => onSelect('preview:input-data') : onOpenInputData && block.purposes.length ? () => onOpenInputData(block.purposes[0]) : undefined} onOpenOutputExample={onOpenOutputExample && block.purposes.length && item.id === 'base:OUTPUT FORMAT' ? () => onOpenOutputExample(block.purposes[0]) : undefined} />}
+                <details className="prompt-review-references"><summary>Used by {block.contexts.length} {block.contexts.length === 1 ? 'configuration' : 'configurations'}</summary>
+                  <ul className="architecture-contexts">{block.contexts.map(context => <li key={context}>{context}</li>)}</ul>
+                </details>
+              </article>;
+            })}
+          </div>
+        </>}
       </div>
     </div>
   </Card>;

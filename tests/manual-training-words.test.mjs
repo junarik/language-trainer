@@ -32,7 +32,8 @@ test('all available presets use every explicit word, independently of dictionary
     assert.deepEqual(request.words.map(w=>w.term),words.map(w=>w.term));
     assert.equal(request.answerMode,options.answerMode);
     assert.equal(request.language,language);
-    assert.ok(request.words.every(w=>w.choiceCount === (request.allowedAnswers.includes('standard') ? 4 : 0)));
+    assert.ok(request.words.every(w=>!Object.hasOwn(w,'choiceCount')));
+    assert.deepEqual(request.allowedAnswers.find(entry => entry.mode === 'standard')?.conditions, request.allowedAnswers.some(entry => entry.mode === 'standard') ? {choiceCount:4} : undefined);
     assert.match(buildAIPrompt(request),/most common and practically useful meaning/);
     assert.doesNotMatch(buildAIPrompt(request),/infer its part of speech/);
     assert.ok(request.words.every(w=>!Object.hasOwn(w,'questions')));
@@ -41,7 +42,7 @@ test('all available presets use every explicit word, independently of dictionary
 test('manual requests can use the existing response validator and session queue without dictionary entries',()=>{
   const words=parseManualTrainingWords('in Betracht ziehen\nberücksichtigen');
   const request=makeManualTrainingRequest(words,{language:'de',type:'gap',answerMode:'mixed',choiceMin:4,choiceMax:4,requestId:'new-list'},now,()=>0);
-  const raw=JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map((w, i)=>({wordId:w.id,mechanic:(request.allowedAnswers[i % request.allowedAnswers.length]),prompt:'Wir müssen das ___.',expectedAnswer:w.term,...((request.allowedAnswers[i % request.allowedAnswers.length])==='tiles'?{tiles:sampleAnswerTiles(w.term)}:{}),acceptedAlternatives:[],distractors:(request.allowedAnswers[i % request.allowedAnswers.length])==='standard'?['verwerfen','ignorieren','vergessen']:[],explanation:'A sample response for structural validation.'}))});
+  const raw=JSON.stringify({format:'language-trainer-ai-exercises',version:2,requestId:request.requestId,language:request.language,type:request.type,answerMode:request.answerMode,questions:request.words.map((w, i)=>({wordId:w.id,mechanic:(request.allowedAnswers[i % request.allowedAnswers.length].mode),prompt:'Wir müssen das ___.',expectedAnswer:w.term,...((request.allowedAnswers[i % request.allowedAnswers.length].mode)==='tiles'?{tiles:sampleAnswerTiles(w.term)}:{}),acceptedAlternatives:[],distractors:(request.allowedAnswers[i % request.allowedAnswers.length].mode)==='standard'?['verwerfen','ignorieren','vergessen']:[],explanation:'A sample response for structural validation.'}))});
   assert.equal(parseAIExercises(raw,request).length,2);
   assert.deepEqual(makeAIQueue(request,raw).map(w=>w.term),words.map(w=>w.term));
   assert.ok(makeAIQueue(request,raw).every(w=>w.q.aiQuestion));

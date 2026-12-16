@@ -74,7 +74,7 @@ test('all six locale/study combinations retain the same AI prompt and content ru
     const results=Object.keys(UI_LANGUAGES).map(locale=>JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',run,locale,study],{cwd:root,encoding:'utf8'})));
     for (const result of results) {
       assert.equal(result.prompt,results[0].prompt);
-      assert.match(result.prompt, /Write prompts, explanations and answers in the study language specified by the input field language\./);
+      assert.match(result.prompt, /Use the study language specified by the language field\./);
       const input = JSON.parse(result.prompt.split('[12. INPUT DATA]')[1]);
       assert.equal(input.language, study);
       assert.equal(result.term,study==='de'?'das Haus':'the house');

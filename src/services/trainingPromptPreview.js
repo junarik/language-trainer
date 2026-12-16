@@ -1,3 +1,4 @@
+import { trainingChoiceCount } from './aiPrompts.js';
 import { AI_TYPES, buildAIPrompt, makeAIQueue } from './aiTraining.js';
 import { makeManualTrainingRequest } from './manualTrainingWords.js';
 import { presetRequestOptions } from './trainingPresets.js';
@@ -102,12 +103,12 @@ export function createTrainingPromptPreview(kind, mode, language, config) {
     language, type: request.type, answerMode: request.answerMode,
     questions: request.words.map((word, i) => {
       const [term, , gap, definition, incorrect] = sample[i];
-      const mechanic = request.allowedAnswers[i % request.allowedAnswers.length];
+      const mechanic = request.allowedAnswers[i % request.allowedAnswers.length].mode;
       const type = request.type === 'mixed' ? sampleTypes[i] : request.type;
       const question = type === 'gap' ? gap : definition;
       return { wordId: word.id, mechanic, ...(request.type === 'mixed' ? { questionType: type } : {}),
         ...(mechanic === 'tiles' ? { tiles: { parts: term.match(/.{1,3}/gu), extras: ['xy', 'zz', 'qq'] } } : {}), prompt: mechanic === 'typed' ? question : question.replace(/ \([^)]*\)$/, ''),
-        expectedAnswer: term, acceptedAlternatives: [], distractors: mechanic === 'standard' ? Array.from({ length: word.choiceCount - 1 }, (_, j) => incorrect[j] ?? `option ${j + 1}`) : [],
+        expectedAnswer: term, acceptedAlternatives: [], distractors: mechanic === 'standard' ? Array.from({ length: trainingChoiceCount(request, word) - 1 }, (_, j) => incorrect[j] ?? `option ${j + 1}`) : [],
         explanation: language === 'en' ? 'Illustrative previous answer.' : 'Beispiel für eine frühere Antwort.' };
     })
   };

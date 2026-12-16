@@ -25,9 +25,77 @@ test('architecture covers reusable live instructions, including response instruc
     assert.ok(!nodes.some(node => node.id === 'base:INPUT DATA'));
     assert.ok(nodes.some(node => node.id === 'base:OUTPUT FORMAT'));
     assert.deepEqual(createTrainingPromptArchitecture(language)[0].subgroups.map(group => group.label), ['General Instructions', 'Input JSON', 'Output JSON']);
-    assert.ok(nodes.every(node => node.blocks.length > 0));
+    assert.ok(nodes.every(node => node.id === 'preview:input-data' ? node.blocks.length === 0 : node.blocks.length > 0));
     for (const node of nodes) assert.equal(new Set(node.blocks.map(block => block.text)).size, node.blocks.length);
     assert.deepEqual(nodes.filter(node => ['standard', 'tiles', 'typed'].includes(node.id)).map(node => node.id), ['standard', 'tiles', 'typed']);
+  }
+});
+
+test('a dedicated input example article displays the full synthetic payload without adding reviewable instructions', () => {
+  for (const language of ['en', 'de']) {
+    const presets = { new: { count: 25 }, written: { type: 'definition' } };
+    const nodes = createTrainingPromptArchitecture(language, presets).flatMap(group => group.items);
+    const input = nodes.find(node => node.id === 'preview:input-data');
+    const inputGroup = createTrainingPromptArchitecture(language, presets)[0].subgroups.find(group => group.id === 'input');
+    assert.equal(inputGroup.items.at(-1).id, input.id);
+    assert.equal(input.title, 'Illustrative INPUT DATA');
+    assert.deepEqual(input.blocks, []);
+    const processing = nodes.find(node => node.id === 'base:INPUT PROCESSING');
+    assert.equal(processing.title, 'Input processing');
+    assert.equal(processing.blocks.length, 1);
+    assert.equal(processing.blocks[0].text, 'Generate exactly one exercise per entry in the words array in INPUT DATA.\nUse the study language specified by the language field.');
+    assert.ok(!Object.hasOwn(processing, 'inputExample'));
+    assert.equal(inputGroup.items[0].id, processing.id);
+    assert.ok(!nodes.some(node => node.id === 'base:INPUT STRUCTURE'));
+    const { prompt, request } = createTrainingPurposePreview('standard', language, presets);
+    const sections = splitTrainingPrompt(prompt);
+    assert.equal(sections.find(section => section.id === 'INPUT PROCESSING').body, processing.blocks[0].text);
+    const data = sections.filter(section => section.id === 'INPUT DATA');
+    assert.equal(data.length, 1);
+    assert.equal(input.inputExample, data[0].body);
+    const parsed = JSON.parse(input.inputExample);
+    assert.equal(parsed.language, language);
+    assert.deepEqual(parsed.allowedQuestionTypes, request.allowedQuestionTypes);
+    assert.deepEqual(parsed.allowedAnswers, request.allowedAnswers);
+    assert.equal(parsed.words.length, 4);
+    assert.ok(parsed.words.every(word => word.id.startsWith('example-')));
+    assert.ok(parsed.words.every(word => !Object.hasOwn(word, 'mechanic') && !Object.hasOwn(word, 'questionType')));
+    assert.deepEqual(nodes.filter(node => Object.hasOwn(node, 'inputExample')).map(node => node.id), [input.id]);
+    assert.ok(!input.blocks.some(block => block.text === input.inputExample));
+    assert.deepEqual(reviewProgress([input], new Set([input.inputExample])), { total: 0, done: 0 });
+    const reviewed = new Set(nodes.flatMap(node => node.blocks.map(block => block.text)));
+    assert.deepEqual(reviewProgress(nodes, reviewed), reviewProgress(nodes.filter(node => node !== input), reviewed));
+    assert.doesNotMatch(prompt, /Illustrative INPUT DATA|Preview only/);
+    assert.equal(buildAIPrompt(request), prompt);
+  }
+  const component = readFileSync(new URL('../src/components/prompts/TrainingPromptArchitecture.jsx', import.meta.url), 'utf8');
+  assert.match(component, /Illustrative INPUT DATA — Standard Practice/);
+  assert.match(component, /This example is not added to AI prompts/);
+  assert.match(component, /<pre[^>]*>\{item\.inputExample\}<\/pre>/);
+  assert.match(component, /item\.inputExample !== undefined \? <article/);
+  assert.match(component, /item\.inputExample === undefined && <span>/);
+  assert.match(component, /node\.inputExample !== undefined \? <small>Preview only/);
+  assert.match(component, /find\(node => node\.blocks\.length > 0 && !complete\(node\)\)/);
+  assert.match(component, /item\.id === 'base:INPUT PROCESSING' \? \(\) => onSelect\('preview:input-data'\)/);
+});
+
+test('word properties are four separate bullet lines in the live instruction and reader', () => {
+  const expected = [
+    '- words[].id — Identifies the input word.',
+    '- words[].term — Specifies the target word.',
+    '- words[].intendedMeaning — Optional learner-supplied meaning or context.',
+    '- words[].partOfSpeech — Consider the supplied part of speech when present.'
+  ];
+  for (const language of ['en', 'de']) {
+    const node = createTrainingPromptArchitecture(language)[0].items.find(node => node.id === 'base:WORD PROPERTIES');
+    assert.equal(node.blocks.length, 1);
+    assert.deepEqual(node.blocks[0].text.split('\n'), expected);
+    for (const { id } of promptPurposes(TRAINING_PROMPT_KINDS)) {
+      const { prompt, request } = createTrainingPurposePreview(id, language, { new: {}, written: {} });
+      if (!request) continue;
+      const section = splitTrainingPrompt(prompt).find(section => section.id === 'WORD PROPERTIES');
+      assert.equal(section.body, node.blocks[0].text);
+    }
   }
 });
 
@@ -40,8 +108,9 @@ test('base subgroups separate general rules, input interpretation and output ins
     const text = group => group.items.flatMap(node => node.blocks.map(block => block.text)).join('\n');
     assert.doesNotMatch(text(general), /(?:Input|Output) JSON example|words\[\]|questions\[\]/);
     assert.match(text(input), /Randomly choose a question type for each word from the allowedQuestionTypes array/);
-    assert.match(text(input), /Randomly choose an answer type for each word from the allowedAnswers array/);
-    assert.match(text(input), /Assigned words\[\]\.questionType values take precedence/);
+    assert.match(text(input), /Randomly choose an answer type for each word from allowedAnswers\[\]\.mode/);
+    assert.doesNotMatch(text(input), /words\[\]\.questionType/);
+    assert.equal(input.items.find(node => node.id === 'base:QUESTION TYPE SELECTION').blocks.length, 1);
     assert.doesNotMatch(text(input), /Output JSON example/);
     assert.match(text(output), /Return exactly one JSON object/);
     assert.match(text(output), /questions\[\]\.expectedAnswer/);
@@ -94,43 +163,27 @@ test('question clarity rules belong to their question type, not the shared base'
   }
 });
 
-test('generic type selection is shared by all training, with assigned types taking precedence', () => {
+test('generic type selection is shared by all training, with Gold using previous-question references', () => {
   const randomRule = 'Randomly choose a question type for each word from the allowedQuestionTypes array in the JSON input.';
   const assignedRule = 'Use the specified question type for each exercise.';
   for (const language of ['en', 'de']) {
     for (const type of ['gap', 'definition', 'mixed']) {
       const presets = { new: {}, written: { type } };
-      for (const [id, random, assigned] of [
-        ['standard', true, false],
-        ['written', type === 'mixed', false],
-        ['gold:new', false, true],
-        ['gold:written', false, true]
-      ]) {
+      for (const id of ['standard', 'written', 'gold:new', 'gold:written', 'illustration']) {
         const { prompt, request } = createTrainingPurposePreview(id, language, presets);
         assert.equal(prompt.split(randomRule).length - 1, 1, id);
-        assert.equal(prompt.includes('Assigned words[].questionType values take precedence over random selection.'), assigned, id);
+        assert.doesNotMatch(prompt, /words\[\]\.questionType/, id);
+        assert.equal(prompt.includes('instead of random question-type selection, use definition if the previous type is gap, and gap if the previous type is definition'), id.startsWith('gold:'), id);
         assert.ok(!prompt.includes(assignedRule), id);
         assert.doesNotMatch(prompt, /most suitable question type|approximately balanced mix|including within each answer mechanic/);
-        if (random) assert.ok(request.words.every(word => !Object.hasOwn(word, 'questionType')));
-        if (assigned) assert.ok(request.words.every(word => ['gap', 'definition'].includes(word.questionType)));
+        assert.ok(request.words.every(word => !Object.hasOwn(word, 'questionType')));
+        const data = JSON.parse(splitTrainingPrompt(prompt).find(section => section.id === 'INPUT DATA').body);
+        assert.ok(data.words.every(word => !Object.hasOwn(word, 'questionType')));
       }
     }
   }
 });
 
-
-// These references are instructions in the real prompt, not UI-only examples.
-function reference(block, direction = 'Input') {
-  const marker = `\n${direction} JSON example (partial, illustrative only):\n`;
-  assert.ok(block.text.includes(marker), block.text);
-  return JSON.parse(block.text.split(marker)[1]);
-}
-function instruction(node, section, direction = 'Input') {
-  const marker = `${direction} JSON example (partial, illustrative only):`;
-  const block = node.blocks.find(block => block.section === section && block.text.includes(marker));
-  assert.ok(block, `${node.id} / ${section}`);
-  return block;
-}
 
 test('mechanic blocks contain generation instructions without input assignments', () => {
   for (const language of ['en', 'de']) for (const type of ['gap', 'definition', 'mixed']) {
@@ -144,11 +197,13 @@ test('mechanic blocks contain generation instructions without input assignments'
       const { prompt, request } = createTrainingPurposePreview(purpose, language, presets);
       assert.ok(prompt.includes(block.text));
       const payload = JSON.parse(reviewSections(splitTrainingPrompt(prompt)).find(s => s.id === 'INPUT DATA').blocks.find(b => b.sample).text);
-      assert.ok(payload.allowedAnswers.includes(mechanic));
+      assert.ok(payload.allowedAnswers.some(entry => entry.mode === mechanic));
       assert.equal(payload.words.length, request.words.length);
       if (mechanic === 'tiles') {
-        const output = instruction(nodes.get(mechanic), 'OUTPUT FORMAT', 'Output');
-        assert.equal(reference(output, 'Output').questions[0].mechanic, mechanic);
+        const output = nodes.get(mechanic).blocks.find(block => block.section === 'OUTPUT FORMAT');
+        assert.match(output.text, /tiles\.parts.*tiles\.extras.*tiles\.separator/);
+        assert.match(output.text, /The ordered parts must assemble expectedAnswer/);
+        assert.match(output.text, /Use an empty distractors array\. For other exercises, omit tiles/);
         assert.ok(prompt.includes(output.text));
       } else if (mechanic === 'standard') {
         assert.ok(!nodes.get(mechanic).blocks.some(block => block.section === 'OUTPUT FORMAT'));
@@ -162,10 +217,10 @@ test('mechanic blocks contain generation instructions without input assignments'
     assert.match(nodes.get('base:QUESTION TYPE SELECTION').blocks[0].text, /allowedQuestionTypes/);
     assert.match(nodes.get('base:WORD PROPERTIES').blocks[0].text, /words\[\]\.intendedMeaning/);
     assert.match(nodes.get('base:ANSWER TYPE SELECTION').blocks[0].text, /allowedAnswers/);
-    assert.ok(nodes.get('gold').blocks.some(block => block.text.includes('words[].id') && Array.isArray(reference(block))));
+    assert.ok(nodes.get('gold').blocks.some(block => block.text.includes('words[].id') && block.text.includes('prompt, type and expectedAnswer')));
     assert.ok(!nodes.has('regenerate'));
-    assert.ok(nodes.get('word-followup').blocks.some(block => block.text.includes('exercise.term') && reference(block).conversation[0].role === 'user'));
-    assert.ok(nodes.get('image').blocks.every(block => !block.text.includes('Input JSON example (partial')));
+    assert.ok(nodes.get('word-followup').blocks.some(block => block.text.includes('exercise.term') && block.text.includes('final user entry in conversation')));
+    assert.ok([...nodes.values()].every(node => node.blocks.every(block => !/JSON example \(partial|illustrative fragments|Array examples show structure/.test(block.text))));
     assert.ok([...nodes.values()].every(node => !Object.hasOwn(node, 'inputExamples')));
   }
 });
@@ -184,9 +239,9 @@ test('mechanic modules are included by allowed answers even for a single word', 
     assert.equal(data.words.length, 1);
     assert.equal(data.words[0].term, 'real-vocabulary');
     assert.ok(!Object.hasOwn(data.words[0], 'mechanic'));
-    assert.deepEqual(data.allowedAnswers, ['standard', 'tiles']);
-    assert.equal(data.words[0].choiceCount, 7);
-    if (mechanic === 'standard') assert.match(prompt, /the number of answer options specified by that word's choiceCount/);
+    assert.deepEqual(data.allowedAnswers, [{mode:'standard',conditions:{choiceCount:7}},{mode:'tiles'}]);
+    assert.ok(!Object.hasOwn(data.words[0], 'choiceCount'));
+    if (mechanic === 'standard') assert.match(prompt, /the number of answer options specified by the standard mode’s conditions\.choiceCount/);
   }
 });
 
@@ -201,6 +256,8 @@ test('the two reader views use the same instruction text and no detached JSON ex
     assert.doesNotMatch(source, /inputExamples|onOpenJson|initialTarget/);
   }
   assert.match(read('src/components/prompts/PromptExplorer.jsx'), /writeText\(preview.prompt\)/);
+  assert.doesNotMatch(read('src/components/prompts/PromptInstructionText.jsx'), /partial, illustrative only|prompt-inline-json/);
+  assert.doesNotMatch(read('src/components/prompts/TrainingPromptArchitecture.jsx'), /including its JSON references/);
 });
 
 test('AI input omits internal headers, but output metadata remains exact across all exercise purposes', () => {
@@ -222,47 +279,77 @@ test('AI input omits internal headers, but output metadata remains exact across 
   }
 });
 
-test('all base JSON references are generic placeholders, while specialized modules and real data retain concrete values', () => {
-  const expected = new Map([
-    ['INPUT STRUCTURE', [{ language: '<study language code>', allowedQuestionTypes: ['<question type>'], allowedAnswers: ['<answer type>'], words: [{ id: '<word id>', term: '<target word>', partOfSpeech: '<part of speech>', intendedMeaning: '<learner context>', choiceCount: 4 }] }]],
-    ['QUESTION REQUIREMENTS', [{ questions: [{ prompt: '<question>', explanation: '<feedback>' }] }]],
-    ['ANSWER REQUIREMENTS', [{ questions: [{ expectedAnswer: '<answer>' }] }]],
-    ['OUTPUT FORMAT', [{ questions: [{ questionType: '<selected question type>' }] }]]
-  ]);
-  const genericTexts = [];
+test('actual input retains vocabulary and never sends legacy per-word question-type assignments', () => {
   for (const language of ['en', 'de']) {
     const base = createTrainingPromptArchitecture(language)[0].items;
-    const references = base.flatMap(node => node.blocks.filter(block => /JSON example \(partial, illustrative only\):/.test(block.text)));
-    assert.deepEqual(new Set(references.map(block => block.section)), new Set(expected.keys()));
-    for (const [section, examples] of expected) {
-      assert.deepEqual(references.filter(block => block.section === section).map(block => reference(block, block.text.includes('Output JSON example') ? 'Output' : 'Input')), examples);
-    }
-    genericTexts.push(references.map(block => block.text));
     const { request } = createTrainingPurposePreview('standard', language, { new: {}, written: {} });
     const prompt = buildAIPrompt(request);
-    for (const block of references) assert.ok(prompt.includes(block.text), block.section);
     const data = JSON.parse(splitTrainingPrompt(prompt).find(section => section.id === 'INPUT DATA').body);
     assert.equal(data.language, language);
     assert.deepEqual(data.allowedQuestionTypes, request.allowedQuestionTypes);
-    assert.deepEqual(data.words, request.words.map(({ id, term, partOfSpeech, intendedMeaning, mechanic, choiceCount }) => ({
-      id, term, ...(partOfSpeech ? { partOfSpeech } : {}), ...(intendedMeaning ? { intendedMeaning } : {}), choiceCount
+    assert.deepEqual(data.words, request.words.map(({ id, term, partOfSpeech, intendedMeaning, mechanic }) => ({
+      id, term, ...(partOfSpeech ? { partOfSpeech } : {}), ...(intendedMeaning ? { intendedMeaning } : {})
     })));
 
-    // A real request can also contain assigned and unassigned words together.
+    // A recovered old request can contain assignments; they are not sent in new prompts.
     const partial = { ...request, words: request.words.map((word, i) => i === 0 ? { ...word, questionType: 'definition' } : word) };
     const section = exercisePromptSections(partial).find(section => section.title === 'QUESTION TYPE SELECTION');
     const partialRule = section.fragments.find(fragment => fragment.module === 'base');
     assert.match(partialRule.text, /allowedQuestionTypes/);
     assert.equal(partialRule.text, base.find(node => node.id === 'base:QUESTION TYPE SELECTION').blocks[0].text);
-    assert.match(buildAIPrompt(partial), /Assigned words\[\]\.questionType values take precedence over random selection/);
+    assert.doesNotMatch(buildAIPrompt(partial), /words\[\]\.questionType/);
     const actual = JSON.parse(splitTrainingPrompt(buildAIPrompt(partial)).find(section => section.id === 'INPUT DATA').body);
-    assert.equal(actual.words[0].questionType, 'definition');
-    assert.ok(actual.words.slice(1).every(word => !Object.hasOwn(word, 'questionType')));
+    assert.deepEqual(actual, data);
   }
-  assert.deepEqual(genericTexts[0], genericTexts[1]);
 });
 
-test('INPUT DATA hyperlinks resolve to the real payload in the matching training purpose, not inline examples', async () => {
+// A full exercise envelope is the only output example. Gold additionally sends
+// real earlier questions; word follow-up sends real context and expects text.
+test('all training purposes omit partial JSON fragments and keep only their actual payloads and complete response contract', () => {
+  const obsolete = /JSON example \(partial|illustrative fragments|Array examples show structure|<study language code>|<selected question type>|<piece 1>|<previous question>|<learner question>/;
+  for (const language of ['en', 'de']) for (const type of ['gap', 'definition', 'mixed']) {
+    const presets = { new: {}, written: { type } };
+    for (const { id } of promptPurposes(TRAINING_PROMPT_KINDS)) {
+      const { prompt, request } = createTrainingPurposePreview(id, language, presets);
+      assert.doesNotMatch(prompt, obsolete, id);
+      if (id === 'image') continue; // Independent image extraction has its own complete success/failure responses.
+      const sections = reviewSections(splitTrainingPrompt(prompt));
+      const samples = sections.flatMap(section => section.blocks.filter(block => block.sample).map(block => section.id));
+      assert.deepEqual(samples, request ? ['OUTPUT FORMAT', 'INPUT DATA', ...(id.startsWith('gold:') ? ['GOLD CHALLENGE'] : [])] : ['INPUT DATA'], id);
+      for (const block of sections.flatMap(section => section.blocks).filter(block => !block.sample)) {
+        assert.doesNotMatch(block.text, /^(?:\{|\[)/m, id);
+      }
+      if (!request) {
+        const input = JSON.parse(sections.find(section => section.id === 'INPUT DATA').body);
+        assert.equal(input.exercise.studyLanguage, language === 'de' ? 'German' : 'English');
+        assert.equal(input.conversation.at(-1).role, 'user');
+        continue;
+      }
+      const data = JSON.parse(sections.find(section => section.id === 'INPUT DATA').body);
+      assert.deepEqual(data.allowedQuestionTypes, request.allowedQuestionTypes);
+      assert.deepEqual(data.allowedAnswers, request.allowedAnswers);
+      assert.deepEqual(data.words.map(word => word.id), request.words.map(word => word.id));
+      const example = JSON.parse(sections.find(section => section.id === 'OUTPUT FORMAT').blocks.find(block => block.sample).text);
+      const question = example.questions[0];
+      assert.equal(example.questions.length, 1);
+      assert.equal(question.mechanic, request.words[0].mechanic ?? request.allowedAnswers[0].mode);
+      assert.equal(Object.hasOwn(question, 'svg'), request.type === 'illustration');
+      assert.equal(Object.hasOwn(question, 'questionType'), ['mixed', 'illustration'].includes(request.type));
+      if (id.startsWith('gold:')) {
+        const previous = JSON.parse(sections.find(section => section.id === 'GOLD CHALLENGE').blocks.find(block => block.sample).text);
+        assert.deepEqual(previous.map(question => question.wordId), data.words.map(word => word.id));
+        assert.ok(data.words.every(word => !Object.hasOwn(word, 'questionType')));
+        assert.match(prompt, /use definition if the previous type is gap, and gap if the previous type is definition/);
+      }
+    }
+    const groups = createTrainingPromptArchitecture(language, presets);
+    for (const block of groups.flatMap(group => group.items).flatMap(node => node.blocks)) {
+      assert.doesNotMatch(block.text, obsolete);
+    }
+  }
+});
+
+test('INPUT DATA links have matching payloads; Input processing opens the dedicated preview article', async () => {
   const { findPromptInputDataHeading } = await import('../src/services/promptInputLinks.js');
   for (const language of ['en', 'de']) {
     const groups = createTrainingPromptArchitecture(language);
@@ -303,8 +390,8 @@ test('output example hyperlinks point to the existing complete response example 
       assert.deepEqual(Object.keys(json), ['format', 'version', 'requestId', 'language', 'type', 'answerMode', 'questions']);
       assert.equal(json.requestId, request.requestId);
       assert.equal(json.questions[0].wordId, request.words[0].id);
-      assert.equal(json.questions[0].mechanic, request.allowedAnswers[0]);
-      assert.equal(Object.hasOwn(json.questions[0], 'tiles'), request.allowedAnswers[0] === 'tiles');
+      assert.equal(json.questions[0].mechanic, request.allowedAnswers[0].mode);
+      assert.equal(Object.hasOwn(json.questions[0], 'tiles'), request.allowedAnswers[0].mode === 'tiles');
     }
   }
   const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
@@ -312,7 +399,7 @@ test('output example hyperlinks point to the existing complete response example 
   assert.match(read('src/components/prompts/TrainingPromptArchitecture.jsx'), /onOpenOutputExample\(block.purposes\[0\]\)/);
   assert.match(read('src/pages/AIPrompts.jsx'), /setTrainingPreviewSection\('output-example-link'\)/);
   assert.match(read('src/components/prompts/TrainingFullPrompt.jsx'), /initialSection === 'output-example-link'\) jumpTo\(outputExample\)/);
-  assert.match(read('src/components/prompts/TrainingPromptArchitecture.jsx'), /Complete configuration-specific JSON examples are in Prompts to AI/);
+  assert.match(read('src/components/prompts/TrainingPromptArchitecture.jsx'), /Full prompts and complete response examples are in Prompts to AI/);
   const reader = read('src/components/prompts/TrainingFullPrompt.jsx');
   assert.match(reader, /id: 'training-prompt-output-example', ref: outputExample/);
   assert.match(reader, /onClick=\{\(\) => jumpTo\(outputExample\)\}/);

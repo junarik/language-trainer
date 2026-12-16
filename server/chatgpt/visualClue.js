@@ -1,3 +1,4 @@
+import { allowedTrainingAnswers, trainingChoiceCount } from '../../src/services/aiPrompts.js';
 import { ConnectionError } from './protocol.js';
 import { AI_MAX_WORDS, buildAIPrompt, parseAIExercises } from '../../src/services/aiTraining.js';
 
@@ -8,11 +9,14 @@ export function validateVisualRequest(request, id) {
   if (!request || request.requestId !== id || request.type !== 'illustration' || request.answerMode !== 'standard' ||
       !['en','de'].includes(request.language) || request.format !== 'language-trainer-ai-request' || request.version !== 2 ||
       !Array.isArray(request.allowedQuestionTypes) || request.allowedQuestionTypes.length !== 1 || request.allowedQuestionTypes[0] !== 'illustration' ||
-      (request.allowedAnswers !== undefined && (!Array.isArray(request.allowedAnswers) || request.allowedAnswers.length !== 1 || request.allowedAnswers[0] !== 'standard')) ||
       !Array.isArray(request.words) || !request.words.length || request.words.length > AI_MAX_WORDS ||
       new Set(request.words.map(w => w?.id)).size !== request.words.length ||
       request.words.some(w => !w || typeof w.id !== 'string' || !w.id || typeof w.term !== 'string' || !w.term.trim() || w.term.length > 300 ||
-        (w.mechanic !== undefined && w.mechanic !== 'standard') || w.choiceCount !== 4 || (w.questionType !== undefined && w.questionType !== 'illustration'))) throw new ConnectionError('invalid_request');
+        (w.mechanic !== undefined && w.mechanic !== 'standard') || (w.questionType !== undefined && w.questionType !== 'illustration'))) throw new ConnectionError('invalid_request');
+  try {
+    const modes = allowedTrainingAnswers(request);
+    if (modes.length !== 1 || modes[0] !== 'standard' || request.words.some(w => trainingChoiceCount(request, w) !== 4)) throw new Error('Invalid visual answer settings');
+  } catch { throw new ConnectionError('invalid_request'); }
   return request;
 }
 export async function generateVisualClue(request, model, profileId, signal, { generateText }) {

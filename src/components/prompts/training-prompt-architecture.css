@@ -16,6 +16,10 @@
 .training-prompt-architecture .architecture-node small { flex: none; font-size: 10px; color: var(--muted); }
 .training-prompt-architecture .architecture-description { color: var(--muted); font-size: 12px; line-height: 1.5; padding: 12px 15px 0; }
 .training-prompt-architecture .architecture-contexts { margin: 8px 0; padding-left: 20px; font-size: 12px; }
+.training-prompt-architecture .architecture-input-example { margin: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.training-prompt-architecture .architecture-input-example h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--green-dark); }
+.training-prompt-architecture .architecture-input-example p { font-size: 12px; line-height: 1.5; color: var(--muted); margin: 8px 0; }
+.training-prompt-architecture .architecture-input-example .prompt-explorer-content { min-height: 0; max-height: clamp(350px, 60vh, 720px); padding: 12px; border-radius: 6px; }
 .ai-prompts-page .architecture-view-switch { display: flex; gap: 8px; margin-top: 16px; }
 @media (max-width: 700px) {
   .training-prompt-architecture .architecture-reader { grid-template-columns: 1fr; }

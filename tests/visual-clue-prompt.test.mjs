@@ -6,13 +6,15 @@ import { currentPromptReviewKeys } from '../src/services/currentPromptReviews.js
 import { TRAINING_PROMPT_KINDS, createTrainingPurposePreview, trainingPurposePicker, splitTrainingPrompt } from '../src/services/trainingPromptPreview.js';
 import { promptPurposes } from '../src/services/promptReview.js';
 
-const reference = text => JSON.parse(text.trim().split('\n').at(-1));
 const module = QUESTION_TYPES.illustration;
 
 test('Visual Clue retains the reviewed specialized prompt and is an actual generation recipe', () => {
   assert.equal(module.label, 'Visual Clue');
   assert.doesNotMatch(module.instructions, /words\[\]\.questionType|allowedQuestionTypes/);
-  assert.deepEqual(reference(module.outputRequirements), { questions: [{ questionType: 'illustration', prompt: '<neutral learner instruction>', svg: '<complete SVG markup>' }] });
+  assert.match(module.outputRequirements, /complete SVG markup as a JSON string in questions\[\]\.svg/);
+  assert.match(module.outputRequirements, /Put a neutral instruction in questions\[\]\.prompt/);
+  assert.match(module.outputRequirements, /Use questions\[\]\.questionType as "illustration"/);
+  assert.doesNotMatch(module.outputRequirements, /JSON example|<neutral learner instruction>/);
   assert.match(module.instructions, /requires the learner to infer the answer/);
   assert.deepEqual(trainingPurposePicker(TRAINING_PROMPT_KINDS, 'illustration').variants, []);
   const keys = currentPromptReviewKeys();

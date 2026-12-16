@@ -1,4 +1,3 @@
-import { outputReference } from './trainingPromptReferences.js';
 import { MAX_SVG_CHARS } from './svgIllustration.js';
 
 // A module owns its instructions and any specialized
@@ -28,36 +27,34 @@ export const QUESTION_TYPES = Object.freeze(Object.fromEntries([
     label: 'Visual Clue', title: 'VISUAL CLUE', name: 'Visual clue',
     task: 'design an illustration that conveys the intended meaning of the target word or expression through visual context. Use situations, actions, objects, contrasts, facial expressions or visual metaphors as appropriate. Provide a strong, distinctive clue that requires the learner to infer the answer. Avoid generic scenes, isolated objects when a contextual scene is more informative, and any visible words, captions, labels or signs that reveal the answer. Keep the illustration visually coherent and focused on the intended meaning. Adapt its complexity to the target vocabulary.',
     answerRequirements: 'Use the target word or expression in its usual base form unless the visual context requires a different grammatical form. Do not give away the answer in the question text.',
-    outputRequirements: outputReference(`For an illustration exercise, draw the scene yourself and return complete SVG markup as a JSON string in questions[].svg, not an image description. Use a single svg root with xmlns="http://www.w3.org/2000/svg" and a numeric viewBox. Use only g, path, rect, circle, ellipse, line, polyline and polygon elements, with geometry attributes, fill and stroke (hex or named colors), opacity, line caps/joins, fill-rule, stroke-dasharray and numeric transforms. Do not use text, CSS, style, defs, gradients, links, scripts, external resources, animation, entities or comments. Use at most ${MAX_SVG_CHARS} ASCII characters per SVG; keep shapes and paths compact. Put a neutral instruction in questions[].prompt in the study language, without describing the answer. Use questions[].questionType as "illustration". Include svg only for this question type.`, {
-      questions: [{ questionType: 'illustration', prompt: '<neutral learner instruction>', svg: '<complete SVG markup>' }]
-    })
+    outputRequirements: `For an illustration exercise, draw the scene yourself and return complete SVG markup as a JSON string in questions[].svg, not an image description. Use a single svg root with xmlns="http://www.w3.org/2000/svg" and a numeric viewBox. Use only g, path, rect, circle, ellipse, line, polyline and polygon elements, with geometry attributes, fill and stroke (hex or named colors), opacity, line caps/joins, fill-rule, stroke-dasharray and numeric transforms. Do not use text, CSS, style, defs, gradients, links, scripts, external resources, animation, entities or comments. Use at most ${MAX_SVG_CHARS} ASCII characters per SVG; keep shapes and paths compact. Put a neutral instruction in questions[].prompt in the study language, without describing the answer. Use questions[].questionType as "illustration". Include svg only for this question type.`
   })
 ]));
 
 // Text-only practice deliberately excludes the separately generated image type.
 export const TEXT_QUESTION_TYPES = Object.freeze(Object.keys(QUESTION_TYPES).filter(id => id !== 'illustration'));
 
-function mechanicModule(id, { label, introduction, task, outputTask, outputFields }) {
+function mechanicModule(id, { label, introduction, task, outputTask }) {
   return [id, Object.freeze({
     label,
     instructions: `${introduction}, ${task}`,
-    outputRequirements: outputTask ? outputReference(`${introduction}, ${outputTask}`, {
-      questions: [{ mechanic: id, ...outputFields }]
-    }) : ''
+    outputRequirements: outputTask ? `${introduction}, ${outputTask}` : ''
   })];
 }
+
+const standardInstructions = countSource => `For multiple-choice questions, generate the number of answer options specified by ${countSource}, with one expected answer and the remaining options incorrect.
+Put the incorrect options in questions[].distractors. They must be distinct, must not match any accepted answer, and must be plausible and match the grammatical form and part of speech of the expected answer.`;
 
 export const ANSWER_MECHANICS = Object.freeze(Object.fromEntries([
   ['standard', Object.freeze({
     label: 'Multiple Choice',
-    instructions: `For multiple-choice questions, generate the number of answer options specified by that word's choiceCount, with one expected answer and the remaining options incorrect.
-The incorrect answers must be plausible and match the grammatical form and part of speech of the expected answer.`
+    instructions: standardInstructions('the standard mode’s conditions.choiceCount in allowedAnswers'),
+    legacyInstructions: standardInstructions("that word's choiceCount")
   })],
   mechanicModule('tiles', {
     label: 'Answer Tiles', introduction: 'For tiles (assemble the answer)',
     task: 'decide how to divide the answer and whether to include extra tiles, based on what makes a meaningful challenge for the learner.',
-    outputTask: 'include tiles.parts (ordered array of correct answer pieces), tiles.extras (array of extra tiles, which may be empty), and tiles.separator (an empty string for direct concatenation or a single space for joining pieces) in the corresponding questions[] entry. Use an empty distractors array. For other exercises, omit tiles. Array examples show structure, not tile counts.',
-    outputFields: { tiles: { parts: ['<piece 1>', '<piece 2>'], extras: [], separator: '' }, distractors: [] }
+    outputTask: 'include tiles.parts (ordered array of correct answer pieces), tiles.extras (array of extra tiles, which may be empty), and tiles.separator (an empty string for direct concatenation or a single space for joining pieces) in the corresponding questions[] entry. The ordered parts must assemble expectedAnswer using the separator, with at least two tiles in total (parts plus extras). Use an empty distractors array. For other exercises, omit tiles.'
   }),
   mechanicModule('typed', {
     label: 'Written Recall', introduction: 'For typed (written recall)',

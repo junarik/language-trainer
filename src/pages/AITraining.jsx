@@ -104,6 +104,11 @@ export default function AITraining() {
   }
   function useManualGeneration() {
     if (busyRef.current || !requestRef.current) return;
+    const previous = requestRef.current;
+    if (previous.words.some(word => word.questionType !== undefined)) {
+      const next = {...previous, words:previous.words.map(({questionType, ...word}) => word)};
+      requestRef.current = next;setRequest(next);
+    }
     setGeneration(null);setAutomatic(false);resetImport();
   }
   function failGeneration(controller, presetId, err) {
