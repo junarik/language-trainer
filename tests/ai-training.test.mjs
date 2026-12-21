@@ -130,10 +130,13 @@ test('both exercise prompts delegate tile design to AI and retain only the assem
 function tileRuntime(language, extraCount) {
   const script=readFileSync(new URL('../public/legacy/script.js',import.meta.url),'utf8');
   const functions=script.slice(script.indexOf('function splitParts ('),script.indexOf("$('clearTiles').addEventListener"));
-  const controls=Object.fromEntries(['tileBuilt','tileBank','answer','checkAnswer','clearTiles'].map(id=>[id,{value:'',children:[],replaceChildren(){this.children=[];},append(x){this.children.push(x);}}]));
+  const node = (label='', className='', onClick) => ({label,className,onClick,value:'',dataset:{},children:[],
+    replaceChildren(){this.children=[];},append(...nodes){this.children.push(...nodes);},
+    classList:{add(){}},setAttribute(name,value){this[name]=value;},addEventListener(){}});
+  const controls=Object.fromEntries(['tileBuilt','tileBank','answer','checkAnswer','clearTiles'].map(id=>[id,node()]));
   const sandbox={uiText, IS_EN:language==='en',trainingMechanics:{tileMin:2,tileMax:3,tileExtras:extraCount},words:[],randomTrainingCount:()=>2,shuffled:a=>[...a].reverse(),
     normalize:normalizeAI, optionKey:s=>normalizeAI(s).toLowerCase(),answersFor:(w,q)=>q.answers,choiceOptions:w=>w.q.answers,
-    $:id=>controls[id],element:()=>({}),makeButton:(label,onClick)=>({label,onClick}),checked:false,tileSelected:[],tileParts:[],tileWordMode:false,tileLegacySpacing:false};
+    $:id=>controls[id],element:(tag,label,className)=>node(label,className),makeButton:(label,onClick,className)=>node(label,className,onClick),checked:false,tileSelected:[],tileParts:[],tileWordMode:false,tileLegacySpacing:false};
   function normalizeAI(s){return s.normalize('NFC').trim().replace(/\s+/gu,' ');}
   runInNewContext(functions,sandbox);
   return {sandbox,controls};
@@ -147,7 +150,7 @@ test('AI phrase tiles preserve whole words, articles, repeated tokens and spaces
     s.tileWordMode=true;s.tileParts=s.buildTiles(w);
     assert.equal(s.tileParts.length,expected.length+3);
     assert.ok(s.tileParts.every(p=>p.text.trim() && !/\s/.test(p.text)));
-    for(const [i, word] of expected.entries()) {if(i) s.tileSelected.push('space');const tile=s.tileParts.find(p=>p.text===word&&!s.tileSelected.includes(p.id));assert.ok(tile);s.tileSelected.push(tile.id);}
+    for(const [i, word] of expected.entries()) {const tile=s.tileParts.find(p=>p.text===word&&!s.tileSelected.includes(p.id));assert.ok(tile);s.tileSelected.push(tile.id);}
     s.renderTiles();assert.equal(controls.answer.value,expected.join(' '));assert.equal(controls.checkAnswer.disabled,false);
     s.tileSelected=[];s.renderTiles();assert.equal(controls.answer.value,'');assert.equal(controls.checkAnswer.disabled,true);
   }
@@ -158,7 +161,7 @@ test('AI single words retain fragment logic; zero extras respected',()=>{
   assert.equal(s.usesAIWordTiles(w),false);assert.ok(s.buildTiles(w).every(p=>p.text.length<=3));
   const phrase={term:'in Betracht ziehen',q:{aiQuestion:true,answers:['in Betracht ziehen'],type:'gap'}};
   assert.equal(s.buildTiles(phrase).length,3);
-  s.tileWordMode=false;s.tileParts=s.buildTiles(w);s.tileSelected=Array.from(s.tileParts,p=>p.id).reverse();s.renderTiles();assert.equal(controls.answer.value,'abbauen');
+  s.tileWordMode=false;s.tileParts=s.buildTiles(w);s.tileSelected=Array.from(s.tileParts,p=>p.id).reverse();s.renderTiles(); for(let i=1;i<s.tileSelected.length;i++) controls.tileBuilt.children[i].children[0].onClick(); assert.equal(controls.answer.value,'abbauen');
 });
 
 
@@ -444,19 +447,18 @@ test('AI-generated tiles, including repeated parts and whole-word expressions, a
     assert.deepEqual(Array.from(s.tileParts, tile => tile.text).sort(), [...tiles.parts,...tiles.extras].sort());
     let offset = 0;
     for (const part of tiles.parts) {
-      if (!s.tileLegacySpacing && answer[offset] === ' ') {
-        s.renderTiles();
-        controls.tileBank.children.find(b => b.label === uiText("Space")).onClick();
-        offset++;
-      }
-      offset += part.length;
+      const spaced = answer[offset] === ' ' && !part.startsWith(' ');
+      if (spaced) offset++;
       const tile = s.tileParts.find(t => t.text === part && !s.tileSelected.includes(t.id));
       assert.ok(tile);
       s.tileSelected.push(tile.id);
+      s.renderTiles();
+      if (s.tileSelected.length > 1 && !spaced && !/\s$/.test(tiles.parts[s.tileSelected.length-2]) && !/^\s/.test(part)) controls.tileBuilt.children[s.tileSelected.length-1].children[0].onClick();
+      offset += part.length;
     }
     s.renderTiles();
     assert.equal(controls.answer.value, answer);
-    if (tiles.parts.some(part => part.endsWith(' '))) assert.ok(controls.tileBuilt.children.some(tile => tile.label.includes('␣')));
+    if (tiles.parts.some(part => part.endsWith(' '))) assert.ok(controls.tileBuilt.children.some(group => group.children[1]?.label.includes('␣')));
   }
 });
 
@@ -672,7 +674,7 @@ test('new output requires distractors only for standard and rejects alternatives
   }
 });
 
- test('new tiles require user-inserted reusable spaces and reject tiles spanning word boundaries', () => {
+ test('new tiles default to spaces with toggleable joins and reject tiles spanning word boundaries', () => {
   const r = request('gap', [{id:'tile',term:'take into account'}], 'en', 'tiles');
   const q = modernQuestion(response(r).questions[0]);
   q.tiles = {parts:['count','into','ta','ac','ke'],extras:[]};
@@ -680,11 +682,56 @@ test('new output requires distractors only for standard and rejects alternatives
   const {sandbox:s,controls} = tileRuntime('en',0);
   s.tileParts = s.buildTiles(word);
   const select = text => { s.renderTiles(); controls.tileBank.children.find(b => b.label === text && !b.disabled).onClick(); };
-  select('ta'); select('ke'); select(uiText('Space')); select('into'); select(uiText('Space')); select('ac'); select('count');
+  select('ta'); select('ke'); select('into'); select('ac'); select('count');
+  assert.equal(controls.answer.value,'ta ke into ac count');
+  controls.tileBuilt.children[1].children[0].onClick();
+  controls.tileBuilt.children[4].children[0].onClick();
   assert.equal(controls.answer.value,'take into account');
-  controls.tileBuilt.children[2].onClick();
+  controls.tileBuilt.children[2].children[0].onClick();
   assert.equal(controls.answer.value,'takeinto account');
   assert.equal(isAIAnswerCorrect(q, controls.answer.value),false);
   assert.throws(()=>parse(r,[{...q,tiles:{parts:['take','into','account'],extras:[],separator:' '}}]),/Invalid answer tiles/);
   assert.throws(()=>parse(r,[{...q,tiles:{parts:['takein','to','account'],extras:[]}}]),/Invalid answer tiles/);
+});
+
+
+test('tile gaps insert anywhere without rebuilding the answer, and moving tiles preserves identity and spaces', () => {
+  const {sandbox:s,controls} = tileRuntime('de',0);
+  s.tileParts = [{id:0,text:'sich'}, {id:1,text:'mit'}, {id:2,text:'an'}, {id:3,text:'gestrengt'}, {id:4,text:'sich'}];
+  s.renderTiles();
+  const select = label => controls.tileBank.children.find(b => b.label === label && !b.disabled).onClick();
+  const gap = position => {
+    const group = controls.tileBuilt.children[position];
+    (group.children[0] || group).onClick();
+  };
+  select('an'); select('gestrengt');
+  gap(1);
+  gap(0); select('sich'); select('mit');
+  assert.equal(controls.answer.value,'sich mit angestrengt');
+  assert.equal(s.placeTile(1,1,0),true); s.renderTiles();
+  assert.equal(controls.answer.value,'mit sich angestrengt');
+  assert.equal(s.placeTile(1,0,2),true); s.renderTiles();
+  assert.equal(controls.answer.value,'sich mit angestrengt');
+  gap(3); assert.equal(controls.answer.value,'sich mit an gestrengt');
+  gap(3); assert.equal(controls.answer.value,'sich mit angestrengt');
+  assert.equal(s.placeTile(0,null,0),false);
+  assert.equal(s.placeTile(4,null,0),true); s.renderTiles();
+  assert.equal(controls.answer.value,'sich sich mit angestrengt');
+  assert.equal(s.placeTile(4,0,null),true); s.renderTiles();
+  assert.equal(controls.answer.value,'sich mit angestrengt');
+  s.checked = true; s.renderTiles();
+  assert.equal(s.placeTile(0,0,null),false);
+  assert.ok(controls.tileBank.children.every(b=>b.disabled));
+  assert.ok(controls.tileBuilt.children.every(group=>group.children.length ? group.children.every(b=>b.disabled) : group.disabled));
+});
+
+test('reordering legacy whole-word tiles retains automatic spacing', () => {
+  const {sandbox:s,controls} = tileRuntime('en',0);
+  s.tileParts = [{id:0,text:'take'}, {id:1,text:'into'}, {id:2,text:'account'}];
+  s.tileLegacySpacing = true; s.tileWordMode = true;
+  s.tileSelected = [2,0,1];
+  s.renderTiles();
+  assert.equal(s.placeTile(2,0,3),true); s.renderTiles();
+  assert.equal(controls.answer.value,'take into account');
+  assert.equal(controls.tileBank.children.length,3);
 });

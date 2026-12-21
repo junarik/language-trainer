@@ -52,7 +52,7 @@ export default function TrainingSession() {
               <label id="answerLabel" htmlFor="answer" hidden>{uiText("Your answer")}</label>
               <input id="answer" type="text" autoComplete="off" autoCapitalize="off" spellCheck={false} hidden />
               <div id="tilePanel" hidden>
-                <p className="hint">{uiText("Select tiles in the correct order. Select a placed tile to return it. ␣ means space.")}</p>
+                <p className="hint">{uiText("Spaces are added automatically. Tap a line between tiles to join or separate them. Drag tiles to reorder, or Shift-click a line to insert there. Tap a tile to return it.")}</p>
                 <div id="tileBuilt" className="tile-built" aria-label={uiText("Assembled answer")}></div>
                 <div id="tileBank" className="tile-bank" aria-label={uiText("Available tiles")}></div>
                 <button id="clearTiles" type="button">{uiText("Clear")}</button>

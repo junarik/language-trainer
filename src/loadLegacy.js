@@ -2,7 +2,7 @@ import { MEDAL_TYPES, summarizeMedals } from "./services/goldMastery.js";
 import * as learningStreak from "./services/learningStreak.js";
 import { navigationPageIds } from "./services/navigationPages.js";
 import * as studyLanguage from "./services/studyLanguage.js";
-import { uiText, uiLocale, partOfSpeechOptions } from "./i18n/index.js";
+import { uiText, uiLocale, partOfSpeechOptions, displayExercisePrompt } from "./i18n/index.js";
 import * as mistakeReview from "./services/mistakeReview.js";
 import * as aiTestLibrary from "./services/aiTestLibrary.js";
 import * as savedAITests from "./services/savedAITests.js";
@@ -17,7 +17,7 @@ let loading;
 export function loadLegacy() {
   window.languageTrainerPageIds = navigationPageIds;
   window.languageTrainerStudy = studyLanguage;
-  window.languageTrainerI18n = Object.freeze({ uiText, uiLocale, partOfSpeechOptions });
+  window.languageTrainerI18n = Object.freeze({ uiText, uiLocale, partOfSpeechOptions, displayExercisePrompt });
   window.languageTrainerAI = Object.freeze({ makeAIQueue, cleanExerciseExplanation });
   window.languageTrainerAIProgress = aiSessionProgress;
   window.languageTrainerSavedTests = savedAITests;
@@ -37,7 +37,7 @@ export function loadLegacy() {
           if (file === 'script.js') legacyUrl.searchParams.set('grammar', 'multi-question-components-2');
           legacyUrl.searchParams.set('trainingSession', '7');
           legacyUrl.searchParams.set('dictionary', 'pagination-4');
-          legacyUrl.searchParams.set('i18n', '1');
+          legacyUrl.searchParams.set('i18n', '2');
           legacyUrl.searchParams.set('settingsPages', '4');
           legacyUrl.searchParams.set('testLibrary', '6');
           legacyUrl.searchParams.set('streakUI', '2');

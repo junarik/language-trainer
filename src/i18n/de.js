@@ -1,5 +1,6 @@
 // Interface messages. English keys are the source of truth.
 export default Object.freeze({
+  "Which word matches the illustration?": "Welches Wort passt zur Illustration?",
   "Visual Clue": "Visueller Hinweis",
   "Identify words from AI-generated illustrations. Multiple choice, images only.": "Erkenne Wörter anhand KI-generierter Illustrationen. Multiple Choice, nur Bilder.",
   "Invalid or missing illustration.": "Illustration fehlt oder ist ungültig.",

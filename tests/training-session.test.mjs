@@ -6,7 +6,7 @@ import * as savedAITests from '../src/services/savedAITests.js';
 import * as aiTestLibrary from '../src/services/aiTestLibrary.js';
 import * as aiSessionProgress from '../src/services/aiSessionProgress.js';
 import { validateBackup } from '../src/services/backup.js';
-import { uiText, uiLocale, partOfSpeechOptions } from "../src/i18n/index.js";
+import { uiText, uiLocale, partOfSpeechOptions, displayExercisePrompt } from "../src/i18n/index.js";
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
@@ -42,7 +42,7 @@ function runtime(language = 'de', settings = {}) {
   for (const id of ['dictionaryTag', 'learnedSort']) nodes.get(id).options = [];
   const stored = new Map(Object.entries(settings).map(([k, v]) => [k, JSON.stringify(v)]));
   const events = [], calls = { questions: 0, history: 0, writes: 0, records: [], alerts: [], fail: false, library: undefined, libraryFail: false };
-  const context = vm.createContext({ uiText, uiLocale,
+  const context = vm.createContext({ uiText, uiLocale, displayExercisePrompt,
     $: id => nodes.get(id) || null, LANGUAGE: language, TYPES: getQuestionTypes(language === 'en'),
     window: { languageTrainerTestLibrary: {...aiTestLibrary, async mutateLibrary(db,language,paused,transform=x=>x) {
       if(calls.libraryFail) throw Error('library write failed');

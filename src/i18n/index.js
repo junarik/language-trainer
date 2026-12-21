@@ -21,6 +21,12 @@ export function translate(locale, message, ...values) {
   return template.replace(/\{(\d+)\}/g, (match, index) => index < values.length ? String(values[index]) : match);
 }
 export const uiText = (message, ...values) => translate(uiLocale, message, ...values);
+// Fixed application instructions are localized at display time, not by dataset.
+// Recognize the historic German instruction without rewriting saved exercises.
+export function displayExercisePrompt(prompt) {
+  return prompt === "Which word matches the illustration?" || prompt === "Welches Wort passt zur Illustration?"
+    ? uiText("Which word matches the illustration?") : prompt;
+}
 export function saveUILocale(locale, storage = globalThis.localStorage) {
   if (!Object.hasOwn(UI_LANGUAGES, locale)) throw new RangeError('Unsupported interface language');
   storage.setItem(UI_LANGUAGE_KEY, locale);

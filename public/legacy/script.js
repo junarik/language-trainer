@@ -1,5 +1,5 @@
 'use strict'
-const { uiText, uiLocale } = window.languageTrainerI18n
+const { uiText, uiLocale, displayExercisePrompt } = window.languageTrainerI18n
 const $ = id => document.getElementById(id)
 const { STUDY_LANGUAGE_KEY: LANGUAGE_KEY, readStudyLanguage, studyStorageKey, STUDY_DATABASES } = window.languageTrainerStudy
 const LANGUAGE = readStudyLanguage(location.hash),
@@ -1329,8 +1329,7 @@ let delayTimer = null,
   roundMode = 'standard',
   tileParts = [],
   tileSelected = [],
-  tileWordMode = false,
-  tileLegacySpacing = false
+  tileWordMode = false
 function cancelDelay () {
   if (delayTimer !== null) clearInterval(delayTimer)
   delayTimer = null
@@ -1450,58 +1449,202 @@ function tileLabel (text) {
   // Make boundary spaces visible; interior spaces remain readable.
   return text.replace(/^ +| +$/g, spaces => '␣'.repeat(spaces.length))
 }
+// A gap is an insertion index in the current answer, including both ends.
+// null means the normal click-to-append behavior.
+let tileInsertion = null, tileDrag = null, tileLastPointerType = null
+// Joined boundaries belong to a pair of adjacent tile identities.
+const joinedTilePairs = new Set()
+function tilePair (position) {
+  return JSON.stringify([tileSelected[position - 1], tileSelected[position]])
+}
+function pruneJoinedTilePairs () {
+  const adjacent = new Set(tileSelected.slice(1).map((_, i) => tilePair(i + 1)))
+  for (const pair of joinedTilePairs) if (!adjacent.has(pair)) joinedTilePairs.delete(pair)
+}
+function placeTile (id, from, to) {
+  if (checked) return false
+  if (from !== null) {
+    if (tileSelected[from] !== id) return false
+    tileSelected.splice(from, 1)
+    if (to !== null && from < to) to--
+  } else {
+    if (to === null || tileSelected.includes(id)) return false
+  }
+  if (to !== null) tileSelected.splice(to, 0, id)
+  pruneJoinedTilePairs()
+  return true
+}
+function cancelTileDrag () {
+  if (!tileDrag) return
+  const drag = tileDrag
+  tileDrag = null
+  drag.preview?.remove()
+  drag.target?.marker?.classList.remove('tile-drop-active')
+  drag.button.classList.remove('tile-dragging')
+  if (drag.button.hasPointerCapture(drag.pointerId)) drag.button.releasePointerCapture(drag.pointerId)
+}
+function tileDropTarget (x, y) {
+  const hit = document.elementFromPoint(x, y), built = $('tileBuilt'), bank = $('tileBank')
+  if (!hit) return null
+  if (built.contains(hit)) {
+    const gap = hit.closest('[data-tile-slot]'), tile = hit.closest('[data-tile-position]')
+    let position = tileSelected.length
+    if (gap) position = Number(gap.dataset.tileSlot)
+    else if (tile) {
+      const rect = tile.getBoundingClientRect()
+      position = Number(tile.dataset.tilePosition) + (x >= rect.left + rect.width / 2 ? 1 : 0)
+    } else {
+      // On wrapped rows, use the closest visible gap instead of jumping to the end.
+      let distance = Infinity
+      for (const slot of built.querySelectorAll('[data-tile-slot]')) {
+        const rect = slot.getBoundingClientRect()
+        const d = Math.hypot(x - (rect.left + rect.width / 2), y - (rect.top + rect.height / 2))
+        if (d < distance) { distance = d; position = Number(slot.dataset.tileSlot) }
+      }
+    }
+    return { position, marker: built.querySelector(`[data-tile-slot="${position}"]`) || built }
+  }
+  if (bank.contains(hit) && tileDrag && tileDrag.from !== null) return { position: null, marker: bank }
+  return null
+}
+// Pointer-up handles touch directly; ignore its compatibility click, even if
+// the newly rendered button at that location receives it instead.
+function makeTileButton (label, activate, className) {
+  const button = makeButton(label, event => {
+    if (event && (event.pointerType === 'touch' || (event.detail > 0 && tileLastPointerType === 'touch'))) return
+    activate(event)
+  }, className)
+  button.addEventListener('pointerdown', event => { tileLastPointerType = event.pointerType })
+  return button
+}
+function enableTileDrag (button, id, from, activate) {
+  button.addEventListener('pointerdown', event => {
+    if (checked || button.disabled || !event.isPrimary || event.button !== 0 || tileDrag) return
+    tileDrag = { button, id, from, pointerId: event.pointerId, x: event.clientX, y: event.clientY, preview: null, target: null }
+    button.setPointerCapture(event.pointerId)
+  })
+  button.addEventListener('pointermove', event => {
+    const drag = tileDrag
+    if (!drag || drag.button !== button || event.pointerId !== drag.pointerId) return
+    if (!drag.preview && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return
+    if (!drag.preview) {
+      drag.preview = element('div', button.textContent, 'tile-drag-preview')
+      drag.preview.setAttribute('aria-hidden', 'true')
+      $('tilePanel').append(drag.preview)
+      button.classList.add('tile-dragging')
+    }
+    drag.preview.style.left = `${event.clientX}px`
+    drag.preview.style.top = `${event.clientY}px`
+    drag.target?.marker?.classList.remove('tile-drop-active')
+    drag.target = tileDropTarget(event.clientX, event.clientY)
+    drag.target?.marker?.classList.add('tile-drop-active')
+  })
+  button.addEventListener('pointerup', event => {
+    const drag = tileDrag
+    if (!drag || drag.button !== button || event.pointerId !== drag.pointerId) return
+    const moved = !!drag.preview
+    const target = moved ? tileDropTarget(event.clientX, event.clientY) : null
+    cancelTileDrag()
+    if (!moved) {
+      // A quick touch after a drag may not generate a compatibility click.
+      // Activate the tap here; replacing the button also prevents a second click.
+      if (event.pointerType === 'touch' && button.contains(document.elementFromPoint(event.clientX, event.clientY))) activate()
+      return
+    }
+    // Replace the source node after a drag so its click handler cannot also run.
+    if (target && placeTile(id, from, target.position)) tileInsertion = null
+    renderTiles()
+  })
+  const cancel = event => {
+    if (tileDrag?.button === button && tileDrag.pointerId === event.pointerId) cancelTileDrag()
+  }
+  button.addEventListener('pointercancel', cancel)
+  button.addEventListener('lostpointercapture', cancel)
+}
 function renderTiles () {
-  const built = $('tileBuilt'),
-    bank = $('tileBank')
+  cancelTileDrag()
+  const built = $('tileBuilt'), bank = $('tileBank')
   built.replaceChildren()
   bank.replaceChildren()
-  for (const [position, id] of tileSelected.entries()) {
-    const part = id === 'space' ? { text: ' ' } : tileParts.find(t => t.id === id)
-    const b = makeButton(
-      tileLabel(part.text),
-      () => {
-        if (checked) return
-        tileSelected.splice(position, 1)
+  function insertGap (position) {
+    const activate = event => {
+      if (checked) return
+      if (position > 0 && position < tileSelected.length && !event?.shiftKey) {
+        const pair = tilePair(position)
+        if (joinedTilePairs.has(pair)) joinedTilePairs.delete(pair)
+        else joinedTilePairs.add(pair)
+        tileInsertion = null
         renderTiles()
-      },
-      'tile-btn'
-    )
-    b.disabled = checked
-    built.append(b)
+        if (event?.detail === 0) built.querySelector(`[data-tile-slot="${position}"]`)?.focus()
+        return
+      }
+      tileInsertion = position === tileSelected.length ? null : position
+      renderTiles()
+      // Keyboard users can choose a gap, then immediately select a bank tile.
+      if (event?.detail === 0) bank.querySelector('button:not(:disabled)')?.focus()
+    }
+    const gap = makeTileButton('', activate, 'tile-insert-gap')
+    gap.addEventListener('pointerup', event => {
+      if (event.pointerType === 'touch' && event.isPrimary && gap.contains(document.elementFromPoint(event.clientX, event.clientY))) activate()
+    })
+    gap.dataset.tileSlot = String(position)
+    gap.setAttribute('aria-label', uiText('Insert tile at position {0}', position + 1))
+    gap.setAttribute('aria-pressed', String(position === tileInsertion))
+    if (position > 0 && position < tileSelected.length) {
+      const joined = joinedTilePairs.has(tilePair(position))
+      gap.classList.add(joined ? 'tile-gap-joined' : 'tile-gap-spaced')
+      gap.setAttribute('aria-label', uiText(joined ? 'Add space' : 'Remove space'))
+      gap.title = uiText(joined ? 'Add space' : 'Remove space')
+    } else gap.title = uiText('Insert here')
+    gap.disabled = checked
+    return gap
   }
-  if (!tileSelected.length)
-    built.append(element('span', uiText("Build your answer here…"), 'muted'))
-  for (const part of tileParts) {
-    const b = makeButton(
-      tileLabel(part.text),
-      () => {
-        if (checked || tileSelected.includes(part.id)) return
-        tileSelected.push(part.id)
-        renderTiles()
-      },
-      'tile-btn'
-    )
-    b.disabled = checked || tileSelected.includes(part.id)
+  for (const [position, id] of tileSelected.entries()) {
+    const part = tileParts.find(t => t.id === id)
+    const activate = event => {
+      if (!placeTile(id, position, null)) return
+      tileInsertion = null
+      renderTiles()
+      if (event?.detail === 0) bank.querySelector('button:not(:disabled)')?.focus()
+    }
+    const b = makeTileButton(tileLabel(part.text), activate, 'tile-btn')
+    b.disabled = checked
+    b.dataset.tilePosition = String(position)
+    enableTileDrag(b, id, position, activate)
+    const group = element('div', '', 'tile-position')
+    group.append(insertGap(position), b)
+    built.append(group)
+  }
+  if (!tileSelected.length) built.append(element('span', uiText('Build your answer here…'), 'muted'))
+  else built.append(insertGap(tileSelected.length))
+  function bankTile (id, label, className) {
+    const activate = event => {
+      const position = tileInsertion ?? tileSelected.length
+      if (!placeTile(id, null, position)) return
+      tileInsertion = position + 1 < tileSelected.length ? position + 1 : null
+      renderTiles()
+      if (event?.detail === 0) bank.querySelector('button:not(:disabled)')?.focus()
+    }
+    const b = makeTileButton(label, activate, className)
+    b.disabled = checked || tileSelected.includes(id)
+    enableTileDrag(b, id, null, activate)
     bank.append(b)
   }
-  if (!tileLegacySpacing) {
-    const space = makeButton(uiText('Space'), () => {
-      if (checked) return
-      tileSelected.push('space')
-      renderTiles()
-    }, 'tile-btn tile-space-btn')
-    space.disabled = checked
-    bank.append(space)
-  }
-  $('answer').value = tileSelected
-    .map(id => id === 'space' ? ' ' : tileParts.find(t => t.id === id).text)
-    .join(tileLegacySpacing && tileWordMode ? ' ' : '')
+  for (const part of tileParts) bankTile(part.id, tileLabel(part.text), 'tile-btn')
+  $('answer').value = tileSelected.map((id, position) => {
+    const text = tileParts.find(t => t.id === id).text
+    if (!position || joinedTilePairs.has(tilePair(position))) return text
+    const previous = tileParts.find(t => t.id === tileSelected[position - 1]).text
+    return (/\s$/.test(previous) || /^\s/.test(text) ? '' : ' ') + text
+  }).join('')
   $('checkAnswer').disabled = checked || !$('answer').value.trim()
   $('clearTiles').disabled = checked
 }
 $('clearTiles').addEventListener('click', () => {
   if (!checked) {
     tileSelected = []
+    joinedTilePairs.clear()
+    tileInsertion = null
     renderTiles()
   }
 })
@@ -1579,7 +1722,7 @@ function showQuestion () {
     ' · AI'
   const parts = questionParts(q)
   const combined = parts.length > 1
-  $('prompt').textContent = combined ? '' : q.prompt
+  $('prompt').textContent = combined ? '' : displayExercisePrompt(q.prompt)
   showAnswerFormHint(q)
   const photo = $('questionPhoto')
   let gallery = $('ltQuestionGallery')
@@ -1632,11 +1775,13 @@ function renderRoundMechanic (manual = false) {
   $('answerLabel').hidden = true
   choices.hidden = true
   choices.replaceChildren()
+  cancelTileDrag()
   $('tilePanel').hidden = true
+  tileInsertion = null
   tileSelected = []
+  joinedTilePairs.clear()
   tileParts = []
   tileWordMode = false
-  tileLegacySpacing = false
   $('checkAnswer').hidden = false
   $('checkAnswer').disabled = true
   $('skipAnswer').hidden = false
@@ -1656,7 +1801,6 @@ function renderRoundMechanic (manual = false) {
   const present = reveal => manual ? reveal() : beginDelay(reveal)
   if (roundMode === 'tiles') {
     tileWordMode = usesAIWordTiles(w)
-    tileLegacySpacing = w.q.tiles?.separator !== undefined
     if (tileWordMode && !w.q.tiles) $('instruction').textContent = uiText("Assemble the correct answer from whole words.")
     tileParts = buildTiles(w)
     present(() => {
@@ -1880,7 +2024,7 @@ async function finish () {
       const li = element('li', '', 'error-item')
       li.append(
         element('strong', w.term + ' · ' + questionLabel(w.q)),
-        element('p', combinedPrompt(w.q)),
+        element('p', displayExercisePrompt(combinedPrompt(w.q))),
         element('p', uiText("Your answer:") + " " + (w.answer || '—'), 'bad'),
         element(
           'p',
