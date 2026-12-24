@@ -59,7 +59,7 @@ test('separate backups round trip both languages, libraries, drafts and settings
  assert.deepEqual(data.languages.en.testLibrary,[savedTest]);
  assert.deepEqual(data.languages.en.progress.checkpoint,checkpoint);
  assert.deepEqual(data.languages.en.progress.assessmentDrafts,{assessment:draft});
- assert.equal(settings.global.presets.new.count,17);assert.equal(settings.global.presets.written.count,17);assert.equal(settings.global.interfaceLanguage,'uk');assert.deepEqual(settings.global.promptReviews,['reviewed text']);
+ assert.equal(settings.global.presets.new.count,17);assert.equal(settings.global.presets.illustration.count,17);assert.equal(settings.global.presets.written,undefined);assert.equal(settings.global.interfaceLanguage,'uk');assert.deepEqual(settings.global.promptReviews,['reviewed text']);
  assert.equal(JSON.stringify({data,settings}).includes('do not export'),false);
  dbs.get(STUDY_DATABASES.en).dictionary.set('current',{words:[]});kv.delete(checkpointKey);kv.delete(draftKey);kv.set('language-trainer-palette-v1','rose');
  let beforeData,beforeSettings;

@@ -9,7 +9,7 @@ export const STUDY_PERIODS = Object.freeze([
   {days: 90, label: 'Last 90 days'},
 ]);
 export const AUTO_TOPIC = 'auto';
-const sourceMedals = GOLD_MEDAL_TYPES.map(medal => medal.kind);
+const sourceMedals = [...GOLD_MEDAL_TYPES.map(medal => medal.kind), 'written', 'all-types', 'visual'];
 export const defaultSetup = {period: 30, minutes: 30, category: 'ielts', topic: TOPICS.ielts[0], detail: ''};
 
 // Inclusive local calendar dates, including daylight-saving changes.

@@ -23,7 +23,7 @@ const GROUPS = [
   ] }
 ];
 
-export function createTrainingPromptArchitecture(language, presets = { new: {}, written: {} }) {
+export function createTrainingPromptArchitecture(language, presets = { new: {} }) {
   const nodes = new Map();
   let inputExample, outputExample;
   function collect(owner, title, body, context, purpose) {
@@ -48,28 +48,23 @@ export function createTrainingPromptArchitecture(language, presets = { new: {}, 
   }
   for (const { id, label } of promptPurposes(TRAINING_PROMPT_KINDS)) {
     const owner = id.split(':')[0];
-    const written = id === 'written' || id.endsWith(':written');
-    for (const type of written ? ['gap', 'definition', 'mixed'] : [null]) {
-      const preview = createTrainingPurposePreview(id, language, type ? {
-        ...presets, written: { ...presets.written, type }
-      } : presets);
-      const context = type ? `${label} (${type})` : label;
-      if (id === 'standard') outputExample = preview.outputExample;
-      if (preview.request) {
-        for (const { title, fragments } of exercisePromptSections(preview.request)) {
-          // Display the real synthetic Standard Practice payload separately from reviewable instructions.
-          if (id === 'standard' && title === 'INPUT DATA') {
-            inputExample = fragments.map(fragment => fragment.text).join('\n\n');
-          }
-          for (const { module, text } of fragments) collect(module, title, text, context, id);
+    const preview = createTrainingPurposePreview(id, language, presets);
+    const context = label;
+    if (id === 'standard') outputExample = preview.outputExample;
+    if (preview.request) {
+      for (const { title, fragments } of exercisePromptSections(preview.request)) {
+        // Display the real synthetic Standard Practice payload separately from reviewable instructions.
+        if (id === 'standard' && title === 'INPUT DATA') {
+          inputExample = fragments.map(fragment => fragment.text).join('\n\n');
         }
-        if (owner === 'gold') {
-          const extension = splitTrainingPrompt(preview.prompt).at(-1);
-          collect(owner, extension.title, extension.body, context, id);
-        }
-      } else {
-        for (const section of splitTrainingReviewPrompt(preview.prompt)) collect(owner, section.title, section.body, context, id);
+        for (const { module, text } of fragments) collect(module, title, text, context, id);
       }
+      if (owner === 'gold') {
+        const extension = splitTrainingPrompt(preview.prompt).at(-1);
+        collect(owner, extension.title, extension.body, context, id);
+      }
+    } else {
+      for (const section of splitTrainingReviewPrompt(preview.prompt)) collect(owner, section.title, section.body, context, id);
     }
   }
   const baseItems = [...nodes.values()].filter(node => node.id.startsWith('base:'));

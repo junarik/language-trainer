@@ -11,7 +11,6 @@ const preset = (id, name, description, changes = {}, available = true) => Object
 });
 export const TRAINING_PRESETS = Object.freeze([
   preset('new', 'Standard Practice', 'The main AI practice mode: varied questions, multiple choice and answer tiles.', { answerMode: 'mixed' }),
-  preset('written', 'Written Recall', 'Recall words from memory and type the answer.', { answerMode: 'typed' }),
   preset('illustration', 'Visual Clue', 'Identify words from AI-generated illustrations. Multiple choice, images only.', { type: 'illustration', answerMode: 'standard' })
 ]);
 const byId = new Map(TRAINING_PRESETS.map(p => [p.id, p]));
@@ -35,8 +34,8 @@ export function readPresets(storage) {
   let saved;
   try { saved = JSON.parse((storage ?? globalThis.localStorage)?.getItem(PRESET_STORAGE_KEY) || '{}'); } catch { saved = {}; }
   // Existing backups can contain different dictionary filters per mode.
-  // Use Standard Practice as the shared selection, or Written Recall if
-  // that was the only saved preset. Each mode retains its own question type.
+  // Migrate old Written Recall-only settings without restoring its retired
+  // standalone preset. Keep the shared dictionary selection.
   const { count, period } = normalizePreset('new', saved?.new ?? saved?.written);
   return Object.fromEntries(TRAINING_PRESETS.map(p => [p.id, normalizePreset(p.id, { ...saved?.[p.id], count, period })]));
 }
@@ -54,7 +53,7 @@ export function presetRequestOptions(id, config, parts = []) {
   if (!byId.get(id)?.available) throw new RangeError('Unavailable training preset');
   const normalized = normalizePreset(id, config);
   const selectedParts = Array.isArray(parts) ? [...new Set(parts.filter(part => validParts.has(part)))] : [];
-  return { ...normalized, parts: selectedParts, choiceMin: DEFAULT_AI_CHOICE_COUNT, choiceMax: DEFAULT_AI_CHOICE_COUNT };
+  return { ...normalized, ...(id === 'new' ? {allowedQuestionTypes:['gap','definition','illustration']} : {}), parts: selectedParts, choiceMin: DEFAULT_AI_CHOICE_COUNT, choiceMax: DEFAULT_AI_CHOICE_COUNT };
 }
 export function presetAvailability(id, config, words, now = new Date(), parts = []) {
   if (!byId.get(id)?.available) return 0;

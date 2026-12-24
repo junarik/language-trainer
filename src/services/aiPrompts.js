@@ -29,7 +29,6 @@ export function allowedTrainingQuestionTypes({ type, allowedQuestionTypes, words
       !Array.isArray(types) || !types.length || new Set(types).size !== types.length ||
       types.some(value => typeof value !== 'string' || !Object.hasOwn(QUESTION_TYPES, value)) ||
       (type !== 'mixed' && (types.length !== 1 || types[0] !== type)) ||
-      (type === 'mixed' && types.includes('illustration')) ||
       words.some(word => word.questionType !== undefined && !types.includes(word.questionType))) {
     throw new RangeError('Invalid allowed question types.');
   }

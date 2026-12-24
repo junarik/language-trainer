@@ -19,7 +19,9 @@ export default function TrainingPresetGrid({ source, configs, dictionaryParts = 
         const config = configs[p.id];
         const available = source ? (manualCount ?? presetAvailability(p.id, config, source.words, new Date(), dictionaryParts)) : 0;
         const count = manualCount === null ? Math.min(config.count, available) : available;
-        const status = generation?.id === p.id ? generation : null;
+        // A generation started before Written Recall was retired must still show
+        // its loading/cancellation controls until the saved test is ready.
+        const status = generation?.id === p.id || (p.id === 'new' && generation?.id === 'written') ? generation : null;
         const loading = status?.phase === 'loading';
         const disabled = busy || selectionInvalid || !source || !p.available || !available;
         return <article className={`training-mode-card training-mode-${p.id}${loading ? ' is-generating' : ''}`} key={p.id}>

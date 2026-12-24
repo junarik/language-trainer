@@ -1,0 +1,144 @@
+diff --git a/src/pages/MyTests.jsx b/src/pages/MyTests.jsx
+index c1b50b990b520e33c46a728d3daf07dc80b581dd..389076fbad96f98175a9427da0dfc839b0f518a1 100644
+--- a/src/pages/MyTests.jsx
++++ b/src/pages/MyTests.jsx
+@@ -24,20 +24,33 @@ function Status({item}) {return <span className={`library-status ${statusClass(i
+ function CycleStatus({test}) {
+   if (!test.cycle) return null;
+   const stage=cycleStage(test);
+-  const unlock=stage==='waiting-recall'?test.cycle.recallAt:stage==='waiting-gold'?test.gold.unlockedAt:null;
+-  return <p className="muted">{uiText(({standard:'Recognition test',recall:'Written recall',gold:'Gold Challenge','waiting-recall':'Written recall unlocks','waiting-gold':'Gold Challenge unlocks'})[stage])}{unlock?' · '+new Date(unlock).toLocaleString(uiLocale):''}</p>;
++  const status=(complete,available,unlock)=>complete?uiText('Completed'):available?uiText('Available'):unlock?`${uiText('Unlocks')} · ${new Date(unlock).toLocaleString(uiLocale)}`:uiText('Locked');
++  const rows=[
++    ['Recognition Test',status(!!test.cycle.recallAt,stage==='standard')],
++    ['Recall Test',status(!!test.gold,stage==='recall',test.cycle.recallAt)],
++    ['Golden Test',status(false,stage==='gold',test.gold?.unlockedAt)]
++  ];
++  return <ol className="library-cycle-stages lt-core-ui" aria-label={uiText('Learning stages')}>
++    {rows.map(([label,state])=><li key={label}><strong>{uiText(label)}</strong><span>{state}</span></li>)}
++  </ol>;
++}
++function practiceLabel(item) {
++  if (item.goldPending) return 'Resume Gold Challenge';
++  if (item.pending) return 'Resume test';
++  const stage=cycleStage(item.test);
++  return ({recall:'Start Recall Test',gold:'Start Golden Test','waiting-recall':'Recall Test locked','waiting-gold':'Golden Test locked'})[stage] || 'Practice';
+ }
+ function TestCard({item,onOpen,onGold,onPractice,disabled,busy}) {
+   const {test}=item;
+   return <article className={`library-card${test.gold?' gold-unlocked':''}`}>
+     <div className="library-gold-header"><div><div className="library-card-top"><Status item={item}/><span className="library-date">{date(test.createdAt)}</span></div>
+     <button className="library-title" type="button" onClick={onOpen}>{test.title}</button>
+-    <p className="muted library-caption">{uiText('{0} questions',test.queue.length)} · {testType(test)}</p></div><GoldSwitch item={item} onOpen={onGold}/></div>
++    <p className="muted library-caption">{uiText('{0} questions',test.queue.length)} · {testType(test)}</p></div>{!test.cycle&&<GoldSwitch item={item} onOpen={onGold}/>}</div>
+     <CycleStatus test={test}/>
+     {test.tags.length>0&&<div className="library-tags">{test.tags.map(tag=><span key={tag}>{tag}</span>)}</div>}
+     <div className="library-metrics"><div><strong>{item.attempts.length}</strong><span>{uiText('Attempts')}</span></div><div><strong>{item.best===null?'—':`${item.best}%`}</strong><span>{uiText('Best result')}</span></div></div>
+     <div className="library-progress" role="progressbar" aria-label={uiText('Best result')} aria-valuenow={item.best??0} aria-valuemin={0} aria-valuemax={100}><span style={{width:`${item.best??0}%`}}/></div>
+-    <div className="library-card-actions"><button type="button" className="primary" disabled={busy||(disabled&&!item.pending)||(!item.pending&&cycleStage(test).startsWith('waiting'))} onClick={onPractice}>{uiText(item.goldPending?'Resume Gold Challenge':item.pending?'Resume test':'Practice')} <span aria-hidden="true">→</span></button><button type="button" onClick={onOpen}>{uiText('View')}</button></div>
++    <div className="library-card-actions"><button type="button" className="primary" disabled={busy||(disabled&&!item.pending)||(!item.pending&&cycleStage(test).startsWith('waiting'))} onClick={onPractice}>{uiText(practiceLabel(item))} <span aria-hidden="true">→</span></button><button type="button" onClick={onOpen}>{uiText('View')}</button></div>
+   </article>;
+ }
+ function MetadataForm({test,onSave,onCancel,busy}) {
+@@ -76,10 +89,10 @@ function TestDetail({item,back,onPractice,onReview,onGoldPractice,onGoldReview,m
+   const {test}=item; const [tab,setTab]=useState('questions'),[metadata,setMetadata]=useState(false);
+   return <div className="library-detail library-enter">
+     <button type="button" className="library-back" onClick={back} disabled={busy}>← {uiText('My Tests')}</button>
+-    <div className={`card library-detail-header${test.gold?' gold-unlocked':''}`}><div className="library-gold-header"><div><div className="library-card-top"><Status item={item}/><span className="muted">{uiText('Version {0}',test.revision)} · {date(test.createdAt)}</span></div><h2>{test.title}</h2></div><GoldSwitch item={item} selected={mode==='gold'} onOpen={()=>onMode(mode==='gold'?'standard':'gold')}/></div>
++    <div className={`card library-detail-header${test.gold?' gold-unlocked':''}`}><div className="library-gold-header"><div><div className="library-card-top"><Status item={item}/><span className="muted">{uiText('Version {0}',test.revision)} · {date(test.createdAt)}</span></div><h2>{test.title}</h2></div>{!test.cycle&&<GoldSwitch item={item} selected={mode==='gold'} onOpen={()=>onMode(mode==='gold'?'standard':'gold')}/>}</div>
+       <CycleStatus test={test}/>
+     {test.tags.length>0&&<div className="library-tags">{test.tags.map(tag=><span key={tag}>{tag}</span>)}</div>}
+-      {mode==='gold'&&test.gold?<div className="library-actions"><button type="button" onClick={()=>onMode('standard')} disabled={busy}>← {uiText('Original test')}</button></div>:<div className="library-actions"><button type="button" className="primary" onClick={onPractice} disabled={busy||item.goldPending||(blocked&&!item.pending)||(!item.pending&&cycleStage(test).startsWith('waiting'))}>{uiText(item.pending&&!item.goldPending?'Resume test':'Practice')} →</button><button type="button" onClick={onReview} disabled={busy||blocked||!item.canReview}>{uiText('Review mistakes')}</button><button type="button" onClick={()=>setMetadata(!metadata)} disabled={busy}>{uiText('Rename / tags')}</button><button type="button" disabled={busy} onClick={()=>run(()=>mutate({kind:'archive',value:!test.archived}))}>{uiText(test.archived?'Unarchive':'Archive')}</button><button type="button" className="library-danger" disabled={busy||item.pending} onClick={()=>{if(confirm(uiText('Delete this test? Its previous attempts and mastered dictionary words will remain.')))run(()=>mutate({kind:'delete'}));}}>{uiText('Delete test')}</button></div>}
++      {mode==='gold'&&test.gold?<div className="library-actions"><button type="button" onClick={()=>onMode('standard')} disabled={busy}>← {uiText('Original test')}</button></div>:<div className="library-actions"><button type="button" className="primary" onClick={onPractice} disabled={busy||item.goldPending||(blocked&&!item.pending)||(!item.pending&&cycleStage(test).startsWith('waiting'))}>{uiText(practiceLabel(item))} →</button><button type="button" onClick={onReview} disabled={busy||blocked||!item.canReview}>{uiText('Review mistakes')}</button><button type="button" onClick={()=>setMetadata(!metadata)} disabled={busy}>{uiText('Rename / tags')}</button><button type="button" disabled={busy} onClick={()=>run(()=>mutate({kind:'archive',value:!test.archived}))}>{uiText(test.archived?'Unarchive':'Archive')}</button><button type="button" className="library-danger" disabled={busy||item.pending} onClick={()=>{if(confirm(uiText('Delete this test? Its previous attempts and mastered dictionary words will remain.')))run(()=>mutate({kind:'delete'}));}}>{uiText('Delete test')}</button></div>}
+       {metadata&&<MetadataForm test={test} busy={busy} onCancel={()=>setMetadata(false)} onSave={action=>run(async()=>{await mutate(action);setMetadata(false);})}/>}</div>
+     {mode==='gold'&&test.gold?<GoldChallenge key={`${test.id}-${test.revision}`} item={item} busy={busy} blocked={blocked} run={run} onPractice={onGoldPractice} onReview={onGoldReview} mutate={mutate}/>:<>
+     <div className="library-detail-stats"><div className="card"><strong>{test.queue.length}</strong><span>{uiText('Questions')}</span></div><div className="card"><strong>{item.attempts.length}</strong><span>{uiText('Attempts')}</span></div><div className="card"><strong>{item.best===null?'—':item.best+'%'}</strong><span>{uiText('Best result')}</span></div></div>
+@@ -106,6 +119,8 @@ export default function MyTests() {
+     }
+   }
+   useEffect(()=>{const tab=e=>{if(e.detail==='myTests')refresh();};const open=e=>{setSelected(typeof e.detail==='string'?e.detail:e.detail?.id);setMode(e.detail?.stage==='gold'?'gold':'standard');};const updated=()=>{if(!document.getElementById('myTests')?.hidden)refresh();};window.addEventListener('trainer:library-updated',updated);window.addEventListener('trainer:tab',tab);window.addEventListener('trainer:open-test',open);if(!document.getElementById('myTests')?.hidden)refresh();return()=>{seq.current++;window.removeEventListener('trainer:library-updated',updated);window.removeEventListener('trainer:tab',tab);window.removeEventListener('trainer:open-test',open);};},[]);
++  const [,setClock]=useState(0);
++  useEffect(()=>{const timer=setInterval(()=>setClock(n=>n+1),1000);return ()=>clearInterval(timer);},[]);
+   async function run(action) {if(busyRef.current)return;busyRef.current=true;setBusy(true);setError('');try{await action();}catch(e){setError(e.message);}finally{busyRef.current=false;setBusy(false);}}
+   const selectedItem=data?.items.find(i=>i.test.id===selected);
+   useEffect(()=>{if(selectedItem)document.getElementById('myTests')?.scrollIntoView?.({block:'start'});},[selectedItem?.test.id]);
+diff --git a/src/pages/my-tests.css b/src/pages/my-tests.css
+index a9dd27e8a036fec90a1e7d4fca1644605455fd16..73fdda11112c9654881b0d198c60806d5febc96d 100644
+--- a/src/pages/my-tests.css
++++ b/src/pages/my-tests.css
+@@ -36,3 +36,7 @@
+ .library-review-rounds { margin-top:12px; padding:10px 12px; border-left:3px solid #b8dcd5; background:#f6faf9; border-radius:0 8px 8px 0; }.library-review-rounds h4 {margin:0 0 6px; font-size:13px;}.library-review-rounds p {margin:4px 0;font-size:12px;}
+ 
+ .library-visual-clue { display:block; width:min(100%,360px); height:auto; border-radius:12px; margin:12px 0; }
++
++.test-library .library-cycle-stages { list-style:none; margin:10px 0; padding:0; display:grid; gap:6px; }
++.test-library .library-cycle-stages li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; padding:8px 10px; border:1px solid currentColor; border-radius:8px; font-size:13px; }
++.test-library .library-cycle-stages li span { opacity:.8; }
+diff --git a/src/services/aiTestLibrary.js b/src/services/aiTestLibrary.js
+index 50830371884a26400283511886749209dd47f407..a32318b8ddc288072fea5aafaea1687cef9e9456 100644
+--- a/src/services/aiTestLibrary.js
++++ b/src/services/aiTestLibrary.js
+@@ -1,5 +1,5 @@
+ import { isVisualClueQueue } from './visualClue.js';
+-import { due, recallQueue, cycleStage } from './learningCycle.js';
++import { due, recallQueue, cycleStage, nextMorning } from './learningCycle.js';
+ export { cycleStage };
+ import { validSavedTest, replayable, isHistoryAttempt, fullCompletion, perfectFullAttempt, sameTestQueue, reviewRoundsFor } from './savedAITests.js';
+ import { makeAIRequest, makeAIQueue, buildAIPrompt, normalizeAIAnswer } from './aiTraining.js';
+@@ -80,6 +80,16 @@ export function migrateLibrary(library, history, language, paused = null) {
+     return perfect ? {...test,gold:{unlockedAt:perfect.finishedAt},change:test.change+1} : test;
+   });
+ }
++// Upgrade unfinished legacy tests without changing their original questions or history.
++export function upgradeLearningCycles(library, paused) {
++  return library.map(test => {
++    if (test.deleted || test.cycle || isVisualClueQueue(test.queue)) return test;
++    // Preserve an already-started legacy Gold attempt until it finishes.
++    if (paused?.testStage === 'gold' && (paused.testId || paused.id) === test.id) return test;
++    const {gold, ...original} = test;
++    return {...original, cycle:gold ? {recallAt:nextMorning(gold.unlockedAt)} : {}, change:test.change+1};
++  });
++}
+ // Only mistakes from the latest assessment that have not been corrected in
+ // its attached review rounds. Preserve the original assessment score.
+ export function remainingAttemptMistakes(record, history, language) {
+@@ -165,7 +175,7 @@ export function mutateLibrary(db, language, paused, transform = x=>x) {
+     l.onsuccess=h.onsuccess=()=>{
+       if (++reads!==2) return;
+       try {
+-        const initial=migrateLibrary(l.result,h.result,language,paused);
++        const initial=upgradeLearningCycles(migrateLibrary(l.result,h.result,language,paused),paused);
+         const next=transform(initial);
+         if (!validLibrary(next,language)) fail('Invalid saved test library.');
+         if (l.result===undefined || JSON.stringify(l.result)!==JSON.stringify(next)) store.put(next,LIBRARY_KEY);
+diff --git a/tests/learning-cycle.test.mjs b/tests/learning-cycle.test.mjs
+index e62f2d091b389ee975f6480bed627c82cbba7d38..bc86e15aa40dc0a1673ca1e8129cf440cabb57a2 100644
+--- a/tests/learning-cycle.test.mjs
++++ b/tests/learning-cycle.test.mjs
+@@ -1,7 +1,7 @@
+ import {test} from 'node:test';
+ import assert from 'node:assert/strict';
+ import {nextMorning,cycleStage,recallQueue} from '../src/services/learningCycle.js';
+-import {newLibraryTest,recallSnapshot,goldSnapshot,updateLibrary,validLibrary} from '../src/services/aiTestLibrary.js';
++import {upgradeLearningCycles,newLibraryTest,recallSnapshot,goldSnapshot,updateLibrary,validLibrary} from '../src/services/aiTestLibrary.js';
+ import {planSavedAttempt} from '../src/services/savedAITests.js';
+ import {makeHistoryRecord} from '../src/services/aiSessionProgress.js';
+ const first = new Date(2026,11,21,19).toISOString();
+@@ -28,3 +28,17 @@ test('three stages require full perfect attempts and local next-day 06:00',()=>{
+  assert.equal(plan(c,attempt(goldSnapshot(c),goldAt,false)).mastered,false);
+  const result=plan(c,attempt(goldSnapshot(c),goldAt));assert.equal(result.mastered,true);assert.equal(result.libraryToWrite[0].deleted,true);
+ });
++
++test('legacy tests gain recall without losing original questions or recognition progress',()=>{
++ const {cycle,...legacy}=base;
++ const [fresh]=upgradeLearningCycles([legacy],null);
++ assert.deepEqual(fresh.cycle,{});
++ assert.deepEqual(fresh.queue,legacy.queue);
++ const [passed]=upgradeLearningCycles([{...legacy,gold:{unlockedAt:first}}],null);
++ assert.equal(passed.gold,undefined);
++ assert.equal(passed.cycle.recallAt,nextMorning(first));
++ assert.equal(cycleStage(passed,first),'waiting-recall');
++ assert.equal(cycleStage(passed,nextMorning(first)),'recall');
++ assert.deepEqual(upgradeLearningCycles([passed],null),[passed]);
++ assert.deepEqual(upgradeLearningCycles([legacy],{testId:legacy.id,testStage:'gold'}),[legacy]);
++});

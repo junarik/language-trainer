@@ -1,4 +1,5 @@
 import { validIllustrationPhoto, isVisualClueQueue } from './visualClue.js';
+import { nextMorning, due, recallQueue } from './learningCycle.js';
 import { validStoredAnswerTiles } from './answerTiles.js';
 import { LIBRARY_KEY, stageOf, freshGoldQueue, awardWordMedals, medalKind, medalLabel, retireGoldTest, isVisualGoldQueue } from './goldMastery.js';
 
@@ -18,7 +19,7 @@ export function validTestQueue(queue) {
     validStoredAnswerTiles(w.q) && (w.q.type === 'photo' ? validIllustrationPhoto(w.q.photo) : !w.q.photo) && !w.q.components && !w.q.secondaryType);
 }
 export function validSavedTest(test, language) {
-  return ['de','en'].includes(language) && test?.version === 1 && test.language === language && (test.stage === undefined || test.stage === 'gold') && text(test.id) && (test.revision === undefined || (Number.isSafeInteger(test.revision) && test.revision > 0)) && validTestQueue(test.queue);
+  return ['de','en'].includes(language) && test?.version === 1 && test.language === language && (test.stage === undefined || ['gold','recall'].includes(test.stage)) && text(test.id) && (test.revision === undefined || (Number.isSafeInteger(test.revision) && test.revision > 0)) && validTestQueue(test.queue);
 }
 export function sameTestQueue(a, b) {
   // Old checkpoints may lack a full-round flag. Compare the ordered original
@@ -77,11 +78,23 @@ export function progressGold(library, record, language) {
   const test = library?.find(t => !t.deleted && t.id === record.savedTest.id && t.language === language &&
     (t.revision || 1) === (record.savedTest.revision || 1));
   if (!test || isVisualClueQueue(test.queue)) return null;
+  if (test.cycle) {
+    const stage = stageOf(record.savedTest);
+    if (stage === 'standard') {
+      if (test.cycle.recallAt || !sameTestQueue(test.queue,record.savedTest.queue)) return null;
+      return {test, cycle:{recallAt:nextMorning(record.finishedAt)}, unlocked:true};
+    }
+    if (stage === 'recall') {
+      if (test.gold || !due(test.cycle.recallAt,record.startedAt) || !sameTestQueue(recallQueue(test.queue),record.savedTest.queue)) return null;
+      return {test, gold:{unlockedAt:nextMorning(record.finishedAt)}, unlocked:true};
+    }
+    if (!due(test.gold?.unlockedAt,record.startedAt)) return null;
+  }
   if (stageOf(record.savedTest) === 'standard') {
     if (test.gold || !sameTestQueue(test.queue,record.savedTest.queue)) return null;
     return {test, gold:{unlockedAt:record.finishedAt}, unlocked:true};
   }
-  if (!test.gold?.queue || !freshGoldQueue(test.queue,test.gold.queue) || !sameTestQueue(test.gold.queue,record.savedTest.queue)) return null;
+  if (!test.gold?.queue || !freshGoldQueue(test.queue,test.gold.queue,!!test.cycle) || !sameTestQueue(test.gold.queue,record.savedTest.queue)) return null;
   if (test.gold.awardedAt) return null;
   return {test, gold:{...test.gold,awardedAt:record.finishedAt}, mastered:true};
 }
@@ -105,7 +118,7 @@ export function planSavedAttempt(history, words, record, language, library = [])
   const progress = progressGold(library,record,language);
   const libraryToWrite = progress ? library.map(t => {
     if (t.id !== progress.test.id) return t;
-    const next = {...t,gold:progress.gold,change:t.change+1,updatedAt:record.finishedAt};
+    const next = {...t,...(progress.gold ? {gold:progress.gold} : {}), ...(progress.cycle ? {cycle:progress.cycle} : {}),change:t.change+1,updatedAt:record.finishedAt};
     return progress.mastered ? retireGoldTest(next) : next;
   }) : null;
   // Visual Clue has no second Gold Challenge. Reward only an exact, full
@@ -115,7 +128,7 @@ export function planSavedAttempt(history, words, record, language, library = [])
       (t.revision || 1) === (record.savedTest.revision || 1) && isVisualGoldQueue(t.queue) && sameTestQueue(t.queue,record.savedTest.queue))
     : null;
   const rewardTest = progress?.mastered ? progress.test : visual;
-  const merged = rewardTest ? {...awardWordMedals(words,rewardTest,record.finishedAt),medalLabel:medalLabel(medalKind(rewardTest.queue))} : {};
+  const merged = rewardTest ? {...awardWordMedals(words,rewardTest,record.finishedAt),medalLabel:medalLabel(medalKind(rewardTest.queue, rewardTest.gold?.queue, !!rewardTest.cycle && !!rewardTest.gold))} : {};
   return {...base, history:[...history,record], ...merged, unlocked:!!progress?.unlocked, mastered:!!progress?.mastered, libraryToWrite, recordToWrite:record};
 }
 // One transaction reads current history/dictionary and commits both together.

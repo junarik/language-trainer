@@ -41,7 +41,7 @@ test('Gold requires the saved new questions and perfect full result; wrong, yell
   }
   assert.equal(planSavedAttempt([record('1')],[],goldRecord('2'),'de',[unlockedTest()]).mastered,false);
   const earned=planSavedAttempt([record('1')],[],goldRecord('2'),'de',[ready]);
-  assert.equal(earned.mastered,true);assert.equal(earned.words.length,1);assert.equal(earned.words[0].medals[0].kind,'written');
+  assert.equal(earned.mastered,true);assert.equal(earned.words.length,1);assert.equal(earned.words[0].medals[0].kind,'standard');
   assert.equal(earned.libraryToWrite[0].gold.awardedAt,date);
   assert.equal(earned.libraryToWrite[0].deleted,true);assert.equal(earned.libraryToWrite[0].queue,undefined);assert.equal(earned.libraryToWrite[0].gold.queue,undefined);
   assert.equal(planSavedAttempt(earned.history,earned.words,goldRecord('3'),'de',earned.libraryToWrite).mastered,false);
@@ -59,7 +59,7 @@ test('medals preserve existing metadata and context, with no duplicate words or 
   assert.equal(awardWordMedals(repeat.words,{...testBase,id:'test-2'},date).changed,false);
   const standard={...testBase,queue:queue.map(w=>({...w,q:{...w.q,autoMechanic:'tiles'}}))};
   const both=awardWordMedals(result.words,standard,date);
-  assert.equal(both.words.length,1);assert.deepEqual(both.words[0].medals.map(m=>m.kind),['written','standard']);
+  assert.equal(both.words.length,1);assert.deepEqual(both.words[0].medals.map(m=>m.kind),['standard']);
   const added=awardWordMedals([],testBase,date); assert.equal(added.added,1);
   assert.equal(added.words[0].partOfSpeech,'phrase');assert.deepEqual(added.words[0].questions,[]);
 });
@@ -150,11 +150,11 @@ test('already-owned medals still retire a perfect Gold test; history and backup 
   assert.equal(validLibrary(playable,'de'),false);
 });
 test('the achievements catalog has English explanations and preserves existing Gold translations',()=>{
-  assert.deepEqual(MEDAL_TYPES.map(m=>m.kind),['standard','written','visual','all-types','assessment','lesson','platinum','diamond']);
+  assert.deepEqual(MEDAL_TYPES.map(m=>m.kind),['standard','all-types','assessment','lesson','visual','written','platinum','diamond']);
   for(const medal of MEDAL_TYPES)for(const locale of ['de','uk']) {
-    if (medal.kind !== 'assessment') assert.notEqual(translate(locale,medal.label),medal.label);
+    if (!['assessment','standard'].includes(medal.kind)) assert.notEqual(translate(locale,medal.label),medal.label);
     assert.ok(translate(locale,medal.description).trim());
     // New assessment descriptions intentionally use the English fallback until localized.
-    if (['standard','written'].includes(medal.kind)) assert.notEqual(translate(locale,medal.description),medal.description);
+    if (medal.kind === 'written') assert.notEqual(translate(locale,medal.description),medal.description);
   }
 });

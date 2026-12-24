@@ -26,10 +26,8 @@ function currentPromptReviewInventory() {
     collectSections(purpose, split(preview.prompt));
   }
   for (const language of Object.keys(STUDY_LANGUAGES)) {
-    for (const type of ['gap', 'definition', 'mixed']) {
-      for (const { id } of promptPurposes(TRAINING_PROMPT_KINDS)) {
-        collect(id, createTrainingPurposePreview(id, language, { new: {}, written: { type } }), splitTrainingPrompt);
-      }
+    for (const { id } of promptPurposes(TRAINING_PROMPT_KINDS)) {
+      collect(id, createTrainingPurposePreview(id, language, { new: {} }), splitTrainingPrompt);
     }
     for (const locale of Object.keys(UI_LANGUAGES)) {
       for (const level of LEVELS) {

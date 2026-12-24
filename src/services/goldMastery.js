@@ -1,21 +1,30 @@
 // A challenge belongs to a test revision, never to a second library entry.
 export const LIBRARY_KEY = 'ai-test-library-v1';
-export const stageOf = snapshot => snapshot?.stage === 'gold' ? 'gold' : 'standard';
+export const stageOf = snapshot => ['gold','recall'].includes(snapshot?.stage) ? snapshot.stage : 'standard';
 // Visual Clue is a dedicated illustration-only test; do not classify mixed photo/text queues as Visual Gold.
 export const isVisualGoldQueue = queue => Array.isArray(queue) && queue.length > 0 && queue.every(w => w?.q?.type === 'photo' && w.q.autoMechanic === 'standard');
-export const medalKind = queue => isVisualGoldQueue(queue) ? 'visual' : queue.every(w => w.q.autoMechanic === 'typed') ? 'written' : 'standard';
+export const isWrittenGoldQueue = queue => queue.every(w => w.q.autoMechanic === 'typed');
+// Coverage is measured from exercises actually completed, not selected settings.
+export function medalKind(queue, goldQueue = [], recallCompleted = false) {
+  const questions = [...(queue || []), ...goldQueue];
+  const types = new Set(questions.map(w => w.q.type));
+  const mechanics = new Set(questions.map(w => w.q.autoMechanic));
+  if (recallCompleted) mechanics.add('typed');
+  return ['gap','definition','photo'].every(type => types.has(type)) &&
+    ['standard','tiles','typed'].every(mode => mechanics.has(mode)) ? 'all-types' : 'standard';
+}
 export const GOLD_MEDAL_TYPES = Object.freeze([
-  Object.freeze({kind:'standard', label:'Standard Gold', symbol:'★', mode:'Standard Practice', description:'Complete Standard Practice with 100% exact answers, then complete its Gold Challenge with 100% on new questions.'}),
-  Object.freeze({kind:'written', label:'Written Gold', symbol:'✎', mode:'Written Recall', description:'Complete Written Recall with 100% exact answers, then complete its Gold Challenge with 100% typed answers on new questions.'}),
+  Object.freeze({kind:'standard', label:'Gold', symbol:'★', mode:'Practice', description:'Complete a test using any combination of question and answer types that does not cover every supported type.'}),
 ]);
 export const ASSESSMENT_MEDAL = Object.freeze({kind:'assessment', label:'Assessment Medal', symbol:'✓', mode:'AI Assessments', description:'Successfully demonstrate knowledge of a word in a timed assessment. Only words actually assessed and passed earn this medal.'});
 export const VISUAL_GOLD_MEDAL = Object.freeze({kind:'visual', label:'Visual Gold', symbol:'▧', mode:'Visual Clue', description:'Complete a full Visual Clue test with 100% exact answers. Every word in the test earns this medal.'});
 export const LESSON_MEDAL = Object.freeze({kind:'lesson', label:'Lesson Medal', symbol:'▤', mode:'AI Lessons', planned:true, description:'A future reward for vocabulary learned after completing a lesson.'});
-export const ALL_TYPES_MEDAL = Object.freeze({kind:'all-types', label:'All-Round Gold', symbol:'✦', mode:'All question types', planned:true, description:'A future Gold reward for a test covering every supported question type.'});
-// Keep the existing assessment eligibility list (GOLD_MEDAL_TYPES) unchanged.
-export const CURRENT_MEDAL_TYPES = Object.freeze([...GOLD_MEDAL_TYPES, VISUAL_GOLD_MEDAL, ALL_TYPES_MEDAL, ASSESSMENT_MEDAL, LESSON_MEDAL]);
+export const ALL_TYPES_MEDAL = Object.freeze({kind:'all-types', label:'All-Round Gold', symbol:'✦', mode:'All question and answer types', description:'Complete a learning cycle covering missing words, definitions, illustrations, multiple choice, answer tiles and written recall.'});
+// Written Gold is retired; historical awards remain valid.
+export const CURRENT_MEDAL_TYPES = Object.freeze([...GOLD_MEDAL_TYPES, ALL_TYPES_MEDAL, ASSESSMENT_MEDAL, LESSON_MEDAL]);
 // Historical awards remain valid and visible on existing dictionary words.
-export const MEDAL_TYPES = Object.freeze([...CURRENT_MEDAL_TYPES,
+export const MEDAL_TYPES = Object.freeze([...CURRENT_MEDAL_TYPES, VISUAL_GOLD_MEDAL,
+  Object.freeze({kind:'written', label:'Written Gold', symbol:'✎', mode:'Written Recall', description:'Complete Written Recall with 100% exact answers, then complete its Gold Challenge with 100% typed answers on new questions.'}),
   Object.freeze({kind:'platinum',label:'Platinum',symbol:'✧',mode:'AI Assessments',description:'Historical assessment medal. No longer awarded.'}),
   Object.freeze({kind:'diamond',label:'Diamond',symbol:'◆',mode:'AI Assessments',description:'Historical assessment medal. No longer awarded.'}),
 ]);
@@ -29,12 +38,12 @@ export function retireGoldTest(test) {
 const termKey = value => value.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
 const date = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const promptKey = value => termKey(value).replace(/[\p{P}\p{S}]/gu, '').replace(/\s+/gu, ' ').trim();
-export function freshGoldQueue(original, gold) {
+export function freshGoldQueue(original, gold, cycle = false) {
   return Array.isArray(gold) && original.length === gold.length && original.every((w,i) => {
     const next = gold[i];
     return next && next.id === w.id && next.term === w.term && next.q && next.q.type !== w.q.type &&
       promptKey(next.q.prompt) !== promptKey(w.q.prompt) &&
-      (medalKind(original) === 'written' ? next.q.autoMechanic === 'typed' : ['standard','tiles'].includes(next.q.autoMechanic)) &&
+      (cycle || isWrittenGoldQueue(original) ? next.q.autoMechanic === 'typed' : ['standard','tiles'].includes(next.q.autoMechanic)) &&
       (next.q.autoMechanic !== 'standard' || next.q.distractors.length === 3);
   });
 }
@@ -72,7 +81,7 @@ const parts = ['verb','noun','adjective','adverb','pronoun','preposition','conju
 // Only invoked by the atomic attempt transaction after validating Gold success.
 // Keep old context intact; the test library owns the new questions.
 export function awardWordMedals(words, test, earnedAt) {
-  const kind = medalKind(test.queue);
+  const kind = medalKind(test.queue, test.gold?.queue, !!test.cycle && !!test.gold);
   const next = words.slice(), byTerm = new Map(next.map((w,i) => [termKey(w.term), i]));
   const ids = new Set(next.map(w => w.id));
   let added = 0, awarded = 0, meaningChanged = false;

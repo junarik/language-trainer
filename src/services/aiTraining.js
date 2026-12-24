@@ -113,10 +113,11 @@ export function parseAIExercises(raw, request, { requireSvg = false } = {}) {
   const imported = new Map();
   for (const [i, q] of parsed.entries()) {
     const prefix = uiText("Exercise {0}:", i + 1) + " ";
-    if (!keys(q, ['wordId', 'answerMechanic', 'mechanic', 'prompt', 'expectedAnswer', 'acceptedAlternatives', 'distractors', 'explanation', 'questionType', 'tiles', 'svg', 'photo']) || !source.has(q.wordId) || imported.has(q.wordId)) invalid(prefix + uiText("unknown or duplicate word ID, or extra fields."));
+    if (!keys(q, ['wordId', 'answerMechanic', 'mechanic', 'prompt', 'expectedAnswer', 'acceptedAlternatives', 'distractors', 'explanation', 'questionType', 'tiles', 'svg', 'photo', 'hint']) || !source.has(q.wordId) || imported.has(q.wordId)) invalid(prefix + uiText("unknown or duplicate word ID, or extra fields."));
     if (!validText(q.prompt, 4000) || !validText(q.expectedAnswer, 300) || (typeof q.explanation !== 'string' || q.explanation.length > 4000 || /\b(?:data:|blob:)/i.test(q.explanation))) invalid(prefix + uiText("invalid text, answer or explanation."));
     // Older responses used mechanic and included alternative answers and empty distractors.
     // Accept those responses without importing alternatives; enforce the new contract otherwise.
+    if (q.hint !== undefined && !validText(q.hint, 500)) invalid(prefix + 'Invalid hint.');
     const legacy = q.answerMechanic === undefined && q.mechanic !== undefined;
     if (!legacy && (Object.hasOwn(q, 'mechanic') || Object.hasOwn(q, 'acceptedAlternatives'))) invalid(prefix + uiText("unknown or duplicate word ID, or extra fields."));
     const mechanic = legacy ? q.mechanic : q.answerMechanic;
@@ -157,7 +158,7 @@ export function parseAIExercises(raw, request, { requireSvg = false } = {}) {
       extras: q.tiles.extras.map(part => part.normalize('NFC')),
       ...(q.tiles.separator !== undefined ? { separator: q.tiles.separator } : {})
     };
-    imported.set(q.wordId, { wordId: q.wordId, mechanic, questionType, prompt: q.svg !== undefined ? (request.language === 'de' ? 'Welches Wort passt zur Illustration?' : 'Which word matches the illustration?') : q.prompt.trim(), expectedAnswer, distractors, explanation: cleanExerciseExplanation(q.explanation, q.prompt, expectedAnswer, word.term), ...(tiles ? { tiles } : {}), ...(photo ? { photo } : {}) });
+    imported.set(q.wordId, { wordId: q.wordId, mechanic, questionType, prompt: q.svg !== undefined ? (request.language === 'de' ? 'Welches Wort passt zur Illustration?' : 'Which word matches the illustration?') : q.prompt.trim(), expectedAnswer, distractors, ...(q.hint ? {hint:q.hint.trim()} : {}), explanation: cleanExerciseExplanation(q.explanation, q.prompt, expectedAnswer, word.term), ...(tiles ? { tiles } : {}), ...(photo ? { photo } : {}) });
   }
   return request.words.map(w => imported.get(w.id));
 }
@@ -176,7 +177,7 @@ export function makeAIQueue(request, raw) {
       q: { type: questionType === 'illustration' ? 'photo' : questionType, prompt: exercise.prompt,
         ...(exercise.photo ? { photo: exercise.photo } : {}), answers: [exercise.expectedAnswer],
         distractors: [...exercise.distractors], note: exercise.explanation,
-        autoMechanic: exercise.mechanic, aiQuestion: true,
+        autoMechanic: exercise.mechanic, aiQuestion: true, ...(exercise.hint ? {hint:exercise.hint} : {}),
         ...(exercise.tiles ? { tiles: exercise.tiles } : {}) }
     };
   });

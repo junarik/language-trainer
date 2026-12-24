@@ -36,18 +36,17 @@ function checkReferences(index) {
 
 test('training purpose options resolve every actual builder path in both languages', () => {
   assert.deepEqual(promptPurposes(TRAINING_PROMPT_KINDS).map(p => p.id), [
-    'standard', 'written', 'illustration', 'gold:new', 'gold:written', 'image', 'word-followup'
+    'standard', 'illustration', 'gold:new', 'image', 'word-followup'
   ]);
   for (const language of ['en', 'de']) for (const type of ['gap', 'definition', 'mixed']) {
     const index = trainingIndex(language, type);
     const p = id => index.previews.get(id);
     assert.equal(p('standard').prompt, buildAIPrompt(p('standard').request));
-    assert.equal(p('written').prompt, buildAIPrompt(p('written').request));
     assert.equal(p('illustration').prompt, buildAIPrompt(p('illustration').request));
-    assert.equal(p('written').request.type, type);
-    for (const id of ['gold:new', 'gold:written']) {
+    for (const id of ['gold:new']) {
       const preview = p(id);
-      assert.deepEqual(preview.uses, [id.endsWith(':written') ? 'written' : 'standard']);
+      assert.deepEqual(preview.uses, ['standard']);
+      assert.deepEqual(preview.request.allowedAnswers, [{mode:'typed'}]);
       assert.ok(preview.prompt.startsWith(buildAIPrompt(preview.request) + '\n\n[13.'));
       assert.ok(preview.sections.find(s => s.id === 'GOLD CHALLENGE').blocks.some(b => b.sample));
     }
@@ -65,7 +64,7 @@ test('identical instruction blocks share review marks across all purposes', () =
   const [role] = roleSection.blocks.map(block => block.text);
   const language = p('standard').sections.find(s => s.id === 'INPUT PROCESSING').blocks[0].text;
   const reviewed = new Set([role]);
-  const related = ['standard', 'written', 'gold:new', 'gold:written'];
+  const related = ['standard', 'gold:new'];
   for (const id of related) {
     assert.equal(reviewProgress(p(id).sections, reviewed).done, 1);
     assert.ok(!p(id).sections.some(s => s.id === 'LANGUAGE'));

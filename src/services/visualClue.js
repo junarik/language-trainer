@@ -3,7 +3,7 @@
 import { validSvgIllustrationPhoto } from './svgIllustration.js';
 export const VISUAL_CLUE_TYPE = 'illustration';
 export const VISUAL_CLUE_IMAGE_LIMIT = 160 * 1024;
-export const isVisualClueQueue = queue => Array.isArray(queue) && queue.some(word => word.q?.type === 'photo');
+export const isVisualClueQueue = queue => Array.isArray(queue) && queue.length > 0 && queue.every(word => word.q?.type === 'photo');
 
 // Accept validated static SVGs and older bounded WebP illustrations, not external URLs.
 export function validIllustrationPhoto(value) {

@@ -99,7 +99,6 @@ export default function AIPrompts() {
   const [presets, setPresets] = useState(readPresets);
   const [reviewed, setReviewed] = useState(readCurrentPromptReviews);
   const [hideReviewed, setHideReviewed] = useState(true);
-  const [writtenType, setWrittenType] = useState('saved');
   const [lessonLevel, setLessonLevel] = useState('A2');
   const [unitCount, setUnitCount] = useState(3);
   const [assessmentMinutes, setAssessmentMinutes] = useState(30);
@@ -155,10 +154,8 @@ export default function AIPrompts() {
         minutes: assessmentMinutes, category, topic, locale: uiLocale
       });
     }
-    return createTrainingPurposePreview(kind, studyLanguage, writtenType === 'saved' ? presets : {
-      ...presets, written: { ...presets.written, type: writtenType }
-    });
-  }, [familyId, lessonLevel, unitCount, assessmentMinutes, category, topic, presets, writtenType]);
+    return createTrainingPurposePreview(kind, studyLanguage, presets);
+  }, [familyId, lessonLevel, unitCount, assessmentMinutes, category, topic, presets]);
 
   return (
     <section id="aiPrompts" role="tabpanel" aria-labelledby="aiPromptsTab" hidden className="ai-prompts-page">
@@ -178,7 +175,7 @@ export default function AIPrompts() {
         <Button variant="selection" aria-pressed={trainingView === 'preview'} onClick={() => { setTrainingPreviewTarget(null); setTrainingPreviewSection('all'); setTrainingView('preview'); }}>Prompts to AI</Button>
       </div>}
       {active && familyId === 'training' && trainingView === 'architecture' && <TrainingPromptArchitecture
-        language={language} onLanguageChange={setLanguage} presets={writtenType === 'saved' ? presets : { ...presets, written: { ...presets.written, type: writtenType } }}
+        language={language} onLanguageChange={setLanguage} presets={presets}
         selected={architectureModule} onSelect={setArchitectureModule} onOpenInputData={openTrainingInputData} onOpenOutputExample={openTrainingOutputExample}
         reviewed={reviewed} onToggleReviewed={toggleReviewed} hideReviewed={hideReviewed} onHideReviewedChange={setHideReviewed}
       />}
@@ -196,14 +193,7 @@ export default function AIPrompts() {
         hideReviewed={hideReviewed}
         onHideReviewedChange={setHideReviewed}
       >
-        {kind => (familyId !== 'training' || kind === 'written' || kind.endsWith(':written')) && <div className="prompt-explorer-controls prompt-preview-context">
-          {familyId === 'training' && <div className="training-written-variants" role="group" aria-label={uiText('Written Recall question type (preview)')}>
-            <strong>{uiText('Written Recall question type (preview)')}</strong>
-            <div className="training-purpose-variant-grid">
-              {[['saved', 'Use saved setting'], ['gap', 'Missing word'], ['definition', 'Word explanation'], ['mixed', 'Mixed question types']].map(([value, label]) =>
-                <Button key={value} variant="selection" aria-pressed={writtenType === value} onClick={() => setWrittenType(value)}>{uiText(label)}</Button>)}
-            </div>
-          </div>}
+        {() => familyId !== 'training' && <div className="prompt-explorer-controls prompt-preview-context">
           {familyId === 'lessons' && <>
             <PreviewSelect label="Language level" value={lessonLevel} onChange={setLessonLevel} options={levels} />
             <PreviewSelect label="Number of units" value={unitCount} onChange={value => setUnitCount(Number(value))}

@@ -12,7 +12,7 @@ import uk from '../src/i18n/uk.js';
 import { translate } from '../src/i18n/index.js';
 
 const languages = ['de', 'en'];
-const modes = ['new', 'written'];
+const modes = ['new'];
 const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aA3sAAAAASUVORK5CYII=';
 
 test('test previews display the exact production prompt, with four illustrative words and correct mechanics', () => {
@@ -22,20 +22,20 @@ test('test previews display the exact production prompt, with four illustrative 
     assert.equal(request.language, language);
     assert.equal(request.words.length, 4);
     assert.ok(request.words.every(w => w.id.startsWith('example-')));
-    assert.equal(request.type, mode === 'new' ? 'mixed' : 'definition');
-    if (mode === 'written') assert.ok(request.words.every(w => !Object.hasOwn(w,'mechanic') && !Object.hasOwn(w,'choiceCount')));
-    else {
+    assert.equal(request.type, 'mixed');
+    {
       assert.deepEqual(request.allowedAnswers, [{mode:'standard',conditions:{choiceCount:4}},{mode:'tiles'}]);
       assert.ok(request.words.every(w => !Object.hasOwn(w,'choiceCount')));
     }
   }
 });
 
-test('written recall preview respects each supported question type', () => {
-  for (const language of languages) for (const type of ['gap', 'definition', 'mixed']) {
-    const { request, prompt } = createTrainingPromptPreview('training', 'written', language, { type });
-    assert.equal(request.type, type);
-    assert.equal(prompt, buildAIPrompt(request));
+test('retired written-only generation and prompt purposes are unavailable', () => {
+  for (const language of languages) {
+    assert.throws(() => createTrainingPromptPreview('training', 'written', language), /no longer a generation mode/);
+    for (const purpose of ['written', 'gold:written']) {
+      assert.throws(() => createTrainingPurposePreview(purpose, language, {new:{}}), /Unknown prompt purpose/);
+    }
   }
 });
 
@@ -47,6 +47,8 @@ test('Gold previews include the real base prompt and additional production instr
       const gold = createTrainingPromptPreview('gold', mode, language, config);
       assert.ok(gold.prompt.startsWith(buildAIPrompt(gold.request) + '\n\n[13. GOLD CHALLENGE — FRESH CONTEXT]'));
       assert.equal(gold.request.words.length, 4);
+      assert.deepEqual(gold.request.allowedAnswers, [{mode:'typed'}]);
+      assert.match(gold.prompt, /required hint field/);
       assert.ok(gold.request.words.every((w, i) => w.id === base.request.words[i].id && w.term === base.request.words[i].term && !Object.hasOwn(w, 'questionType')));
     }
   }
@@ -169,8 +171,8 @@ test('AI Training section navigation omits standalone input data while retaining
 
 
 test('illustrated purpose picker exposes only the active mode variants', () => {
-  const primary = ['standard', 'written', 'illustration', 'image', 'word-followup'];
-  const expected = { standard: ['standard', 'gold:new'], 'gold:new': ['standard', 'gold:new'], written: ['written', 'gold:written'], 'gold:written': ['written', 'gold:written'], illustration: [], image: [], 'word-followup': [] };
+  const primary = ['standard', 'illustration', 'image', 'word-followup'];
+  const expected = { standard: ['standard', 'gold:new'], 'gold:new': ['standard', 'gold:new'], illustration: [], image: [], 'word-followup': [] };
   for (const [purpose, variants] of Object.entries(expected)) {
     const picker = trainingPurposePicker(TRAINING_PROMPT_KINDS, purpose);
     assert.deepEqual(picker.primary.map(p => p.id), primary);
@@ -182,7 +184,7 @@ test('illustrated purpose picker exposes only the active mode variants', () => {
   assert.match(reader, /<TrainingArtwork kind=\{option.id === 'standard' \? 'new' : option.id\}/);
   assert.match(read('src/components/training/TrainingArtwork.jsx'), /image: <>/);
   assert.match(read('src/components/training/TrainingArtwork.jsx'), /'word-followup': <>/);
-  assert.match(read('src/pages/AIPrompts.jsx'), /kind === 'written' \|\| kind.endsWith\(':written'\)/);
+  assert.doesNotMatch(read('src/pages/AIPrompts.jsx'), /Written Recall question type|writtenType/);
 });
 
 test('retired question regeneration is not a selectable prompt or My Tests action', () => {

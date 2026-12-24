@@ -1,6 +1,6 @@
 import { examples } from './trainingOutputExamples.js';
 import { trainingChoiceCount, trainingOutputExample } from './aiPrompts.js';
-import { AI_TYPES, buildAIPrompt, makeAIQueue } from './aiTraining.js';
+import { buildAIPrompt, makeAIQueue } from './aiTraining.js';
 import { makeManualTrainingRequest } from './manualTrainingWords.js';
 import { presetRequestOptions } from './trainingPresets.js';
 import { goldRequest, goldPrompt } from './aiTestLibrary.js';
@@ -10,11 +10,9 @@ import { buildWordFollowupPrompt } from './wordFollowup.js';
 
 export const TRAINING_PROMPT_KINDS = Object.freeze([
   { id: 'standard', label: 'Standard Practice' },
-  { id: 'written', label: 'Written Recall' },
   { id: 'illustration', label: 'Visual Clue' },
   { id: 'gold', label: 'Gold Challenge', options: [
-    { id: 'gold:new', label: 'Gold Challenge — Standard Practice' },
-    { id: 'gold:written', label: 'Gold Challenge — Written Recall' }
+    { id: 'gold:new', label: 'Gold Challenge — Standard Practice' }
   ] },
   { id: 'image', label: 'Image vocabulary extraction' },
   { id: 'word-followup', label: 'Word follow-up' }
@@ -25,8 +23,8 @@ export const TRAINING_PROMPT_KINDS = Object.freeze([
 export function trainingPurposePicker(kinds, purpose) {
   const primary = kinds.filter(item => !item.options);
   const gold = kinds.find(item => item.id === 'gold')?.options ?? [];
-  const active = purpose === 'gold:new' ? 'standard' : purpose === 'gold:written' ? 'written' : purpose;
-  const variant = active === 'standard' ? 'gold:new' : active === 'written' ? 'gold:written' : null;
+  const active = purpose === 'gold:new' ? 'standard' : purpose;
+  const variant = active === 'standard' ? 'gold:new' : null;
   const base = primary.find(item => item.id === active);
   const extension = gold.find(item => item.id === variant);
   return { primary, active, variants: base && extension ? [base, extension] : [] };
@@ -35,9 +33,8 @@ export function trainingPurposePicker(kinds, purpose) {
 // A purpose describes a real generation path. Gold composes
 // the same production base builder, but with its own request parameters.
 export function createTrainingPurposePreview(purpose, language, presets) {
-  const [kind, variant] = purpose.split(':');
-  const mode = kind === 'illustration' ? 'illustration' : kind === 'written' || variant === 'written' ? 'written' : 'new';
-  const base = mode === 'new' ? 'standard' : 'written';
+  const [kind] = purpose.split(':');
+  const mode = kind === 'illustration' ? 'illustration' : 'new';
   if (!TRAINING_PROMPT_KINDS.flatMap(item => item.options || [item]).some(item => item.id === purpose)) {
     throw new RangeError('Unknown prompt purpose');
   }
@@ -49,11 +46,11 @@ export function createTrainingPurposePreview(purpose, language, presets) {
     return {prompt: buildWordFollowupPrompt(context, [{role: 'user', text: language === 'de' ? 'Wie wird dieses Wort verwendet?' : 'How is this word used?'}]),
       request: null, uses: [], sources: ['src/services/wordFollowup.js'], note: 'Uses an illustrative answered exercise and learner question. The actual request uses the current exercise and recent conversation.'};
   }
-  const generation = ['standard', 'written', 'illustration'].includes(kind);
+  const generation = ['standard', 'illustration'].includes(kind);
   const preview = createTrainingPromptPreview(generation ? 'training' : kind, mode, language, presets[mode]);
   return {
     ...preview,
-    uses: kind === 'gold' ? [base] : [],
+    uses: kind === 'gold' ? ['standard'] : [],
     sources: kind === 'image' ? ['src/services/wordImagePrompt.js'] : [
       'src/services/aiPrompts.js',
       ...(kind === 'gold' ? ['src/services/aiTestLibrary.js'] : [])
@@ -72,13 +69,12 @@ export function createTrainingPurposePreview(purpose, language, presets) {
 export function createTrainingPromptPreview(kind, mode, language, config) {
   if (!Object.hasOwn(examples, language)) throw new RangeError('Unsupported study language');
   if (!['training', 'gold', 'image'].includes(kind)) throw new RangeError('Unknown prompt kind');
+  if (mode === 'written') throw new RangeError('Written Recall is no longer a generation mode');
   if (kind === 'image') return { prompt: buildWordImagePrompt(language), request: null };
   const sample = examples[language];
   const sampleTypes = ['gap', 'definition', 'definition', 'gap'];
   const words = sample.map(([term, partOfSpeech], index) => ({ id: `example-${index + 1}`, term, ...(index === 3 ? {partOfSpeech} : {}), ...(index === 0 ? {intendedMeaning: language === 'de' ? 'eine Schwierigkeit bewältigen' : 'to deal successfully with a difficulty'} : {}) }));
   const options = presetRequestOptions(mode, config);
-  // Explicit alternate types are supported only in the read-only prompt preview.
-  if (mode === 'written' && Object.hasOwn(AI_TYPES, config?.type)) options.type = config.type;
   const request = makeManualTrainingRequest(words, {
     ...options, language, requestId: 'example-training'
   }, new Date('2026-01-01T12:00:00Z'), () => 0);
@@ -96,7 +92,7 @@ export function createTrainingPromptPreview(kind, mode, language, config) {
         expectedAnswer: term, ...(mechanic === 'standard' ? { distractors: Array.from({ length: trainingChoiceCount(request, word) - 1 }, (_, j) => incorrect[j] ?? `option ${j + 1}`) } : {}),
         explanation: kind === 'gold' ? (language === 'en' ? 'Illustrative previous answer.' : 'Beispiel für eine frühere Antwort.') : type === 'gap' ? definition.replace(/ \([^)]*\)$/, '') : '' };
     });
-  const test = { id: 'example-test', language, queue: makeAIQueue(request, JSON.stringify(response)), gold: { unlockedAt: '2026-01-01T12:00:00Z' } };
+  const test = { id: 'example-test', language, queue: makeAIQueue(request, JSON.stringify(response)), cycle: {}, gold: { unlockedAt: '2026-01-01T12:00:00Z' } };
   const next = goldRequest(test, 'example-gold');
   return { prompt: goldPrompt(test, next), request: next };
 }

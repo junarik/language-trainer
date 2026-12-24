@@ -18,9 +18,12 @@ test('automatic generation validates then launches and clears the pending reques
 test('only the selected mode displays real loading state and per-mode animation',()=>{
  assert.match(grid,/generation\?\.id === p\.id/);
  assert.match(grid,/loading \? ' is-generating'/);
- for(const name of ['written-letters','book-top']){
+ assert.match(grid,/p\.id === 'new' && generation\?\.id === 'written'/);
+ for(const name of ['book-top']){
   assert.ok(art.includes('art-'+name));assert.ok(style.includes('.is-generating .art-'+name));
  }
+ assert.doesNotMatch(art, /art-written-letters|art-written-caret/);
+ assert.doesNotMatch(style, /training-type|training-caret/);
  assert.match(style,/prefers-reduced-motion: reduce/);
 });
 test('generation cancellation guards stale responses and preserves localization',()=>{

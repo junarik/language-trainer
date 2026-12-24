@@ -15,8 +15,8 @@ const run=(attempt,history=[],words=[],tests=library)=>planSavedAttempt(history,
 
 test('Visual Gold is awarded after a perfect full illustrated test, without retiring or unlocking it',()=>{
   assert.ok(photo); const result=run(record('attempt-1'));
-  assert.equal(result.medalLabel,'Visual Gold');assert.equal(result.awarded,1);assert.equal(result.added,1);
-  assert.equal(result.words[0].medals[0].kind,'visual');assert.equal(result.words[0].medals[0].earnedAt,date);
+  assert.equal(result.medalLabel,'Gold');assert.equal(result.awarded,1);assert.equal(result.added,1);
+  assert.equal(result.words[0].medals[0].kind,'standard');assert.equal(result.words[0].medals[0].earnedAt,date);
   assert.equal(result.unlocked,false);assert.equal(result.mastered,false);assert.equal(result.libraryToWrite,null);
   assert.ok(validMedals(result.words[0].medals));
   const repeated=run(record('attempt-2'),result.history,result.words);
@@ -34,12 +34,13 @@ test('No visual reward for partial, imperfect, alternative, historical, deleted,
   assert.equal(run(attempt,[],[],[mixedTest]).awarded,0);
   assert.notEqual(medalKind(mixed),'visual');
 });
-test('Six visible medal types, future rewards marked planned, existing assessment eligibility unchanged',()=>{
-  assert.equal(CURRENT_MEDAL_TYPES.length,6);
-  assert.deepEqual(CURRENT_MEDAL_TYPES.filter(m=>m.planned).map(m=>m.kind),['all-types','lesson']);
-  assert.deepEqual(GOLD_MEDAL_TYPES.map(m=>m.kind),['standard','written']);
-  for(const medal of CURRENT_MEDAL_TYPES.filter(m=>['visual','lesson','all-types'].includes(m.kind))) {
-    assert.ok(validMedals([{kind:medal.kind,earnedAt:date,testId:'fixture',revision:1}]));
-    for(const locale of ['de','uk']) {assert.notEqual(translate(locale,medal.label),medal.label);assert.notEqual(translate(locale,medal.description),medal.description);}
-  }
+test('Only two current gold types; universal requires actual coverage',()=>{
+  assert.deepEqual(CURRENT_MEDAL_TYPES.map(m=>m.kind),['standard','all-types','assessment','lesson']);
+  assert.deepEqual(CURRENT_MEDAL_TYPES.filter(m=>m.planned).map(m=>m.kind),['lesson']);
+  const q=(type,autoMechanic)=>({q:{type,autoMechanic}});
+  const all=[q('photo','standard'),q('gap','tiles'),q('definition','typed')];
+  assert.equal(medalKind(all),'all-types');
+  assert.equal(medalKind(all.slice(0,2)),'standard');
+  assert.equal(medalKind([q('photo','standard'),q('gap','tiles'),q('definition','standard')],[],true),'all-types');
+  assert.equal(medalKind([q('photo','standard'),q('gap','standard'),q('definition','typed')]),'standard');
 });

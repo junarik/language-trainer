@@ -40,7 +40,7 @@ test('Visual Clue is a fixed illustration-only, four-option mode using the norma
   assert.equal(presetRequestOptions('illustration',{count:100}).count,AI_MAX_WORDS);
   assert.equal(req(many(100)).words.length,100);
   assert.throws(()=>req(many(101)));
-  assert.throws(()=>makeAIRequest(words,{language:'en',type:'mixed',allowedQuestionTypes:['gap','illustration'],count:2,period:'all',requestId:id}));
+  assert.deepEqual(makeAIRequest(words,{language:'en',type:'mixed',allowedQuestionTypes:['gap','illustration'],count:2,period:'all',requestId:id}).allowedQuestionTypes,['gap','illustration']);
   assert.throws(()=>validateVisualRequest({...r,answerMode:'mixed'},id));
   assert.equal(validateVisualRequest(req(many(100)),id).words.length,100);
   assert.deepEqual(r.allowedAnswers,[{mode:'standard',conditions:{choiceCount:4}}]);

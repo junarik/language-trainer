@@ -1,0 +1,66 @@
+diff --git a/src/pages/MyTests.jsx b/src/pages/MyTests.jsx
+index 389076fbad96f98175a9427da0dfc839b0f518a1..4d2446f71a298c15e3b51d377ddfcb81c960e2ea 100644
+--- a/src/pages/MyTests.jsx
++++ b/src/pages/MyTests.jsx
+@@ -4,7 +4,7 @@ import { AI_TYPES, AI_MODES } from '../services/aiTraining.js';
+ import { cycleStage } from '../services/learningCycle.js';
+ import { editQuestion } from '../services/aiTestLibrary.js';
+ import PausedTraining from '../components/training/PausedTraining.jsx';
+-import GoldChallenge, {GoldSwitch} from '../components/training/GoldChallenge.jsx';
++import GoldChallenge, {GoldSwitch, GoldMedal} from '../components/training/GoldChallenge.jsx';
+ import './my-tests.css';
+ 
+ const date = value => new Date(value).toLocaleDateString(uiLocale,{day:'numeric',month:'short',year:'numeric'});
+@@ -24,14 +24,24 @@ function Status({item}) {return <span className={`library-status ${statusClass(i
+ function CycleStatus({test}) {
+   if (!test.cycle) return null;
+   const stage=cycleStage(test);
+-  const status=(complete,available,unlock)=>complete?uiText('Completed'):available?uiText('Available'):unlock?`${uiText('Unlocks')} · ${new Date(unlock).toLocaleString(uiLocale)}`:uiText('Locked');
+   const rows=[
+-    ['Recognition Test',status(!!test.cycle.recallAt,stage==='standard')],
+-    ['Recall Test',status(!!test.gold,stage==='recall',test.cycle.recallAt)],
+-    ['Golden Test',status(false,stage==='gold',test.gold?.unlockedAt)]
++    ['Recognition Test',!!test.cycle.recallAt,stage==='standard',null],
++    ['Recall Test',!!test.gold,stage==='recall',test.cycle.recallAt],
++    ['Golden Test',false,stage==='gold',test.gold?.unlockedAt]
+   ];
+   return <ol className="library-cycle-stages lt-core-ui" aria-label={uiText('Learning stages')}>
+-    {rows.map(([label,state])=><li key={label}><strong>{uiText(label)}</strong><span>{state}</span></li>)}
++    {rows.map(([label,complete,available,unlock],index)=>{
++      const state=complete?'complete':available?'available':unlock?'scheduled':'locked';
++      const status=complete?uiText('Completed'):available?uiText('Available'):unlock?`${uiText('Unlocks')} · ${new Date(unlock).toLocaleString(uiLocale)}`:uiText('Locked');
++      return <li key={label} className={`cycle-stage ${state}${index===2?' golden':''}`}>
++        <div className="cycle-stage-icon" aria-hidden="true">
++          {index===2?<GoldMedal locked={!available}/>:<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
++            {complete?<path d="m5 12 4 4L19 6"/>:!available?<><rect x="6" y="10" width="12" height="10" rx="2"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/></>:index===0?<><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m7 12 3 3 7-7"/></>:<><path d="m5 19 4-1 10-10-3-3L6 15zM14 7l3 3"/><path d="M12 19h7"/></>}
++          </svg>}
++        </div>
++        <div className="cycle-stage-copy"><strong>{uiText(label)}</strong><small>{status}</small></div>
++      </li>;
++    })}
+   </ol>;
+ }
+ function practiceLabel(item) {
+diff --git a/src/pages/my-tests.css b/src/pages/my-tests.css
+index 73fdda11112c9654881b0d198c60806d5febc96d..fa03c7af861255adfaba4c63614c499e5ea14d7b 100644
+--- a/src/pages/my-tests.css
++++ b/src/pages/my-tests.css
+@@ -37,6 +37,15 @@
+ 
+ .library-visual-clue { display:block; width:min(100%,360px); height:auto; border-radius:12px; margin:12px 0; }
+ 
+-.test-library .library-cycle-stages { list-style:none; margin:10px 0; padding:0; display:grid; gap:6px; }
+-.test-library .library-cycle-stages li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; padding:8px 10px; border:1px solid currentColor; border-radius:8px; font-size:13px; }
+-.test-library .library-cycle-stages li span { opacity:.8; }
++/* Compact learning path; the final stage reuses the original medal artwork. */
++.test-library .library-cycle-stages { list-style:none; margin:4px 0; padding:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
++.test-library .cycle-stage { position:relative; display:flex; align-items:center; gap:8px; min-width:0; padding:10px 8px; border:1px solid var(--line); border-radius:12px; background:var(--bg); color:var(--muted); }
++.test-library .cycle-stage.available,.test-library .cycle-stage.complete { background:var(--green-soft); border-color:var(--lt-accent-border); color:var(--green-dark); }
++.test-library .cycle-stage.golden.available { background:#fff5da; border-color:#d6bd80; color:#805e22; }
++.cycle-stage-icon { width:32px; height:36px; flex:none; display:grid; place-items:center; }
++.cycle-stage-icon svg { width:24px; height:24px; }
++.cycle-stage-icon .gold-medal-art { width:32px; height:36px; }
++.cycle-stage-copy { display:grid; gap:4px; min-width:0; }
++.cycle-stage-copy strong { font-size:12px; line-height:1.25; overflow-wrap:anywhere; }
++.cycle-stage-copy small { font-size:11px; line-height:1.35; overflow-wrap:anywhere; }
++@media (max-width:600px) { .test-library .library-cycle-stages { grid-template-columns:1fr; gap:5px; } .test-library .cycle-stage { padding:5px 10px; } .cycle-stage-copy { flex:1; grid-template-columns:1fr auto; align-items:center; gap:8px; } }

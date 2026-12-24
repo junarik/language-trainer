@@ -20,7 +20,7 @@ const globalFields = {
   palette: [WORKSPACE_APPEARANCE.palette.key, false, oneOf(WORKSPACE_APPEARANCE.palette.options.map(x=>x.id))],
   texture: [WORKSPACE_APPEARANCE.texture.key, false, oneOf(WORKSPACE_APPEARANCE.texture.options.map(x=>x.id))],
   model: [MODEL_KEY, false, x=>typeof x==='string' && x.length>0 && x.length<=200],
-  presets: [PRESET_STORAGE_KEY, true, x=>object(x) && Object.keys(x).every(id=>TRAINING_PRESETS.some(p=>p.id===id) && object(x[id]))],
+  presets: [PRESET_STORAGE_KEY, true, x=>object(x) && Object.keys(x).every(id=>(TRAINING_PRESETS.some(p=>p.id===id) || id === 'written') && object(x[id]))],
   promptReviews: [PROMPT_REVIEW_KEY, true, x=>Array.isArray(x) && x.every(t=>typeof t==='string')],
 };
 // v2 was the previous review format; restore must not resurrect stale reviews.

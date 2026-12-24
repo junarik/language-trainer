@@ -1,0 +1,116 @@
+diff --git a/src/services/goldMastery.js b/src/services/goldMastery.js
+--- a/src/services/goldMastery.js
++++ b/src/services/goldMastery.js
+@@ -3,19 +3,20 @@
+ export const stageOf = snapshot => ['gold','recall'].includes(snapshot?.stage) ? snapshot.stage : 'standard';
+ // Visual Clue is a dedicated illustration-only test; do not classify mixed photo/text queues as Visual Gold.
+ export const isVisualGoldQueue = queue => Array.isArray(queue) && queue.length > 0 && queue.every(w => w?.q?.type === 'photo' && w.q.autoMechanic === 'standard');
+-export const medalKind = queue => isVisualGoldQueue(queue) ? 'visual' : queue.every(w => w.q.autoMechanic === 'typed') ? 'written' : 'standard';
++export const isWrittenGoldQueue = queue => queue.every(w => w.q.autoMechanic === 'typed');
++export const medalKind = queue => isVisualGoldQueue(queue) ? 'visual' : 'standard';
+ export const GOLD_MEDAL_TYPES = Object.freeze([
+   Object.freeze({kind:'standard', label:'Standard Gold', symbol:'★', mode:'Standard Practice', description:'Complete Standard Practice with 100% exact answers, then complete its Gold Challenge with 100% on new questions.'}),
+-  Object.freeze({kind:'written', label:'Written Gold', symbol:'✎', mode:'Written Recall', description:'Complete Written Recall with 100% exact answers, then complete its Gold Challenge with 100% typed answers on new questions.'}),
+ ]);
+ export const ASSESSMENT_MEDAL = Object.freeze({kind:'assessment', label:'Assessment Medal', symbol:'✓', mode:'AI Assessments', description:'Successfully demonstrate knowledge of a word in a timed assessment. Only words actually assessed and passed earn this medal.'});
+ export const VISUAL_GOLD_MEDAL = Object.freeze({kind:'visual', label:'Visual Gold', symbol:'▧', mode:'Visual Clue', description:'Complete a full Visual Clue test with 100% exact answers. Every word in the test earns this medal.'});
+ export const LESSON_MEDAL = Object.freeze({kind:'lesson', label:'Lesson Medal', symbol:'▤', mode:'AI Lessons', planned:true, description:'A future reward for vocabulary learned after completing a lesson.'});
+ export const ALL_TYPES_MEDAL = Object.freeze({kind:'all-types', label:'All-Round Gold', symbol:'✦', mode:'All question types', planned:true, description:'A future Gold reward for a test covering every supported question type.'});
+-// Keep the existing assessment eligibility list (GOLD_MEDAL_TYPES) unchanged.
++// Written Gold is retired; historical awards remain valid.
+ export const CURRENT_MEDAL_TYPES = Object.freeze([...GOLD_MEDAL_TYPES, VISUAL_GOLD_MEDAL, ALL_TYPES_MEDAL, ASSESSMENT_MEDAL, LESSON_MEDAL]);
+ // Historical awards remain valid and visible on existing dictionary words.
+ export const MEDAL_TYPES = Object.freeze([...CURRENT_MEDAL_TYPES,
++  Object.freeze({kind:'written', label:'Written Gold', symbol:'✎', mode:'Written Recall', description:'Complete Written Recall with 100% exact answers, then complete its Gold Challenge with 100% typed answers on new questions.'}),
+   Object.freeze({kind:'platinum',label:'Platinum',symbol:'✧',mode:'AI Assessments',description:'Historical assessment medal. No longer awarded.'}),
+   Object.freeze({kind:'diamond',label:'Diamond',symbol:'◆',mode:'AI Assessments',description:'Historical assessment medal. No longer awarded.'}),
+ ]);
+@@ -34,7 +35,7 @@
+     const next = gold[i];
+     return next && next.id === w.id && next.term === w.term && next.q && next.q.type !== w.q.type &&
+       promptKey(next.q.prompt) !== promptKey(w.q.prompt) &&
+-      (cycle || medalKind(original) === 'written' ? next.q.autoMechanic === 'typed' : ['standard','tiles'].includes(next.q.autoMechanic)) &&
++      (cycle || isWrittenGoldQueue(original) ? next.q.autoMechanic === 'typed' : ['standard','tiles'].includes(next.q.autoMechanic)) &&
+       (next.q.autoMechanic !== 'standard' || next.q.distractors.length === 3);
+   });
+ }
+diff --git a/src/services/aiTestLibrary.js b/src/services/aiTestLibrary.js
+--- a/src/services/aiTestLibrary.js
++++ b/src/services/aiTestLibrary.js
+@@ -7,7 +7,7 @@
+ 
+ // A separate key in the existing dictionary object store. Attempts are immutable
+ // snapshots, not the source of truth for editable tests. No DB version upgrade.
+-import { LIBRARY_KEY, stageOf, freshGoldQueue, medalKind, retireGoldTest } from './goldMastery.js';
++import { LIBRARY_KEY, stageOf, freshGoldQueue, isWrittenGoldQueue, retireGoldTest } from './goldMastery.js';
+ export { LIBRARY_KEY };
+ const fail = message => { throw new Error(uiText(message)); };
+ const clone = value => JSON.parse(JSON.stringify(value));
+@@ -213,7 +213,7 @@
+ // context for every target. No filters, sampling or new test identity.
+ export function goldRequest(test, requestId) {
+   if (isVisualClueQueue(test.queue) || !test.gold || (test.cycle && !due(test.gold.unlockedAt)) || test.gold.queue || test.deleted || test.archived) fail('Gold Challenge is not available. Reopen this test.');
+-  const request = makeAIRequest(test.queue, {language:test.language,type:'mixed',answerMode:test.cycle || medalKind(test.queue)==='written'?'typed':'mixed',period:'all',count:test.queue.length,requestId,choiceMin:4,choiceMax:4},new Date(),()=>0);
++  const request = makeAIRequest(test.queue, {language:test.language,type:'mixed',answerMode:test.cycle || isWrittenGoldQueue(test.queue)?'typed':'mixed',period:'all',count:test.queue.length,requestId,choiceMin:4,choiceMax:4},new Date(),()=>0);
+   if (request.words.length!==test.queue.length || request.words.some((w,i)=>w.id!==test.queue[i].id || w.term!==test.queue[i].term)) fail('Gold questions must be new and use exactly the same vocabulary.');
+   return request;
+ }
+diff --git a/src/services/assessments/setup.js b/src/services/assessments/setup.js
+--- a/src/services/assessments/setup.js
++++ b/src/services/assessments/setup.js
+@@ -9,7 +9,7 @@
+   {days: 90, label: 'Last 90 days'},
+ ]);
+ export const AUTO_TOPIC = 'auto';
+-const sourceMedals = GOLD_MEDAL_TYPES.map(medal => medal.kind);
++const sourceMedals = [...GOLD_MEDAL_TYPES.map(medal => medal.kind), 'written'];
+ export const defaultSetup = {period: 30, minutes: 30, category: 'ielts', topic: TOPICS.ielts[0], detail: ''};
+ 
+ // Inclusive local calendar dates, including daylight-saving changes.
+diff --git a/tests/saved-ai-tests.test.mjs b/tests/saved-ai-tests.test.mjs
+--- a/tests/saved-ai-tests.test.mjs
++++ b/tests/saved-ai-tests.test.mjs
+@@ -41,7 +41,7 @@
+   }
+   assert.equal(planSavedAttempt([record('1')],[],goldRecord('2'),'de',[unlockedTest()]).mastered,false);
+   const earned=planSavedAttempt([record('1')],[],goldRecord('2'),'de',[ready]);
+-  assert.equal(earned.mastered,true);assert.equal(earned.words.length,1);assert.equal(earned.words[0].medals[0].kind,'written');
++  assert.equal(earned.mastered,true);assert.equal(earned.words.length,1);assert.equal(earned.words[0].medals[0].kind,'standard');
+   assert.equal(earned.libraryToWrite[0].gold.awardedAt,date);
+   assert.equal(earned.libraryToWrite[0].deleted,true);assert.equal(earned.libraryToWrite[0].queue,undefined);assert.equal(earned.libraryToWrite[0].gold.queue,undefined);
+   assert.equal(planSavedAttempt(earned.history,earned.words,goldRecord('3'),'de',earned.libraryToWrite).mastered,false);
+@@ -59,7 +59,7 @@
+   assert.equal(awardWordMedals(repeat.words,{...testBase,id:'test-2'},date).changed,false);
+   const standard={...testBase,queue:queue.map(w=>({...w,q:{...w.q,autoMechanic:'tiles'}}))};
+   const both=awardWordMedals(result.words,standard,date);
+-  assert.equal(both.words.length,1);assert.deepEqual(both.words[0].medals.map(m=>m.kind),['written','standard']);
++  assert.equal(both.words.length,1);assert.deepEqual(both.words[0].medals.map(m=>m.kind),['standard']);
+   const added=awardWordMedals([],testBase,date); assert.equal(added.added,1);
+   assert.equal(added.words[0].partOfSpeech,'phrase');assert.deepEqual(added.words[0].questions,[]);
+ });
+@@ -150,7 +150,7 @@
+   assert.equal(validLibrary(playable,'de'),false);
+ });
+ test('the achievements catalog has English explanations and preserves existing Gold translations',()=>{
+-  assert.deepEqual(MEDAL_TYPES.map(m=>m.kind),['standard','written','visual','all-types','assessment','lesson','platinum','diamond']);
++  assert.deepEqual(MEDAL_TYPES.map(m=>m.kind),['standard','visual','all-types','assessment','lesson','written','platinum','diamond']);
+   for(const medal of MEDAL_TYPES)for(const locale of ['de','uk']) {
+     if (medal.kind !== 'assessment') assert.notEqual(translate(locale,medal.label),medal.label);
+     assert.ok(translate(locale,medal.description).trim());
+diff --git a/tests/visual-gold-medals.test.mjs b/tests/visual-gold-medals.test.mjs
+--- a/tests/visual-gold-medals.test.mjs
++++ b/tests/visual-gold-medals.test.mjs
+@@ -34,10 +34,10 @@
+   assert.equal(run(attempt,[],[],[mixedTest]).awarded,0);
+   assert.notEqual(medalKind(mixed),'visual');
+ });
+-test('Six visible medal types, future rewards marked planned, existing assessment eligibility unchanged',()=>{
+-  assert.equal(CURRENT_MEDAL_TYPES.length,6);
++test('Five visible medal types, future rewards marked planned, existing assessment eligibility unchanged',()=>{
++  assert.equal(CURRENT_MEDAL_TYPES.length,5);
+   assert.deepEqual(CURRENT_MEDAL_TYPES.filter(m=>m.planned).map(m=>m.kind),['all-types','lesson']);
+-  assert.deepEqual(GOLD_MEDAL_TYPES.map(m=>m.kind),['standard','written']);
++  assert.deepEqual(GOLD_MEDAL_TYPES.map(m=>m.kind),['standard']);
+   for(const medal of CURRENT_MEDAL_TYPES.filter(m=>['visual','lesson','all-types'].includes(m.kind))) {
+     assert.ok(validMedals([{kind:medal.kind,earnedAt:date,testId:'fixture',revision:1}]));
+     for(const locale of ['de','uk']) {assert.notEqual(translate(locale,medal.label),medal.label);assert.notEqual(translate(locale,medal.description),medal.description);}

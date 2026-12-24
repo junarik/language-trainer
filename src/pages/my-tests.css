@@ -36,3 +36,16 @@
 .library-review-rounds { margin-top:12px; padding:10px 12px; border-left:3px solid #b8dcd5; background:#f6faf9; border-radius:0 8px 8px 0; }.library-review-rounds h4 {margin:0 0 6px; font-size:13px;}.library-review-rounds p {margin:4px 0;font-size:12px;}
 
 .library-visual-clue { display:block; width:min(100%,360px); height:auto; border-radius:12px; margin:12px 0; }
+
+/* Compact learning path; the final stage reuses the original medal artwork. */
+.test-library .library-cycle-stages { list-style:none; margin:4px 0; padding:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.test-library .cycle-stage { position:relative; display:flex; align-items:center; gap:8px; min-width:0; padding:10px 8px; border:1px solid var(--line); border-radius:12px; background:var(--bg); color:var(--muted); }
+.test-library .cycle-stage.available,.test-library .cycle-stage.complete { background:var(--green-soft); border-color:var(--lt-accent-border); color:var(--green-dark); }
+.test-library .cycle-stage.golden.available { background:#fff5da; border-color:#d6bd80; color:#805e22; }
+.cycle-stage-icon { width:32px; height:36px; flex:none; display:grid; place-items:center; }
+.cycle-stage-icon svg { width:24px; height:24px; }
+.cycle-stage-icon .gold-medal-art { width:32px; height:36px; }
+.cycle-stage-copy { display:grid; gap:4px; min-width:0; }
+.cycle-stage-copy strong { font-size:12px; line-height:1.25; overflow-wrap:anywhere; }
+.cycle-stage-copy small { font-size:11px; line-height:1.35; overflow-wrap:anywhere; }
+@media (max-width:600px) { .test-library .library-cycle-stages { grid-template-columns:1fr; gap:5px; } .test-library .cycle-stage { padding:5px 10px; } .cycle-stage-copy { flex:1; grid-template-columns:1fr auto; align-items:center; gap:8px; } }

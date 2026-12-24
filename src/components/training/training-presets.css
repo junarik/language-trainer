@@ -12,7 +12,6 @@
 .training-preset-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
 .training-mode-card {--mode-bg:#e8f8f3;--mode-ink:#087c6e;display:flex;flex-direction:column;min-width:0;min-height:226px;padding:17px;border-radius:16px;background:var(--mode-bg);color:var(--mode-ink);border:1px solid color-mix(in srgb,var(--mode-ink) 10%,transparent);}
 .training-mode-illustration {--mode-bg:#f3ecff;--mode-ink:#684aaf;}
-.training-mode-written {--mode-bg:#eaf5ff;--mode-ink:#2669ad;}
 .training-mode-new {--mode-bg:#fff6e2;--mode-ink:#9b6714;}
 #aiTraining .training-mode-card h3 {font-size:19px;color:#192637;line-height:1.2;margin:0 0 6px;letter-spacing:-.025em;}
 .training-mode-copy p {font-size:13px;line-height:1.45;color:#455260;margin:0;}

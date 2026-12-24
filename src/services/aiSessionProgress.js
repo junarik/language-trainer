@@ -20,7 +20,7 @@ const validAnswer = (answer, word) => answer && answer.term === word.term &&
 export function validCheckpoint(value, language) {
   return value?.version === 1 && value.language === language && text(value.id) && !!value.id &&
     (value.testId === undefined || (text(value.testId) && !!value.testId)) &&
-    (value.testStage === undefined || (value.testStage === 'gold' && !value.globalReview)) &&
+    (value.testStage === undefined || (['gold','recall'].includes(value.testStage) && !value.globalReview)) &&
     (value.testRevision === undefined || (Number.isSafeInteger(value.testRevision) && value.testRevision > 0)) &&
     (value.fullAttempt === undefined || typeof value.fullAttempt === 'boolean') &&
     (value.globalReview === undefined || (value.globalReview === true && value.fullAttempt === false && value.reviewParentId === undefined && sameTestQueue(value.queue, value.originalQueue))) &&
@@ -55,7 +55,7 @@ export function removeCheckpoint(storage, language, id) {
 }
 
 export function makeHistoryRecord(checkpoint, finishedAt = new Date().toISOString()) {
-  const savedTest = {version:1, id:checkpoint.testId || checkpoint.id, language:checkpoint.language, ...(checkpoint.testRevision ? {revision:checkpoint.testRevision} : {}), queue:checkpoint.originalQueue, ...(checkpoint.testStage === 'gold' ? {stage:'gold'} : {})};
+  const savedTest = {version:1, id:checkpoint.testId || checkpoint.id, language:checkpoint.language, ...(checkpoint.testRevision ? {revision:checkpoint.testRevision} : {}), queue:checkpoint.originalQueue, ...(checkpoint.testStage ? {stage:checkpoint.testStage} : {})};
   const fullAttempt = checkpoint.fullAttempt !== false && sameTestQueue(checkpoint.queue, checkpoint.originalQueue);
   return {
     ...(checkpoint.globalReview ? {language:checkpoint.language, reviewQueue:checkpoint.queue} : validSavedTest(savedTest, checkpoint.language) ? {savedTest, fullAttempt} : {}),

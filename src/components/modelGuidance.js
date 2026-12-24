@@ -2,7 +2,7 @@
 // Suggested uses are Language Trainer recommendations, not benchmark results.
 const guidance = Object.freeze({
   'gpt-6.3-astra': ['Advanced reasoning', 'For demanding tasks.', 'Try for complex language exercises and quality reviews.'],
-  'gpt-6.2-sol': ['Recommended starting point', 'Balances capability and efficiency.', 'Try for Standard Practice, Written Recall and everyday lessons.'],
+  'gpt-6.2-sol': ['Recommended starting point', 'Balances capability and efficiency.', 'Try for Standard Practice and everyday lessons.'],
   'gpt-6.2-astra': ['Advanced reasoning', 'For complex professional tasks.', 'Try for difficult exercises and reviewing linguistic quality.'],
   'gpt-6.1-terra': ['Visual reasoning', 'Designed for efficient visual and text tasks.', 'Try for importing vocabulary and context from photos.'],
   'gpt-6.1-sol': ['Balanced alternative', 'Designed for complex work with lower cost than Astra.', 'Try for everyday training and lessons.'],

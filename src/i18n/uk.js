@@ -943,6 +943,7 @@ export default Object.freeze({
   "Practice as many rounds as you need. No new tests are created.": "Повторюй стільки разів, скільки потрібно. Нові тести не створюються.",
   "Gold Challenge": "Золоте випробування",
   "Gold Challenge results": "Результати золотого випробування",
+  "Gold": "Золото",
   "Standard Gold": "Стандартне золото",
   "Written Gold": "Письмове золото",
   "Visual Gold": "Візуальне золото",

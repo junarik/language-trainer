@@ -120,7 +120,7 @@ test('base subgroups separate general rules, input interpretation and output ins
 
 test('production composition uses only selected mechanic and question modules; common text is inherited', () => {
   const presets = { new: {}, written: {} };
-  const purposes = [['standard', ['standard', 'tiles', 'gap', 'definition']], ['written', ['typed', 'gap', 'definition']]];
+  const purposes = [['standard', ['standard', 'tiles', 'gap', 'definition', 'illustration']], ['gold:new', ['typed', 'gap', 'definition']]];
   for (const [purpose, expected] of purposes) {
     const { request } = createTrainingPurposePreview(purpose, 'en', presets);
     const sections = exercisePromptSections(request);
@@ -135,11 +135,14 @@ test('reviewing a module instruction updates all assembled occurrences without n
   const node = createTrainingPromptArchitecture('en').flatMap(group => group.items).find(node => node.id === 'tiles');
   const marks = new Set(node.blocks.map(block => block.text));
   assert.deepEqual(reviewProgress([node], marks), { total: node.blocks.length, done: node.blocks.length });
-  for (const id of ['standard', 'gold:new']) {
-    const preview = createTrainingPurposePreview(id, 'en', { new: {}, written: {} });
+  for (const id of ['standard']) {
+    const preview = createTrainingPurposePreview(id, 'en', { new: {} });
     const blocks = reviewSections(splitTrainingPrompt(preview.prompt)).flatMap(section => section.blocks);
     assert.ok(node.blocks.every(block => blocks.some(candidate => candidate.text === block.text && marks.has(candidate.text))));
   }
+  const gold = createTrainingPurposePreview('gold:new', 'en', {new:{}});
+  const typed = createTrainingPromptArchitecture('en').flatMap(group => group.items).find(node => node.id === 'typed');
+  assert.ok(typed.blocks.every(block => gold.prompt.includes(block.text)));
 });
 
 test('question clarity rules belong to their question type, not the shared base', () => {
@@ -152,7 +155,9 @@ test('question clarity rules belong to their question type, not the shared base'
       assert.deepEqual(nodes.filter(node => node.blocks.some(block => block.text.includes(rule))).map(node => node.id), [owner]);
     }
     for (const type of ['gap', 'definition', 'mixed']) {
-      const { request } = createTrainingPurposePreview('written', language, { new: {}, written: { type } });
+      // Recall/Gold requires typing, but it no longer has a separate preset.
+      const request = makeAIRequest([{id:'example',term:'gehen'}],
+        {language,type,answerMode:'typed',count:1,period:'all',requestId:'type-clarity'});
       const prompt = buildAIPrompt(request);
       assert.equal(prompt.includes(gapRule), type !== 'definition');
       assert.equal(prompt.includes(definitionRule), type !== 'gap');
@@ -169,7 +174,7 @@ test('generic type selection is shared by all training, with Gold using previous
   for (const language of ['en', 'de']) {
     for (const type of ['gap', 'definition', 'mixed']) {
       const presets = { new: {}, written: { type } };
-      for (const id of ['standard', 'written', 'gold:new', 'gold:written', 'illustration']) {
+      for (const id of ['standard', 'gold:new', 'illustration']) {
         const { prompt, request } = createTrainingPurposePreview(id, language, presets);
         assert.equal(prompt.split(randomRule).length - 1, 1, id);
         assert.doesNotMatch(prompt, /words\[\]\.questionType/, id);
@@ -189,7 +194,7 @@ test('mechanic blocks contain generation instructions without input assignments'
   for (const language of ['en', 'de']) for (const type of ['gap', 'definition', 'mixed']) {
     const presets = { new: {}, written: { type } };
     const nodes = new Map(createTrainingPromptArchitecture(language, presets).flatMap(group => group.items).map(node => [node.id, node]));
-    for (const [mechanic, purpose] of [['standard', 'standard'], ['tiles', 'standard'], ['typed', 'written']]) {
+    for (const [mechanic, purpose] of [['standard', 'standard'], ['tiles', 'standard'], ['typed', 'gold:new']]) {
       const block = nodes.get(mechanic).blocks.find(block => block.section === 'ANSWER MECHANICS');
       assert.ok(block);
       if (mechanic === 'standard') assert.match(block.text, /choiceCount/);

@@ -15,8 +15,8 @@ function instructionKeys(preview, split) {
 test('cleanup retains valid reviews across languages, families and preview settings', () => {
   const valid = currentPromptReviewKeys();
   const previews = [
-    ['written', createTrainingPurposePreview('written', 'de', { new: {}, written: { type: 'definition' } }), splitTrainingPrompt],
-    ['written', createTrainingPurposePreview('written', 'en', { new: {}, written: { type: 'mixed' } }), splitTrainingPrompt],
+    ['gold:new', createTrainingPurposePreview('gold:new', 'de', { new: {} }), splitTrainingPrompt],
+    ['gold:new', createTrainingPurposePreview('gold:new', 'en', { new: {} }), splitTrainingPrompt],
     ['word-followup', createTrainingPurposePreview('word-followup', 'en', { new: {}, written: {} }), splitTrainingPrompt],
     ['plan', createLessonPromptPreview('plan', 'de', { level: 'C2', unitCount: 8, explanationLanguage: 'uk' }), splitStructuredPrompt],
     ['grade:writing', createAssessmentPromptPreview('grade:writing', 'en', { category: 'gaming', minutes: 45, locale: 'de' }), splitStructuredPrompt],

@@ -1069,8 +1069,8 @@ function showTab (name) {
   const showSession = name === sessionTab && !!aiSession
   if (showSession) {
     session.setAttribute('aria-labelledby', sessionTab + 'Tab')
-    $('sessionName').textContent = uiText(aiSession.globalReview ? 'Review Mistakes' : aiSession.stage === 'gold' ? 'Gold Challenge' : 'AI Training')
-    $('sessionResultTitle').textContent = uiText(aiSession.globalReview ? 'Mistake review results' : aiSession.stage === 'gold' ? 'Gold Challenge results' : 'AI Training results')
+    $('sessionName').textContent = uiText(aiSession.globalReview ? 'Review Mistakes' : aiSession.stage === 'gold' ? 'Gold Challenge' : aiSession.stage === 'recall' ? 'Written recall' : 'AI Training')
+    $('sessionResultTitle').textContent = uiText(aiSession.globalReview ? 'Mistake review results' : aiSession.stage === 'gold' ? 'Gold Challenge results' : aiSession.stage === 'recall' ? 'Written recall results' : 'AI Training results')
   }
   for (const n of TAB_NAMES) {
     const panel = $(n)
@@ -1147,7 +1147,7 @@ function snapshotAIRound () {
     testId: aiSession.testId, fullAttempt,
     ...(aiSession.globalReview ? {globalReview:true} : {}),
     ...(aiSession.revision ? {testRevision:aiSession.revision} : {}),
-    ...(aiSession.stage === 'gold' ? {testStage:'gold'} : {}),
+    ...(aiSession.stage ? {testStage:aiSession.stage} : {}),
     ...(!fullAttempt && aiSession.reviewParentId ? {reviewParentId:aiSession.reviewParentId} : {}),
     originalQueue: aiSession.queue, queue, answers: roundAnswers, delaySeconds: roundDelaySeconds
   }
@@ -1271,6 +1271,7 @@ function retakeSavedTest (recordId) {
   if (!savedTests.replayable(record, LANGUAGE)) return false
   const test = testLibrary.find(t => t.id === record.savedTest.id) || record.savedTest
   if (test.deleted) return false
+  if (test.cycle) return beginSavedLibraryTest(test)
   if (record.savedTest.stage === 'gold') {
     // Gold attempts must never silently turn into ordinary retakes.
     if (test.archived || !test.gold?.queue || (test.revision || 1) !== (record.savedTest.revision || 1)) { openLibraryTest(test.id); return false }
@@ -1282,6 +1283,11 @@ function beginSavedLibraryTest (test) {
   if (startedAt !== null || writeBusy || switchingLanguage || aiSession) { alert(uiText("Finish the current AI session first.")); return false }
   if (pausedAI) { alert(uiText("Resume or discard your unfinished test first.")); return false }
   if (!savedTests.validSavedTest(test, LANGUAGE) || test.deleted) return false
+  if (test.cycle) {
+    const stage = libraryService.cycleStage(test)
+    if (test.archived || stage.startsWith('waiting') || stage === 'gold') { openLibraryTest(test.id, stage === 'gold' ? 'gold' : 'standard'); return false }
+    if (stage === 'recall') test = libraryService.recallSnapshot(test)
+  }
   aiSession = { queue: test.queue, testId: test.id, revision:test.revision, stage:test.stage }
   beginAIRound(aiSession.queue)
   return true
@@ -1710,6 +1716,17 @@ function showQuestion () {
     q = w.q
   // A typed-only AI request has no generated options to reveal.
   $('toggleAnswerMode').hidden = q.autoMechanic === 'typed'
+  document.getElementById('cycleHint')?.remove()
+  if (aiSession?.stage === 'gold' && q.hint) {
+    const hint = document.createElement('details')
+    hint.id = 'cycleHint'
+    const summary = document.createElement('summary')
+    summary.textContent = '💡 ' + uiText('Hint')
+    const content = document.createElement('p')
+    content.textContent = q.hint
+    hint.append(summary, content)
+    $('instruction').after(hint)
+  }
   roundMode = plannedMode = questionMechanic(q)
   $('progress').textContent = uiText("Question {0} of {1}", index + 1, queue.length)
   $('testProgress').max = queue.length
@@ -1994,11 +2011,13 @@ async function finish () {
     : !fullAttempt
     ? saved.reviewSaved ? uiText("Mistake review saved with the original attempt. No new test was created.") : uiText("Mistake review complete. No new test was created.")
     : earnedMedal ? uiText("{0} earned! {1} new words and {2} new medals in your dictionary.", uiText(saved.medalLabel), saved.added, saved.awarded) + (retired ? ' ' + uiText('The completed test has been removed from My Tests.') : '')
-    : saved.unlocked ? uiText("Gold Challenge unlocked! Try new questions for the same words.")
+    : saved.unlocked ? uiText('Next stage scheduled. Open My Tests to see its availability.')
     : uiText("Saved to test history.")
   const goldAction = $('resultGoldAction')
   const goldTest = testLibrary.find(t => t.id === aiSession.testId && !t.deleted && t.revision === (aiSession.revision || 1))
-  goldAction.hidden = !(fullAttempt && goldTest?.gold && !globalReview && aiSession.stage !== 'gold')
+  if (goldTest?.cycle && saved.unlocked) $('restartTest').hidden = true
+  goldAction.textContent = uiText(goldTest?.cycle ? 'Open My Tests' : 'Open Gold Challenge') + ' →'
+  goldAction.hidden = !(fullAttempt && (goldTest?.gold || goldTest?.cycle?.recallAt) && !globalReview && aiSession.stage !== 'gold')
   $('goldReward').hidden = !earnedMedal
   if (earnedMedal) {
     const medal = window.languageTrainerMedals.find(type => type.label === saved.medalLabel)
@@ -2058,7 +2077,8 @@ $('resultGoldAction').addEventListener('click', () => {
   const id = aiSession?.testId
   if (!id || startedAt !== null || writeBusy) return
   clearAISession()
-  openLibraryTest(id, 'gold')
+  const test = testLibrary.find(t => t.id === id)
+  openLibraryTest(id, test?.cycle ? 'standard' : 'gold')
 })
 $('rewardDictionary').addEventListener('click', () => {
   if (startedAt !== null || writeBusy) return
@@ -2066,10 +2086,10 @@ $('rewardDictionary').addEventListener('click', () => {
   showTab('dictionary')
 })
 $('backToSetup').addEventListener('click', () => {
-  const destination = aiSession?.globalReview ? 'reviewMistakes' : aiSession?.stage === 'gold' ? 'myTests' : 'aiTraining'
+  const destination = aiSession?.globalReview ? 'reviewMistakes' : aiSession?.stage ? 'myTests' : 'aiTraining'
   const id = aiSession?.testId
   clearAISession()
-  if (destination === 'myTests' && id && testLibrary.some(t => t.id === id && !t.deleted)) openLibraryTest(id, 'gold')
+  if (destination === 'myTests' && id && testLibrary.some(t => t.id === id && !t.deleted)) openLibraryTest(id, 'standard')
   else showTab(destination)
 })
 $('answerForm').addEventListener('submit', e => {
@@ -2288,6 +2308,7 @@ async function startLibraryAI (request, raw) {
   const queue = window.languageTrainerAI.makeAIQueue(request, raw)
   const id = globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2)
   const test = libraryService.newLibraryTest({version:1,id,language:LANGUAGE,queue})
+  if (queue.some(w => w.q.type !== 'photo')) test.cycle = {}
   setWriteBusy(true)
   try { await refreshTestLibrary(list => [...list,test]) }
   catch (error) { storageFailure(error); throw error }
@@ -2302,6 +2323,7 @@ async function saveGeneratedAI (request, raw) {
   const id = request.requestId
   const queue = window.languageTrainerAI.makeAIQueue(request, raw)
   const test = libraryService.newLibraryTest({version:1,id,language:LANGUAGE,queue})
+  if (queue.some(w => w.q.type !== 'photo')) test.cycle = {}
   setWriteBusy(true)
   try { await refreshTestLibrary(list => list.some(item => item.id === id) ? list : [...list,test]) }
   finally { setWriteBusy(false) }
@@ -2336,6 +2358,7 @@ async function practiceLibraryTest (id, stage = 'standard') {
   await refreshTestLibrary()
   const test=testLibrary.find(t=>t.id===id && !t.deleted)
   if (!test) throw new Error(uiText("This test changed. Reopen it and try again."))
+  if (test.cycle && stage === 'gold' && libraryService.cycleStage(test) !== 'gold') throw new Error(uiText('Gold Challenge is not available yet.'))
   if (stage === 'gold') {
     const gold = libraryService.goldSnapshot(test)
     if (!gold || test.archived) throw new Error(uiText('Gold Challenge is not available. Reopen this test.'))

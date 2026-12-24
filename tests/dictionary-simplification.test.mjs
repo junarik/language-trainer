@@ -82,12 +82,12 @@ test('real dictionary render supports term search, tag filtering, medal-only det
   nodes.get('dictionaryTag').value = ''; nodes.get('dictionarySearch').value = 'HAUS'; context.render();
   assert.equal(nodes.get('wordList').children[0].children[0].dataset.wordId, 'new-word');
   const medals = nodes.get('wordList').children[0].children[0].children[1].children;
-  assert.deepEqual(medals.map(n=>n.children[1].text), ['Standard Gold','Diamond','Assessment Medal','Written Gold']);
+  assert.deepEqual(medals.map(n=>n.children[1].text), ['Gold','Diamond','Assessment Medal','Written Gold']);
   assert.ok(medals.every(n=>n.children[0].cls.includes('word-medal')));
   assert.ok(medals.every(n=>n.children.length===3 && n.cls.includes('dictionary-medal-tile')));
   const header = nodes.get('wordList').children[0].children[0].children[0].children[1].children;
   const dateOnly = value => new Date(value).toLocaleDateString(uiLocale, {year:'numeric', month:'2-digit', day:'2-digit'});
-  assert.deepEqual(header.map(n=>n['aria-label']), [`Standard Gold ×2 — Last earned: ${dateOnly('2026-12-11T12:00:00Z')}`,`Diamond — Earned: ${dateOnly(date)}`,`Assessment Medal — Earned: ${dateOnly(date)}`]);
+  assert.deepEqual(header.map(n=>n['aria-label']), [`Gold ×2 — Last earned: ${dateOnly('2026-12-11T12:00:00Z')}`,`Diamond — Earned: ${dateOnly(date)}`,`Assessment Medal — Earned: ${dateOnly(date)}`]);
   assert.deepEqual(header.map(n=>n.title), header.map(n=>n['aria-label']));
   const timestamps = tile => tile.children[2].children[1].children.map(item => item.children[0]);
   assert.deepEqual(timestamps(medals[0]).map(n=>n.text), [dateOnly('2026-12-11T12:00:00Z'),dateOnly(date)]);

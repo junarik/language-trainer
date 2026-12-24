@@ -32,7 +32,7 @@ Provide a neutral instruction in prompt without revealing the answer. Include sv
 
 test('all other training prompts remain text-only and do not inherit Visual Clue', () => {
   for (const language of ['en','de']) for (const {id} of promptPurposes(TRAINING_PROMPT_KINDS)) {
-    if (id === 'illustration') continue;
+    if (id === 'illustration' || id === 'standard') continue;
     const {prompt,request} = createTrainingPurposePreview(id, language, {new:{},written:{}});
     assert.ok(!prompt.includes(module.instructions), id);
     assert.ok(!prompt.includes(module.outputRequirements), id);

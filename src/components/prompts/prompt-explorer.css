@@ -240,7 +240,6 @@
   border-color: color-mix(in srgb, var(--purpose-ink) 20%, transparent);
 }
 .trainer-shell .prompt-explorer .training-purpose-tile[data-purpose='standard'] { --purpose-bg: #fff6e2; --purpose-ink: #9b6714; }
-.trainer-shell .prompt-explorer .training-purpose-tile[data-purpose='written'] { --purpose-bg: #eaf5ff; --purpose-ink: #2669ad; }
 .trainer-shell .prompt-explorer .training-purpose-tile[aria-pressed='true'],
 .trainer-shell .prompt-explorer .training-purpose-tile[aria-pressed='true']:not(:disabled):hover {
   color: var(--ink); background: var(--purpose-bg); border-color: var(--purpose-ink);
@@ -254,8 +253,6 @@
 .prompt-explorer .training-purpose-tile:hover .training-purpose-art { transform: translateY(-3px) rotate(-3deg); }
 .prompt-explorer .training-purpose-variants { padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
 .prompt-explorer .training-purpose-variant-grid { display: flex; flex-wrap: wrap; gap: 8px; }
-.prompt-explorer .training-written-variants { display: grid; gap: 8px; }
-.prompt-explorer .training-written-variants > strong { font-size: 12px; }
 .prompt-explorer .training-purpose-variants .prompt-preview-context { margin: 12px 0 0; grid-template-columns: minmax(0, 1fr); }
 @media (prefers-reduced-motion: reduce) { .prompt-explorer .training-purpose-art { transition: none; } .prompt-explorer .training-purpose-tile:hover .training-purpose-art { transform: none; } }
 .prompt-explorer .training-preview-note { margin: 12px 0; font-size: 12px; color: var(--muted); line-height: 1.5; }

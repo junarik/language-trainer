@@ -943,6 +943,7 @@ export default Object.freeze({
   "Practice as many rounds as you need. No new tests are created.": "Übe so viele Runden wie nötig. Es werden keine neuen Tests erstellt.",
   "Gold Challenge": "Gold-Challenge",
   "Gold Challenge results": "Ergebnisse der Gold-Challenge",
+  "Gold": "Gold",
   "Standard Gold": "Standard-Gold",
   "Written Gold": "Schreib-Gold",
   "Visual Gold": "Visuelles Gold",
