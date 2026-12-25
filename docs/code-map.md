@@ -21,8 +21,7 @@ not a hypothetical future directory structure.
 | Learning streak | `src/components/StreakPopover.jsx` | `src/services/learningStreak.js`, `src/streak.css` |
 | AI Lessons | `src/pages/AILessons.jsx` | `src/services/lessons/`, `src/components/lessons/` |
 | AI Assessments | `src/pages/AIAssessments.jsx` | `src/services/assessments/`, `src/components/assessments/` |
-| AI Prompts page | `src/pages/AIPrompts.jsx` | `src/pages/ai-prompts.css`, `src/components/prompts/` |
-| Actual AI instructions | `src/services/aiPrompts.js` | `src/services/lessons/prompts.js`, `src/services/assessments/prompts.js` |
+| AI instructions | [Prompt builder map](training-prompts.md) | `src/services/aiPrompts.js`, `src/services/lessons/prompts.js`, `src/services/assessments/prompts.js` |
 | AI connection | `src/services/chatgptConnection.js` | `server/`, `src/components/ChatGPTConnectionSettings.jsx` |
 | Backup and restoration | `src/services/backup.js` | `src/services/backup-format.md`, `src/components/DataManagement.jsx` |
 | Appearance | `src/components/AppearanceSettings.jsx` | `src/services/appearance.js`, `src/design/`, `src/cursors.css` |
@@ -78,21 +77,6 @@ The example assumes the feature defines `level`, `setLevel`, `busy` and
 `--lt-card-radius` or `--lt-card-margin` in the feature's stylesheet. Feature
 styles can add named classes for layout or artwork without copying the control.
 Do not put business rules or language/theme branching into shared UI.
-
-### First migrated example: AI Prompts
-
-- `AIPrompts.jsx`: owns the selected family, language and preview parameters.
-- `PromptExplorer.jsx`: owns reader controls, section navigation and clipboard.
-- `services/*PromptPreview.js` and domain `promptPreview.js`: build example data
-  and call the actual production prompt builders.
-- `ai-prompts.css`: owns the page header and family picker.
-- `prompt-explorer.css`: owns the reader grid, text and section-specific layout.
-- `components/ui/`: owns the native button, card and select styles.
-
-A change to the reader layout should not touch `styles.css`, translations or
-other learning pages. A change to a real prompt belongs in its service, not in
-this preview component. Existing pages still use their legacy styles; migrate
-one coherent feature at a time rather than making an application-wide change.
 
 ## Before delivering a patch
 

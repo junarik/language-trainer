@@ -49,7 +49,7 @@ export function installLanguageMotion(main) {
       return;
     }
     // The legacy controller clears inert only AFTER render(), restoreWorkspace()
-    // and renderHistory(); storageStatus.hidden alone would be too early.
+    // and renderDaily(); storageStatus.hidden alone would be too early.
     if (!main.inert && status?.hidden) {
       observer.disconnect();
       html.dataset.ltLanguageHandoff = 'ready';

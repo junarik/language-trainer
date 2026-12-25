@@ -1,7 +1,7 @@
 import { sampleAnswerTiles } from './fixtures/answer-tiles.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LIBRARY_KEY, validLibrary, newLibraryTest, migrateLibrary, summarizeTest, updateLibrary, mutateLibrary, editQuestion, goldRequest, goldPrompt, goldQueue, goldSnapshot, latestReviewableAttempt, remainingAttemptMistakes } from '../src/services/aiTestLibrary.js';
+import { LIBRARY_KEY, validLibrary, newLibraryTest, migrateLibrary, summarizeTest, summarizeLibrary, updateLibrary, mutateLibrary, editQuestion, goldRequest, goldPrompt, goldQueue, goldSnapshot, latestReviewableAttempt, remainingAttemptMistakes } from '../src/services/aiTestLibrary.js';
 import { planSavedAttempt } from '../src/services/savedAITests.js';
 import { makeHistoryRecord, validCheckpoint } from '../src/services/aiSessionProgress.js';
 import { validateBackup } from '../src/services/backup.js';
@@ -41,6 +41,22 @@ test('review rounds are attached, not counted as assessment attempts or mastery'
   assert.equal(item.attempts.length,1);assert.equal(item.attempts[0].reviewRounds.length,1);assert.equal(item.best,0);
   assert.equal(latestReviewableAttempt(initial,[first,review]),null);
   assert.equal(item.canReview,false);
+});
+test('library summaries keep each test’s attempts, legacy reviews and paused state together', () => {
+  const second = {...initial, id: 'saved-2'};
+  const deleted = {...initial, id: 'deleted', deleted: true};
+  const firstAttempt = attempt('1', initial, 'wrong');
+  const secondAttempt = attempt('2', second, 'wrong');
+  const legacyReview = attempt('3', initial, 'exact', {fullAttempt: false});
+  const history = [secondAttempt, legacyReview, firstAttempt, attempt('4', deleted)];
+  const paused = {testId: second.id};
+
+  const items = summarizeLibrary([initial, deleted, second], history, paused);
+  assert.deepEqual(items, [initial, second].map(item => summarizeTest(item, history, paused)));
+  assert.deepEqual(items[0].attempts[0].reviewRounds.map(round => round.id), ['3']);
+  assert.equal(items[0].canReview, false);
+  assert.equal(items[1].canReview, true);
+  assert.equal(items[1].pending, true);
 });
 test('rename, tags and archive are independent of content revisions',()=>{
   const [renamed]=updateLibrary([initial],initial.id,1,{kind:'metadata',title:' Travel ',tags:['B2','B2','Travel']},null,time);

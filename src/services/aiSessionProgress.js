@@ -3,9 +3,9 @@ import { validStoredAnswerTiles } from './answerTiles.js';
 import { validSavedTest, sameTestQueue, MISTAKE_PRACTICE_MODE } from './savedAITests.js';
 import { studyStorageKey } from './studyLanguage.js';
 
-// A checkpoint is local to one study language and one attempt. Finished attempts
-// live in IndexedDB history; a checkpoint is never counted as a result.
-const key = language => studyStorageKey('language-trainer-ai-checkpoint-v1', language);
+// Store at most one unfinished round per test, and one global mistake review.
+export const checkpointKey = language => studyStorageKey('language-trainer-ai-checkpoint-v1', language);
+const target = draft => draft.globalReview ? 'review' : `test:${draft.testId || draft.id}`;
 const text = value => typeof value === 'string';
 const strings = value => Array.isArray(value) && value.every(text);
 const validWord = word => word && text(word.term) && word.term.trim() && word.q &&
@@ -34,24 +34,38 @@ export function validCheckpoint(value, language) {
     Number.isInteger(value.delaySeconds) && value.delaySeconds >= 0 && value.delaySeconds <= 30;
 }
 
-export function readCheckpoint(storage, language) {
-  const raw = storage.getItem(key(language));
-  if (raw === null) return null;
+export function validCheckpointList(value, language) {
+  return Array.isArray(value) && value.every(draft => validCheckpoint(draft, language)) &&
+    new Set(value.map(draft => draft.id)).size === value.length && new Set(value.map(target)).size === value.length;
+}
+
+export function readCheckpoints(storage, language) {
+  const raw = storage.getItem(checkpointKey(language));
+  if (raw === null) return [];
   const value = JSON.parse(raw);
-  if (!validCheckpoint(value, language)) throw new Error('Invalid AI checkpoint');
-  return value;
+  const drafts = Array.isArray(value) ? value : [value];
+  if (!validCheckpointList(drafts, language)) throw new Error('Invalid AI checkpoint');
+  return drafts;
+}
+
+export function replaceCheckpoints(storage, language, drafts) {
+  if (!validCheckpointList(drafts, language)) throw new Error('Invalid AI checkpoint');
+  if (!drafts.length) storage.removeItem(checkpointKey(language));
+  else storage.setItem(checkpointKey(language), JSON.stringify(drafts.length === 1 ? drafts[0] : drafts));
 }
 
 export function writeCheckpoint(storage, language, value) {
   if (!validCheckpoint(value, language)) throw new Error('Invalid AI checkpoint');
-  const previous = readCheckpoint(storage, language);
-  if (previous && previous.id !== value.id) throw new Error('Another AI attempt is already saved');
-  storage.setItem(key(language), JSON.stringify(value));
+  const drafts = readCheckpoints(storage, language);
+  const previous = drafts.find(draft => target(draft) === target(value));
+  if (previous && previous.id !== value.id) throw new Error('Another AI attempt is already saved for this test');
+  replaceCheckpoints(storage, language, [...drafts.filter(draft => draft.id !== value.id), value]);
 }
 
 export function removeCheckpoint(storage, language, id) {
-  const previous = readCheckpoint(storage, language);
-  if (previous?.id === id) storage.removeItem(key(language));
+  const drafts = readCheckpoints(storage, language);
+  const remaining = drafts.filter(draft => draft.id !== id);
+  if (remaining.length !== drafts.length) replaceCheckpoints(storage, language, remaining);
 }
 
 export function makeHistoryRecord(checkpoint, finishedAt = new Date().toISOString()) {

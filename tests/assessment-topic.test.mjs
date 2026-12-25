@@ -4,7 +4,6 @@ import {assessmentSetupPlan, AUTO_TOPIC, defaultSetup} from '../src/services/ass
 import {createSampledAssessment, validAssessment} from '../src/services/assessments/model.js';
 import {materialPrompt, topicPrompt} from '../src/services/assessments/prompts.js';
 import {resolveAssessmentTopic} from '../src/services/assessments/topic.js';
-import {createAssessmentPromptPreview} from '../src/services/assessments/promptPreview.js';
 
 const today = new Date(2026, 11, 12, 12);
 const words = Array.from({length: 100}, (_, i) => ({
@@ -89,12 +88,4 @@ test('cancellation prevents accepting a planning reply and can avoid the request
   await assert.rejects(resolveAssessmentTopic(a,'','topic-1',async (_,signal)=>{
     assert.equal(signal,running.signal);running.abort();return response({category:'gaming',topic:'A quest'});
   },running.signal),{name:'AbortError'});
-});
-
-test('prompt explorer uses the exact planning builder, independent of manual topic choices', () => {
-  const p=createAssessmentPromptPreview('topic:auto','de',{minutes:45,category:'gaming'});
-  const q=createAssessmentPromptPreview('topic:auto','de',{minutes:45,category:'casual'});
-  assert.equal(p.prompt,topicPrompt(p.assessment,'',p.requestId));
-  assert.equal(p.prompt,q.prompt);
-  assert.equal(inputFrom(p.prompt).language,'German');
 });

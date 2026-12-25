@@ -4,15 +4,16 @@ import { STUDY_LANGUAGE_KEY, studyStorageKey, readStudyLanguage } from './studyL
 import { UI_LANGUAGE_KEY, UI_LANGUAGES } from '../i18n/index.js';
 import { CURSOR_THEME_KEY, CURSOR_THEMES, WORKSPACE_APPEARANCE } from './appearance.js';
 import { PRESET_STORAGE_KEY, TRAINING_PRESETS, readPresets } from './trainingPresets.js';
-import { PROMPT_REVIEW_KEY } from './promptReview.js';
 import { MODEL_KEY } from './chatgptConnection.js';
-import { validCheckpoint } from './aiSessionProgress.js';
+import { checkpointKey, readCheckpoints, replaceCheckpoints, validCheckpoint, validCheckpointList } from './aiSessionProgress.js';
 import { updateAssessment } from './assessments/model.js';
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
 const json = raw => raw === null ? null : JSON.parse(raw);
 const oneOf = values => value => values.includes(value);
+// Retain the former prompt reader's review marks in legacy settings backups.
+export const PROMPT_REVIEW_KEY = 'language-trainer-prompt-reviews-v3';
 const globalFields = {
   studyLanguage: [STUDY_LANGUAGE_KEY, false, oneOf(['de','en'])],
   interfaceLanguage: [UI_LANGUAGE_KEY, false, oneOf(Object.keys(UI_LANGUAGES))],
@@ -46,15 +47,15 @@ export function writeGlobalPreferences(value, storage=globalThis.localStorage) {
     const v=value[field]; if(v===null) storage.removeItem(key); else storage.setItem(key,encoded?JSON.stringify(v):v);
   }
 }
-const checkpointKey = lang => studyStorageKey('language-trainer-ai-checkpoint-v1',lang);
 const draftPrefix = lang => `assessment-draft:${lang}:`;
 const allKeys = storage => Array.from({length:storage.length},(_,i)=>storage.key(i)).filter(k=>typeof k==='string');
 export function learningStateKeys(lang, storage=globalThis.localStorage) {
   return [checkpointKey(lang),...allKeys(storage).filter(k=>k.startsWith(draftPrefix(lang)))];
 }
 export function validateLearningState(state, lang, data) {
-  assert(object(state) && Object.keys(state).length===2 && Object.hasOwn(state,'checkpoint') && object(state.assessmentDrafts),'Invalid saved progress.');
-  assert(state.checkpoint===null || validCheckpoint(state.checkpoint,lang),'Invalid training checkpoint.');
+  assert(object(state) && Object.keys(state).length===2 && object(state.assessmentDrafts),'Invalid saved progress.');
+  assert(Object.hasOwn(state,'checkpoints') ? validCheckpointList(state.checkpoints,lang) :
+    state.checkpoint===null || validCheckpoint(state.checkpoint,lang),'Invalid training checkpoint.');
   for(const [id,draft] of Object.entries(state.assessmentDrafts)) {
     const a=data.assessmentLibrary?.assessments.find(item=>item.id===id);
     assert(a?.status==='ready' && a.timing?.startedAt && object(draft) && draft.revision===a.revision && draft.startedAt===a.timing.startedAt,'Invalid assessment draft.');
@@ -71,11 +72,13 @@ export function readLearningState(lang, data, storage=globalThis.localStorage) {
     const draft=json(storage.getItem(draftPrefix(lang)+a.id));
     if(draft?.revision===a.revision&&draft.startedAt===a.timing.startedAt) assessmentDrafts[a.id]=draft;
   }
-  return validateLearningState({checkpoint:json(storage.getItem(checkpointKey(lang))),assessmentDrafts},lang,data);
+  const drafts = readCheckpoints(storage, lang);
+  const training = drafts.length <= 1 ? {checkpoint:drafts[0] ?? null} : {checkpoints:drafts};
+  return validateLearningState({...training,assessmentDrafts},lang,data);
 }
 export function writeLearningState(lang, state, storage=globalThis.localStorage) {
   for(const key of learningStateKeys(lang,storage)) storage.removeItem(key);
-  if(state.checkpoint!==null) storage.setItem(checkpointKey(lang),JSON.stringify(state.checkpoint));
+  replaceCheckpoints(storage, lang, state.checkpoints ?? (state.checkpoint ? [state.checkpoint] : []));
   for(const [id,draft] of Object.entries(state.assessmentDrafts)) storage.setItem(draftPrefix(lang)+id,JSON.stringify(draft));
 }
 export function assertNoPendingGeneration(storage=globalThis.localStorage) {

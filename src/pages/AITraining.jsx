@@ -1,4 +1,3 @@
-import PausedTraining from "../components/training/PausedTraining.jsx";
 import { uiText } from "../i18n/index.js";
 import { createPortal } from 'react-dom';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -26,7 +25,6 @@ export default function AITraining() {
   const [automatic, setAutomatic] = useState(false);
   useEffect(() => { let alive=true; const refresh=async()=>{const state=await chatgptStatus();if(alive)setConnection(state);};refresh();const stop=watchConnection(refresh);return()=>{alive=false;stop();}; }, []);
   const [active, setActive] = useState(false);
-  const [hasPaused, setHasPaused] = useState(false);
   const [source, setSource] = useState(null);
   const [configs, setConfigs] = useState(readPresets);
   const [wordSource, setWordSource] = useState('manual');
@@ -64,10 +62,10 @@ export default function AITraining() {
       try { const data = await window.languageTrainer.aiTrainingSource(); if (alive && token === sequence) setSource(metadata(data)); }
       catch (err) { if (alive && token === sequence) {setSource(null);setError(err.message);} }
     };
-    const onTab = event => { const selected = event.detail === 'aiTraining' && !window.languageTrainer?.aiRunActive(); setActive(selected); setHasPaused(!!window.languageTrainer?.hasPausedAI()); if (selected) {const saved = readPresets();setConfigs(saved);setDictionaryCount(String(saved.new.count));refresh();} else sequence++; };
+    const onTab = event => { const selected = event.detail === 'aiTraining' && !window.languageTrainer?.aiRunActive(); setActive(selected); if (selected) {const saved = readPresets();setConfigs(saved);setDictionaryCount(String(saved.new.count));refresh();} else sequence++; };
     window.addEventListener('trainer:tab', onTab);
     // The legacy runtime restores a saved tab after initialization.
-    if (!document.getElementById('aiTraining')?.hidden) {setActive(true);setHasPaused(!!window.languageTrainer?.hasPausedAI());refresh();}
+    if (!document.getElementById('aiTraining')?.hidden) {setActive(true);refresh();}
     return () => {alive = false;generationRef.current?.abort();generationRef.current = null;window.removeEventListener('trainer:tab', onTab);};
   }, []);
   useEffect(() => {
@@ -188,7 +186,7 @@ export default function AITraining() {
     }
   }
   async function generate(presetId) {
-    if (busyRef.current || window.languageTrainer?.hasPausedAI() || !source || (!manual && !validDictionaryCount) || (manual && (manualInput.error || !manualInput.words.length))) return;
+    if (busyRef.current || !source || (!manual && !validDictionaryCount) || (manual && (manualInput.error || !manualInput.words.length))) return;
     if (request && !automatic && !confirm(uiText("Create a new selection? The current prompt and imported exercises will be replaced."))) return;
     const existing = readPendingGeneration(source.language);
     if (existing) {setError(uiText('A generation is already pending. Reload this page to recover it.'));return;}
@@ -297,7 +295,6 @@ export default function AITraining() {
           <button type="button" onClick={()=>window.languageTrainer.showTab('aiTraining')}>{uiText(generation.phase === 'error' ? 'AI generation needs attention' : generation.saving ? 'Saving generated test…' : 'Generating AI test…')} →</button>}
       </div>, generationTarget)}
     <>
-      <PausedTraining prefix="training" />
       {error && <p className="bad ai-message" role="alert">{error}</p>}{notice && <p className="ai-message" role="status">{notice}</p>}
       {request && !automatic && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Prompt for ChatGPT")}</h2><div className="actions"><button type="button" className="primary" onClick={copyPrompt}>{uiText("Copy prompt")}</button><a className="ai-link" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">{uiText("Open ChatGPT ↗")}</a></div></div><p className="muted">{AI_TYPES[request.type]} · {request.answerMode === 'mixed' ? uiText("Multiple choice + answer tiles") : AI_MODES[request.answerMode]} · {request.language.toUpperCase()} · {request.words.length}{" " + uiText("words")}</p>
         <details><summary>{uiText("Selected words")}</summary><div className="ai-wordlist">{request.words.map(w => <span key={w.id} className="badge">{w.term}</span>)}</div></details>
@@ -305,7 +302,7 @@ export default function AITraining() {
         {prompt.length > 80000 && <p className="hint">{uiText("The prompt is large. If ChatGPT cannot accept it, reduce the word count.")}</p>}
         <p className="hint">{uiText("Paste the prompt into your chat, send it and return here with the JSON. Settings changes apply after generating a new prompt. Import the response before reloading the page.")}</p>
       </div>}
-      {request && !automatic && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Import exercises")}</h2>{questions && <button type="button" className="primary" disabled={busy || photoBusy || hasPaused} onClick={startRun}>{uiText("Start AI test ·") + " "}{questions.length}</button>}</div>
+      {request && !automatic && <div className="card ai-training"><div className="ai-flow-heading"><h2>{uiText("Import exercises")}</h2>{questions && <button type="button" className="primary" disabled={busy || photoBusy} onClick={startRun}>{uiText("Start AI test ·") + " "}{questions.length}</button>}</div>
         <div className="actions"><button type="button" onClick={()=>validate(raw)} disabled={busy || photoBusy || !raw.trim()}>{uiText("Validate and import")}</button><label className="ai-upload">{uiText("Upload JSON")}<input type="file" accept=".json,application/json,text/plain" disabled={busy || photoBusy} onChange={fileImport}/></label></div>
         <label htmlFor="aiJSON">{uiText("Paste the JSON response")}</label><textarea id="aiJSON" rows={6} value={raw} disabled={busy || photoBusy} onChange={e=>{setRaw(e.target.value);setQuestions(null);setNotice('');setError('');}} spellCheck={false} placeholder="{ ... }" />
         <p className="hint">{uiText("Complete the Gold Challenge with 100% to add words and medals to your dictionary.")}</p>
@@ -313,7 +310,7 @@ export default function AITraining() {
       <div className="ai-training training-home">
         <TrainingPresetGrid manualCount={manual ? manualInput.words.length : null}
           connected={connection.connected} onConnect={()=>window.languageTrainer.showTab('settings')}
-          source={source} configs={configs} dictionaryParts={dictionaryParts} busy={busy || photoBusy || hasPaused} onGenerate={generate}
+          source={source} configs={configs} dictionaryParts={dictionaryParts} busy={busy || photoBusy} onGenerate={generate}
           generation={generation} onCancel={cancelGeneration} onManual={useManualGeneration}
           selectionInvalid={!manual && !validDictionaryCount}>
           {settingsError && <p className="bad" role="alert">{settingsError}</p>}

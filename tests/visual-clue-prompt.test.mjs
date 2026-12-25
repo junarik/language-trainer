@@ -1,41 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { buildAIPrompt, makeAIRequest } from '../src/services/aiTraining.js';
 import { QUESTION_TYPES } from '../src/services/trainingPromptModules.js';
-import { createTrainingPromptArchitecture } from '../src/services/trainingPromptArchitecture.js';
-import { currentPromptReviewKeys } from '../src/services/currentPromptReviews.js';
-import { TRAINING_PROMPT_KINDS, createTrainingPurposePreview, trainingPurposePicker, splitTrainingPrompt } from '../src/services/trainingPromptPreview.js';
-import { promptPurposes } from '../src/services/promptReview.js';
+import { validIllustrationSvg } from '../src/services/svgIllustration.js';
 
-const module = QUESTION_TYPES.illustration;
+const words = [{id:'target', term:'notebook'}];
+const request = (language, type) => makeAIRequest(words, {language, type, count:1, period:'all', requestId:'prompt-check'});
+const visual = QUESTION_TYPES.illustration;
 
-test('Visual Clue retains the reviewed specialized prompt and is an actual generation recipe', () => {
-  assert.equal(module.label, 'Visual Clue');
-  assert.doesNotMatch(module.instructions, /words\[\]\.questionType|allowedQuestionTypes/);
-  assert.equal(module.outputRequirements, `For question type: "illustration", generate an SVG illustration representing the intended meaning of the target word and return it in svg.
-Provide a neutral instruction in prompt without revealing the answer. Include svg only for illustration exercises.`);
-  assert.doesNotMatch(module.outputRequirements, /JSON example|<neutral learner instruction>/);
-  assert.match(module.instructions, /requires the learner to infer the answer/);
-  assert.deepEqual(trainingPurposePicker(TRAINING_PROMPT_KINDS, 'illustration').variants, []);
-  const keys = currentPromptReviewKeys();
+test('Visual Clue sends its specialized instructions and usable SVG examples', () => {
   for (const language of ['en', 'de']) {
-    const group = createTrainingPromptArchitecture(language).find(group => group.id === 'types');
-    const node = group.items.find(node => node.id === 'illustration');
-    assert.ok(!node.draft);
-    assert.deepEqual(node.blocks.map(block => block.text), [module.instructions,module.answerRequirements,module.outputRequirements]);
-    assert.ok(node.blocks.every(block => block.purposes.includes('illustration') && keys.has(block.text)));
-    const {prompt,request} = createTrainingPurposePreview('illustration', language, {new:{},written:{}});
-    assert.equal(request.type, 'illustration');
-    assert.deepEqual(JSON.parse(splitTrainingPrompt(prompt).find(s=>s.id==='INPUT DATA').body).allowedQuestionTypes,['illustration']);
-    assert.ok(node.blocks.every(block=>prompt.includes(block.text)));
+    const prompt = buildAIPrompt(request(language, 'illustration'));
+    for (const instruction of [visual.instructions, visual.answerRequirements, visual.outputRequirements]) {
+      assert.ok(prompt.includes(instruction));
+    }
+    const [format, input] = prompt.split(/\[\d+\. INPUT DATA\]\s*/);
+    assert.deepEqual(JSON.parse(input).allowedQuestionTypes, ['illustration']);
+    const examples = JSON.parse(format.trim().split('\n\n').at(-1));
+    assert.ok(examples.length > 0);
+    assert.ok(examples.every(exercise => exercise.questionType === 'illustration' && validIllustrationSvg(exercise.svg)));
   }
 });
 
-test('all other training prompts remain text-only and do not inherit Visual Clue', () => {
-  for (const language of ['en','de']) for (const {id} of promptPurposes(TRAINING_PROMPT_KINDS)) {
-    if (id === 'illustration' || id === 'standard') continue;
-    const {prompt,request} = createTrainingPurposePreview(id, language, {new:{},written:{}});
-    assert.ok(!prompt.includes(module.instructions), id);
-    assert.ok(!prompt.includes(module.outputRequirements), id);
-    if (request) assert.ok(!request.allowedQuestionTypes.includes('illustration'), id);
+test('ordinary text generation omits Visual Clue instructions', () => {
+  for (const language of ['en', 'de']) for (const type of ['gap', 'definition', 'mixed']) {
+    const prompt = buildAIPrompt(request(language, type));
+    assert.ok(!prompt.includes(visual.instructions));
+    assert.ok(!prompt.includes(visual.outputRequirements));
   }
 });

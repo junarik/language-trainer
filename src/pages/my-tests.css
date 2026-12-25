@@ -38,7 +38,7 @@
 .library-visual-clue { display:block; width:min(100%,360px); height:auto; border-radius:12px; margin:12px 0; }
 
 /* Compact learning path; the final stage reuses the original medal artwork. */
-.test-library .library-cycle-stages { list-style:none; margin:4px 0; padding:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.test-library .library-cycle-stages { list-style:none; margin:4px 0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr)); gap:8px; }
 .test-library .cycle-stage { position:relative; display:flex; align-items:center; gap:8px; min-width:0; padding:10px 8px; border:1px solid var(--line); border-radius:12px; background:var(--bg); color:var(--muted); }
 .test-library .cycle-stage.available,.test-library .cycle-stage.complete { background:var(--green-soft); border-color:var(--lt-accent-border); color:var(--green-dark); }
 .test-library .cycle-stage.golden.available { background:#fff5da; border-color:#d6bd80; color:#805e22; }
@@ -48,4 +48,58 @@
 .cycle-stage-copy { display:grid; gap:4px; min-width:0; }
 .cycle-stage-copy strong { font-size:12px; line-height:1.25; overflow-wrap:anywhere; }
 .cycle-stage-copy small { font-size:11px; line-height:1.35; overflow-wrap:anywhere; }
+.trainer-shell .test-library .cycle-stage-info {
+  flex:none;
+  align-self:flex-start;
+  width:28px;
+  min-height:28px;
+  margin-inline-start:auto;
+  padding:0;
+  border:0;
+  background:transparent;
+  box-shadow:none;
+  color:inherit;
+}
+.test-library .cycle-stage-info span {
+  display:grid;
+  place-items:center;
+  width:16px;
+  height:16px;
+  border:1px solid currentColor;
+  border-radius:50%;
+  line-height:1;
+}
+.trainer-shell .test-library .cycle-stage-info:is(:hover, :focus-visible) {
+  background:var(--surface);
+  color:var(--green-dark);
+}
+.library-stage-tooltip {
+  position:fixed;
+  z-index:1000;
+  box-sizing:border-box;
+  width:min(280px, calc(100vw - 16px));
+  padding-block:7px;
+}
+.library-stage-tooltip p {
+  position:relative;
+  margin:0;
+  padding:10px 12px;
+  border:1px solid var(--line);
+  border-radius:9px;
+  background:var(--ink);
+  color:var(--surface);
+  box-shadow:0 6px 20px rgb(0 0 0 / 20%);
+  font-size:13px;
+  line-height:1.5;
+}
+.library-stage-tooltip strong { display:block; margin-bottom:3px; }
+.library-stage-tooltip p::after {
+  content:"";
+  position:absolute;
+  left:var(--tooltip-arrow);
+  transform:translateX(-50%);
+  border:7px solid transparent;
+}
+.library-stage-tooltip[data-side='above'] p::after { top:100%; border-top-color:var(--ink); }
+.library-stage-tooltip[data-side='below'] p::after { bottom:100%; border-bottom-color:var(--ink); }
 @media (max-width:600px) { .test-library .library-cycle-stages { grid-template-columns:1fr; gap:5px; } .test-library .cycle-stage { padding:5px 10px; } .cycle-stage-copy { flex:1; grid-template-columns:1fr auto; align-items:center; gap:8px; } }

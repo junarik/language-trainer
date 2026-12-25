@@ -29,7 +29,7 @@ test('feedback strips standalone prompt, completed sentence and redundant answer
   assert.equal(cleanExerciseExplanation(`The expression has a meaning.\n\n${solved}\n\n${feedback}`, prompt, 'foliage'), `The expression has a meaning.\n${feedback}`);
 });
 
-test('AI import retains the existing JSON contract, discards duplicate feedback and accepts an empty explanation', () => {
+test('AI import strips duplicate feedback and validates explanations', () => {
   const request = makeAIRequest([{id: 'a', term: 'foliage', tags: [], questions: []}], {
     language: 'en', type: 'gap', answerMode: 'typed', period: 'all', count: 1, requestId: 'feedback-test', choiceMin: 4, choiceMax: 4
   });
@@ -47,7 +47,6 @@ test('AI import retains the existing JSON contract, discards duplicate feedback 
   }
   const instructions = buildAIPrompt(request);
   assert.match(instructions, /Do not restate the question, reproduce its completed sentence/);
-  assert.match(instructions, /explanation: a string of at most 4000 characters/);
 });
 
 test('the actual round check shows useful feedback only and emits the answered exercise context', () => {

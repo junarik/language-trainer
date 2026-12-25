@@ -297,9 +297,6 @@ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) 
 .interface-language-settings select { max-width: 22rem; }
 
 /* The resume card is shared by History and AI Training. */
-.paused-training:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-.paused-training h2, .paused-training p { margin: 0 0 5px; }
-.paused-training .actions { margin: 0; }
 .session-save-status:empty { display: none; }
 
 /* Shared empty state for pages that are not implemented yet. */
@@ -321,7 +318,3 @@ main.trainer-shell:has(#trainingSession:not([hidden]) #testRound:not([hidden])) 
 /* Content headings are deliberately separate from the application brand. */
 .trainer-shell .workspace-page-title {font-size:clamp(24px,2.1vw,31px);line-height:1.2;letter-spacing:-.035em;color:var(--ink);font-weight:750;margin:0 0 6px;}
 
-.history-test-name {min-width:120px;max-width:210px;overflow-wrap:anywhere;}
-.trainer-shell .history-test-name .history-open-test {background:transparent;border:0;box-shadow:none;padding:0;white-space:normal;text-align:left;color:var(--green-dark);font-weight:650;}
-.trainer-shell .history-test-name .history-open-test:hover {text-decoration:underline;}
-.history-test-name p {margin:4px 0 0;}

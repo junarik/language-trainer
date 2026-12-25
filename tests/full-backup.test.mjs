@@ -5,7 +5,7 @@ import {STUDY_DATABASES} from '../src/services/studyLanguage.js';
 import {LIBRARY_KEY,newLibraryTest} from '../src/services/aiTestLibrary.js';
 import {COURSE_LIBRARY_KEY,makeCourseSpec,createCourse} from '../src/services/lessons/curriculum.js';
 import {ASSESSMENT_KEY,createAssessment,nextMaterial,updateAssessment,OPEN} from '../src/services/assessments/model.js';
-import {PROMPT_REVIEW_KEY} from '../src/services/promptReview.js';
+import {PROMPT_REVIEW_KEY} from '../src/services/backupLocalState.js';
 const stamp='2026-12-10T12:00:00.000Z';
 const checkpointKey='language-trainer-ai-checkpoint-v1-en';
 const word={id:'w',term:'reluctant',tags:['review'],partOfSpeech:'adjective',intendedMeaning:'unwilling',questions:[]};
@@ -32,7 +32,7 @@ const initialState=()=>new Map([
 // sequence. The real browser's IndexedDB is additionally covered by smoke tests.
 function environment(){
  const dbs=structuredClone(initialState()), kv=new Map([[checkpointKey,JSON.stringify(checkpoint)],[draftKey,JSON.stringify(draft)],['assessment-draft:en:stale','{}'],[PROMPT_REVIEW_KEY,JSON.stringify(['reviewed text'])],['language-trainer-interface-language-v1','uk'],['language-trainer-palette-v1','forest'],['language-trainer-presets-v1',JSON.stringify({new:{count:17},written:{count:9}})],['language-trainer-chatgpt-model','model-slug'],['language-trainer-audio-settings-v1-en',JSON.stringify({answer:false,effects:35})],['unrelated-secret','do not export']]);
- let failStorage=null,failDb=null;
+ let failStorage=null,failDb=null,beforeDbFailure;
  globalThis.localStorage={get length(){return kv.size;},key:i=>[...kv.keys()][i]??null,getItem:k=>kv.get(k)??null,setItem(k,v){if(failStorage===k){failStorage=null;throw Error('quota');}kv.set(k,String(v));},removeItem:k=>kv.delete(k)};
  globalThis.indexedDB={open(name,version){const req={};queueMicrotask(()=>{
    if(!dbs.has(name)){
@@ -43,12 +43,13 @@ function environment(){
    req.result={name,version:1,objectStoreNames:['dictionary','testHistory'],close(){},transaction(stores,mode){
      const pending=structuredClone(dbs.get(name));let aborted=false;
      const tx={abort(){aborted=true;queueMicrotask(()=>tx.onabort());},objectStore(store){return store==='dictionary'?{
-       get:k=>({result:structuredClone(pending.dictionary.get(k))}),put(v,k){if(failDb===name){failDb=null;throw Error('db failure');}pending.dictionary.set(k,structuredClone(v));},delete:k=>pending.dictionary.delete(k)
+       get(k){const request={result:structuredClone(pending.dictionary.get(k))};queueMicrotask(()=>request.onsuccess?.());return request;},
+       put(v,k){if(failDb===name){failDb=null;beforeDbFailure?.();throw Error('db failure');}pending.dictionary.set(k,structuredClone(v));},delete:k=>pending.dictionary.delete(k)
      }:{getAll:()=>({result:structuredClone(pending.testHistory)}),clear(){pending.testHistory=[];},add:r=>pending.testHistory.push(structuredClone(r))};}};
-     queueMicrotask(()=>{if(!aborted){if(mode==='readwrite')dbs.set(name,pending);tx.oncomplete();}});return tx;
+     setImmediate(()=>{if(!aborted){if(mode==='readwrite')dbs.set(name,pending);tx.oncomplete();}});return tx;
    }};req.onsuccess();
  });return req;}};
- return {dbs,kv,failStorage:k=>{failStorage=k;},failDb:name=>{failDb=name;}};
+ return {dbs,kv,failStorage:k=>{failStorage=k;},failDb(name,beforeFailure){failDb=name;beforeDbFailure=beforeFailure;}};
 }
 const noWrite=()=>{};
 test('separate backups round trip both languages, libraries, drafts and settings; old combined files are readable',async()=>{
@@ -74,6 +75,16 @@ test('failed localStorage write rolls back learning data and exact previous brow
  const {dbs,kv,failStorage}=environment();const backup=await createBackup();backup.languages.en.words=[];backup.languages.de.words=[];
  const previous=structuredClone(dbs),raw=structuredClone(kv);failStorage(checkpointKey);
  await assert.rejects(restoreBackup(backup,'all',1,noWrite),/quota/);assert.deepEqual(dbs,previous);assert.deepEqual(kv,raw);
+});
+test('learning backups round trip multiple unfinished tests for one language', async () => {
+ const {kv} = environment();
+ const other = {...checkpoint,id:'another-attempt',testId:'another-test'};
+ kv.set(checkpointKey,JSON.stringify([checkpoint,other]));
+ const backup = await createBackup();
+ assert.deepEqual(backup.languages.en.progress.checkpoints,[checkpoint,other]);
+ kv.delete(checkpointKey);
+ await restoreBackup(backup,'en',1,noWrite);
+ assert.deepEqual(JSON.parse(kv.get(checkpointKey)),[checkpoint,other]);
 });
 test('failed preference write restores previous settings',async()=>{
  const {dbs,kv,failStorage}=environment();const backup=createSettingsBackup();backup.global.palette='rose';
@@ -106,11 +117,49 @@ test('dictionary-only import preserves all other data and is safe to repeat',asy
  assert.deepEqual(dbs,previous);assert.deepEqual(kv,raw);
  assert.deepEqual(await appendBackupWords(backup,'en',1,noWrite),{added:0,skipped:2});assert.deepEqual(dbs,previous);
 });
+test('dictionary-only import merges with changes made after the backup snapshot', async () => {
+ const {dbs} = environment();
+ const backup = await createBackup();
+ const concurrent = {...demoWord,id:'another-tab',intendedMeaning:'Meaning saved in another tab'};
+ const fresh = {...word,id:'fresh',term:'patient'};
+ backup.languages.en.words = [demoWord,fresh];
+
+ const result = await appendBackupWords(backup,'en',1,before => {
+   assert.deepEqual(before.languages.en.words,[word]);
+   dbs.get(STUDY_DATABASES.en).dictionary.set('current',{words:[concurrent],metadata:'keep'});
+ });
+
+ assert.deepEqual(result,{added:1,skipped:1});
+ assert.deepEqual(dbs.get(STUDY_DATABASES.en).dictionary.get('current'),{
+   words:[concurrent,fresh],metadata:'keep'
+ });
+});
 test('dictionary-only import rolls back on second database failure and respects the generation guard',async()=>{
  const {dbs,kv,failDb}=environment();const backup=await createBackup();backup.languages.en.words=[demoWord];backup.languages.de.words=[{...demoWord,id:'de-demo',term:'Geduld'}];
  const previous=structuredClone(dbs),raw=structuredClone(kv);failDb(STUDY_DATABASES.en);
  await assert.rejects(appendBackupWords(backup,'all',1,noWrite),/db failure/);assert.deepEqual(dbs,previous);assert.deepEqual(kv,raw);
  kv.set('language-trainer-pending-generation-v1-en','{}');await assert.rejects(appendBackupWords(backup,'en',1,noWrite),/pending AI generation/);assert.deepEqual(dbs,previous);
+});
+test('dictionary-only rollback removes unchanged additions and preserves concurrent edits', async () => {
+ const {dbs,failDb} = environment();
+ const backup = await createBackup();
+ const [original] = backup.languages.de.words;
+ const imported = {...word,id:'de-imported',term:'Geduld'};
+ const unchanged = {...word,id:'de-unchanged',term:'Wasser'};
+ const edited = {...imported,tags:['saved in another tab']};
+ const concurrent = {...word,id:'de-concurrent',term:'Vertrauen'};
+ backup.languages.de.words = [imported,unchanged];
+ backup.languages.en.words = [demoWord];
+ failDb(STUDY_DATABASES.en,() => {
+   dbs.get(STUDY_DATABASES.de).dictionary.set('current',{
+     words:[original,edited,unchanged,concurrent],metadata:'keep'
+   });
+ });
+
+ await assert.rejects(appendBackupWords(backup,'all',1,noWrite),/db failure/);
+ assert.deepEqual(dbs.get(STUDY_DATABASES.de).dictionary.get('current'),{
+   words:[original,edited,concurrent],metadata:'keep'
+ });
 });
 test('partial learning/settings imports leave the other language and global settings intact',async()=>{
  const {kv}=environment();const data=await createBackup(),settings=createSettingsBackup();data.languages.de.words=[];data.languages.en.words=[];settings.global.palette='rose';settings.languages.de.audio={answer:true};settings.languages.en.audio={answer:true};

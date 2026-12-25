@@ -171,10 +171,10 @@ In **AI Training → Enter new words**, choose **Import words from image** (JPEG
 
 ### Pause and resume AI training (03L)
 
-- **Save and exit** leaves the test and keeps the original generated questions, checked answers, verdicts and elapsed active time. The Resume test card appears in AI Training and History. It continues at the first unanswered question; unsubmitted input is not preserved. No new ChatGPT request is needed.
+- Leaving a round automatically saves the generated questions, checked answers, verdicts and elapsed active time. Use the test card in **My Tests** to resume at the first unanswered question. Unsubmitted input is cleared. Each unfinished test keeps its own progress, and resuming uses the saved questions.
 - The current attempt is checkpointed when it starts, after each graded answer, on explicit exit, and on pagehide. One unfinished attempt is supported per study language in localStorage. Resume or discard it before generating another in that language. Use the same browser profile and origin; concurrent tabs for the same attempt are not supported.
 - **End test** saves the checked answers so far after confirmation. A completed test or full retake is recorded separately in the existing IndexedDB `testHistory` store, with a stable attempt ID and `mode: ai-training`. Test history, accuracy and word ranking use these records. A failed database write does not clear the attempt; retry finishing it. Old history and dictionary data are untouched.
-- Finished attempts are included in the existing learning-data backup. Unfinished checkpoints are local-only and not included in backups. This is attempt persistence, not the future saved-test library or persistent Review Mistakes preset.
+- Learning-data backups include finished attempts and unfinished rounds.
 - `src/services/aiSessionProgress.js` validates checkpoints and creates history records; the legacy controller coordinates the UI and existing IndexedDB transaction. `PausedTraining.jsx` is shared by the AI Training and History pages.
 
 ### Replay saved AI tests and vocabulary mastery
@@ -207,7 +207,7 @@ Run `node --test tests/*.test.mjs` for regression coverage, then `npm run build`
 
 - AI Training and Training settings now offer four modes (Quick Practice, Mixed Practice, Written Recall and New Vocabulary). Global Review Mistakes lives in its dedicated sidebar page.
 - The review queue is derived from saved AI assessment answers, their attached review rounds, and global review records. One normalized term is listed once per study language. An exact answer clears the term, an incorrect or skipped answer puts it back, and a yellow alternative does not clear an outstanding mistake. The most recent failed exercise snapshot is reused. Result-only history without exercise snapshots cannot provide new review questions.
-- Start review runs up to 100 pending words using the existing training session, without a new AI request. Continue reviewing starts the next outstanding batch, until the queue is empty; there is no lifetime limit. Save and exit checkpoints the round; the review page reflects checked answers in a saved checkpoint. Discarding an unfinished round discards its uncommitted changes.
+- Start review runs up to 100 pending words using the existing training session. Continue reviewing starts the next outstanding batch until the queue is empty. Leaving a review saves it on a Review Mistakes card in My Tests. The review page reflects checked answers from the saved round. Discarding it clears its uncommitted changes.
 - Global review records (`mode: ai-mistake-practice`, `reviewQueue`) use the existing history store and backup format but are excluded from assessment history, library migration, daily goals, accuracy and mastery. Full retakes and the Gold Challenge use the shared assessment engine; global reviews cannot unlock or award Gold. Existing per-test mistake review rounds remain linked to their original attempt.
 
 ### Two training modes (03U)

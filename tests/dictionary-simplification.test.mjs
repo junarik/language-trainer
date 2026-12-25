@@ -163,17 +163,18 @@ test('dictionary paginates 1000 words without losing results, search, tags or pa
 
 test('language switching requires no editor DOM and still protects active AI sessions', async () => {
   for (const language of ['de', 'en']) {
-    const calls = []; let confirmed = false;
+    const calls = []; let saved = false;
     const ctx = vm.createContext({ uiText, uiLocale,  LANGUAGE: language, LANGUAGE_KEY: 'language-key',
-      confirm: () => confirmed, window: { ltNavigateLanguage: target => calls.push(['navigate',target]) },
+      window: { ltNavigateLanguage: target => calls.push(['navigate',target]) },
       localStorage: { setItem: (key,value) => calls.push([key,value]) }, sessionStorage: { setItem: () => {} },
-      saveWorkspace() {}, currentTab: () => 'dictionary', pauseAIRound: () => { calls.push(['pause']); return true; } });
+      saveWorkspace() {}, currentTab: () => 'dictionary', saveAndCloseAIRound: () => { calls.push(['save']); return saved; } });
     vm.runInContext('let switchingLanguage=false, writeBusy=false, startedAt=null;'+section('async function switchLanguage (', "$('languageDE').addEventListener"), ctx);
     const target = language === 'de' ? 'en' : 'de';
     vm.runInContext('startedAt=1', ctx);
-    await ctx.switchLanguage(target); assert.deepEqual(calls, []);
-    confirmed = true; await ctx.switchLanguage(target);
-    assert.deepEqual(calls, [['pause'], ['language-key',target], ['navigate',target]]);
+    await ctx.switchLanguage(target); assert.deepEqual(calls, [['save']]);
+    calls.length = 0;
+    saved = true; await ctx.switchLanguage(target);
+    assert.deepEqual(calls, [['save'], ['language-key',target], ['navigate',target]]);
     calls.length = 0;
     vm.runInContext('startedAt=null', ctx);
     await ctx.switchLanguage(target);

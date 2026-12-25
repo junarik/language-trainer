@@ -23,37 +23,15 @@ test('shared controls expose a small native, presentation-only API', () => {
   assert.match(field, /<label[\s\S]*<span>\{label\}<\/span>[\s\S]*<select \{\.\.\.props\} ref=\{ref\}[\s\S]*\{children\}[\s\S]*<\/select>[\s\S]*<\/label>/);
 });
 
-test('AI Prompts uses the shared controls, retaining native options and the read-only reader', () => {
-  const page = read('src/pages/AIPrompts.jsx');
-  const reader = read('src/components/prompts/PromptExplorer.jsx');
-  assert.match(page, /import \{ Button, SelectField \} from '..\/components\/ui\/index\.js'/);
-  assert.match(reader, /import \{ Button, Card, SelectField \} from '..\/ui\/index\.js'/);
-  assert.doesNotMatch(page + reader, /<(button|select|label)\b/);
-  assert.match(reader, /<Card as="section" className="prompt-explorer" aria-labelledby=/);
-  assert.match(reader, /<optgroup key=\{item.id\}/);
-  assert.match(reader, /variant="selection"[\s\S]*aria-pressed=/);
-  assert.match(reader, /navigator\.clipboard\.writeText\(preview\.prompt\)/);
-  assert.match(reader, /full \? <pre[^>]*>\{preview\.prompt\}<\/pre>/);
-  assert.match(reader, /formatPromptSection\(\{ body: block\.text, json: true \}\)/);
-  assert.match(reader, /role="status">\{copyStatus\}/);
-  assert.match(page, /<PromptFamilyPicker selected=\{familyId\} onSelect=\{setFamilyId\}/);
-});
-
-test('shared and feature styles opt in explicitly, keeping existing global rules untouched', () => {
+test('shared styles opt in through component classes', () => {
   const shared = ['button.css', 'card.css', 'select-field.css'].map(ui).join('\n');
   assert.match(shared, /\.lt-button:focus-visible/);
   assert.match(shared, /\.lt-button:disabled/);
   assert.match(shared, /\.lt-button--selection\[aria-pressed='true'\]/);
   assert.match(shared, /prefers-reduced-motion: reduce/);
   assert.match(shared, /var\(--lt-card-padding, 22px\)/);
-  const reader = read('src/components/prompts/prompt-explorer.css');
-  const page = read('src/pages/ai-prompts.css');
-  for (const css of [shared, reader, page]) {
-    assert.doesNotMatch(css, /^\s*(?:button|label|select|nav|\.card)\s*[:\[{,.]/m);
-    assert.doesNotMatch(css, /:root|\[data-palette=/);
-  }
-  assert.match(reader, /\.prompt-explorer \.prompt-explorer-reader/);
-  assert.match(page, /\.ai-prompts-page \.prompt-family-grid/);
+  assert.doesNotMatch(shared, /^\s*(?:button|label|select|nav|\.card)\s*[:\[{,.]/m);
+  assert.doesNotMatch(shared, /:root|\[data-palette=/);
 });
 
 test('code map points to existing files and shared UI conventions', () => {

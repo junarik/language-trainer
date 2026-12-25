@@ -55,12 +55,13 @@ test('missing database is not created and existing history is read without writi
   assert.equal(result.days.length,30);assert.equal(aborted,1);assert.equal(closed,1);assert.equal(reads,1);
   await assert.rejects(readExistingHistory('missing',{open(){const r={};queueMicrotask(()=>{r.error=Error('read failed');r.onerror();});return r;}}),/read failed/);
 });
-test('calendar lives only in History; neither history table renders answer details',()=>{
+test('History contains only the activity calendar and My Tests retains attempt details',()=>{
   const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
   const page=read('src/pages/History.jsx'), app=read('src/App.jsx'), legacy=read('public/legacy/script.js');
-  assert.match(page,/<ActivityCalendar \/>/);assert.doesNotMatch(page,/uiText\("Details"\)/);
+  assert.match(page, /<section id="history"[^>]*>\s*<ActivityCalendar \/>\s*<\/section>/);
   assert.match(app,/<StreakPopover \/>/);assert.doesNotMatch(app,/<ActivityCalendar/);
-  assert.doesNotMatch(legacy,/function (appendAttemptDetails|historyPhotos|dayStats) \(/);
+  assert.doesNotMatch(legacy,/function (renderHistory|renderLearnedList|retakeSavedTest) \(/);
+  assert.match(read('src/pages/MyTests.jsx'), /item\.attempts\.map/);
   assert.doesNotMatch(read('src/components/StreakPopover.jsx'),/weekChart|dailyWords/);
   assert.match(legacy,/window.languageTrainerStreak.readLearningStreak\(\)/);
   assert.match(legacy,/if \(request !== activityRequest\) return/);
@@ -70,7 +71,7 @@ test('calendar lives only in History; neither history table renders answer detai
 test('controller updates the counter and calendar from one snapshot and ignores stale reads', async()=>{
   const {default:vm}=await import('node:vm');
   const source=readFileSync(new URL('../public/legacy/script.js',import.meta.url),'utf8');
-  const code=source.slice(source.indexOf('let activityRequest'),source.indexOf('function renderHistory ()'));
+  const code=source.slice(source.indexOf('let activityRequest'),source.indexOf('function makeButton ('));
   const node=()=>({dataset:{},children:[],textContent:'',classList:{add(){},remove(){}},attrs:{},setAttribute(k,v){this.attrs[k]=v;},addEventListener(){},append(child){this.children.push(child);},replaceChildren(){this.children=[];},contains(){return false;},focus(){}});
   const ids=['streakCard','streakCount','streakPanelCount','streakMessage','streakCountdown','streakWeek','monthActivitySummary','monthActivityDetail','weekChart'];
   const nodes=Object.fromEntries(ids.map(id=>[id,node()]));
@@ -102,13 +103,10 @@ test('controller updates the counter and calendar from one snapshot and ignores 
 });
 
 
-test('history is read-only for attempt deletion; library still owns test deletion',()=>{
+test('the streak popover links to the History calendar and My Tests owns test deletion',()=>{
   const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
   const legacy=read('public/legacy/script.js');
-  const history=legacy.slice(legacy.indexOf('function renderHistory ()'),legacy.indexOf('function makeButton'));
-  assert.doesNotMatch(history,/iconButton|deleteHistoryRecord|Delete attempt/);
   assert.doesNotMatch(legacy,/function deleteHistoryRecord/);
-  assert.match(history,/retakeSavedTest/);
   assert.match(read('src/pages/MyTests.jsx'),/Delete test/);
   const app=read('src/App.jsx'), popover=read('src/components/StreakPopover.jsx');
   assert.match(app,/workspace-topbar[\s\S]*?<StreakPopover/);

@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { uiText, uiLocale, displayExercisePrompt } from '../i18n/index.js';
 import { AI_TYPES, AI_MODES } from '../services/aiTraining.js';
 import { cycleStage } from '../services/learningCycle.js';
 import { editQuestion } from '../services/aiTestLibrary.js';
-import PausedTraining from '../components/training/PausedTraining.jsx';
+import { Button, Card } from '../components/ui/index.js';
 import GoldChallenge, {GoldSwitch, GoldMedal} from '../components/training/GoldChallenge.jsx';
 import './my-tests.css';
 
@@ -21,16 +22,99 @@ function LibraryArt({empty=false}) {
   </svg>;
 }
 function Status({item}) {return <span className={`library-status ${statusClass(item.status)}`}>{uiText(item.status)}</span>;}
+function StageInfo({label, description}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const trigger = useRef(null);
+  const tooltip = useRef(null);
+  const hideTimer = useRef(null);
+
+  function show() {
+    clearTimeout(hideTimer.current);
+    setOpen(true);
+  }
+
+  function hideAfterLeaving(event) {
+    if (event.pointerType === 'touch') return;
+    clearTimeout(hideTimer.current);
+    if (!trigger.current.matches(':focus-visible')) {
+      hideTimer.current = setTimeout(() => setOpen(false), 120);
+    }
+  }
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const bubble = tooltip.current;
+    function place() {
+      const anchor = trigger.current.getBoundingClientRect();
+      const {width, height} = bubble.getBoundingClientRect();
+      const center = anchor.left + anchor.width / 2;
+      const above = anchor.top >= height + 8 || anchor.top > window.innerHeight - anchor.bottom;
+      const left = Math.max(8, Math.min(center - width / 2, window.innerWidth - width - 8));
+      const top = above ? anchor.top - height : anchor.bottom;
+      bubble.dataset.side = above ? 'above' : 'below';
+      bubble.style.left = `${left}px`;
+      bubble.style.top = `${Math.max(8, Math.min(top, window.innerHeight - height - 8))}px`;
+      bubble.style.setProperty('--tooltip-arrow', `${Math.max(12, Math.min(center - left, width - 12))}px`);
+    }
+    function dismissOutside(event) {
+      if (!trigger.current.contains(event.target) && !bubble.contains(event.target)) setOpen(false);
+    }
+    function dismissOnEscape(event) {
+      if (event.key === 'Escape') setOpen(false);
+    }
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    document.addEventListener('pointerdown', dismissOutside);
+    document.addEventListener('keydown', dismissOnEscape);
+    return () => {
+      clearTimeout(hideTimer.current);
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+      document.removeEventListener('pointerdown', dismissOutside);
+      document.removeEventListener('keydown', dismissOnEscape);
+    };
+  }, [open]);
+
+  return <>
+    <Button ref={trigger} size="small" className="cycle-stage-info"
+      aria-label={uiText('About {0}', uiText(label))} aria-describedby={id}
+      onPointerEnter={event => { if (event.pointerType !== 'touch') show(); }}
+      onPointerLeave={hideAfterLeaving}
+      onFocus={event => { if (event.currentTarget.matches(':focus-visible')) show(); }}
+      onBlur={() => setOpen(false)}
+      onClick={() => setOpen(previous => !previous)}>
+      <span aria-hidden="true">i</span>
+    </Button>
+    {open ? createPortal(
+      <div id={id} ref={tooltip} role="tooltip" className="library-stage-tooltip lt-core-ui"
+        onPointerEnter={show} onPointerLeave={hideAfterLeaving}>
+        <p><strong>{uiText(label)}</strong>{uiText(description)}</p>
+      </div>, document.body
+    ) : <span id={id} hidden>{uiText(description)}</span>}
+  </>;
+}
 function CycleStatus({test}) {
   if (!test.cycle) return null;
-  const stage=cycleStage(test);
-  const rows=[
-    ['Recognition Test',!!test.cycle.recallAt,stage==='standard',null],
-    ['Recall Test',!!test.gold,stage==='recall',test.cycle.recallAt],
-    ['Golden Test',false,stage==='gold',test.gold?.unlockedAt]
+  const stage = cycleStage(test);
+  const rows = [
+    {
+      label: 'Recognition Test', complete: !!test.cycle.recallAt, available: stage === 'standard',
+      description: 'Practice recognizing the target words in the original questions. Answer every question exactly right to unlock Recall at 6:00 a.m. the next day.'
+    },
+    {
+      label: 'Recall Test', complete: !!test.gold, available: stage === 'recall', unlock: test.cycle.recallAt,
+      description: 'Type the answers to the original questions from memory. Answer every question exactly right to unlock the Golden Test at 6:00 a.m. the next day.'
+    },
+    {
+      label: 'Golden Test', complete: false, available: stage === 'gold', unlock: test.gold?.unlockedAt,
+      description: 'Type the same target words in fresh questions. Answer every question exactly right to earn a medal for each word.'
+    }
   ];
-  return <ol className="library-cycle-stages lt-core-ui" aria-label={uiText('Learning stages')}>
-    {rows.map(([label,complete,available,unlock],index)=>{
+  return <div className="library-cycle lt-core-ui">
+    <ol className="library-cycle-stages" aria-label={uiText('Learning stages')}>
+    {rows.map(({label,complete,available,unlock,description},index)=>{
       const state=complete?'complete':available?'available':unlock?'scheduled':'locked';
       const status=complete?uiText('Completed'):available?uiText('Available'):unlock?`${uiText('Unlocks')} · ${new Date(unlock).toLocaleString(uiLocale)}`:uiText('Locked');
       return <li key={label} className={`cycle-stage ${state}${index===2?' golden':''}`}>
@@ -40,9 +124,11 @@ function CycleStatus({test}) {
           </svg>}
         </div>
         <div className="cycle-stage-copy"><strong>{uiText(label)}</strong><small>{status}</small></div>
+        <StageInfo label={label} description={description} />
       </li>;
     })}
-  </ol>;
+    </ol>
+  </div>;
 }
 function practiceLabel(item) {
   if (item.goldPending) return 'Resume Gold Challenge';
@@ -50,7 +136,16 @@ function practiceLabel(item) {
   const stage=cycleStage(item.test);
   return ({recall:'Start Recall Test',gold:'Start Golden Test','waiting-recall':'Recall Test locked','waiting-gold':'Golden Test locked'})[stage] || 'Practice';
 }
-function TestCard({item,onOpen,onGold,onPractice,disabled,busy}) {
+function SavedRoundActions({round, label, onResume, onDiscard, disabled}) {
+  return <div className="lt-core-ui">
+    <p className="muted library-caption">{uiText('{0} of {1} questions answered', round.answered, round.total)}</p>
+    <div className="library-card-actions">
+      <Button variant="primary" disabled={disabled} onClick={() => onResume(round.id)}>{uiText(label)}</Button>
+      <Button disabled={disabled} onClick={() => onDiscard(round.id)}>{uiText('Discard unfinished test')}</Button>
+    </div>
+  </div>;
+}
+function TestCard({item,onOpen,onGold,onPractice,onResume,onDiscard,disabled,busy}) {
   const {test}=item;
   return <article className={`library-card${test.gold?' gold-unlocked':''}`}>
     <div className="library-gold-header"><div><div className="library-card-top"><Status item={item}/><span className="library-date">{date(test.createdAt)}</span></div>
@@ -60,7 +155,9 @@ function TestCard({item,onOpen,onGold,onPractice,disabled,busy}) {
     {test.tags.length>0&&<div className="library-tags">{test.tags.map(tag=><span key={tag}>{tag}</span>)}</div>}
     <div className="library-metrics"><div><strong>{item.attempts.length}</strong><span>{uiText('Attempts')}</span></div><div><strong>{item.best===null?'—':`${item.best}%`}</strong><span>{uiText('Best result')}</span></div></div>
     <div className="library-progress" role="progressbar" aria-label={uiText('Best result')} aria-valuenow={item.best??0} aria-valuemin={0} aria-valuemax={100}><span style={{width:`${item.best??0}%`}}/></div>
-    <div className="library-card-actions"><button type="button" className="primary" disabled={busy||(disabled&&!item.pending)||(!item.pending&&cycleStage(test).startsWith('waiting'))} onClick={onPractice}>{uiText(practiceLabel(item))} <span aria-hidden="true">→</span></button><button type="button" onClick={onOpen}>{uiText('View')}</button></div>
+    {item.pausedRound ? <SavedRoundActions round={item.pausedRound} label={practiceLabel(item)}
+      disabled={busy || disabled} onResume={onResume} onDiscard={onDiscard} /> :
+      <div className="library-card-actions"><button type="button" className="primary" disabled={busy||disabled||cycleStage(test).startsWith('waiting')} onClick={onPractice}>{uiText(practiceLabel(item))} <span aria-hidden="true">→</span></button><button type="button" onClick={onOpen}>{uiText('View')}</button></div>}
   </article>;
 }
 function MetadataForm({test,onSave,onCancel,busy}) {
@@ -102,7 +199,7 @@ function TestDetail({item,back,onPractice,onReview,onGoldPractice,onGoldReview,m
     <div className={`card library-detail-header${test.gold?' gold-unlocked':''}`}><div className="library-gold-header"><div><div className="library-card-top"><Status item={item}/><span className="muted">{uiText('Version {0}',test.revision)} · {date(test.createdAt)}</span></div><h2>{test.title}</h2></div>{!test.cycle&&<GoldSwitch item={item} selected={mode==='gold'} onOpen={()=>onMode(mode==='gold'?'standard':'gold')}/>}</div>
       <CycleStatus test={test}/>
     {test.tags.length>0&&<div className="library-tags">{test.tags.map(tag=><span key={tag}>{tag}</span>)}</div>}
-      {mode==='gold'&&test.gold?<div className="library-actions"><button type="button" onClick={()=>onMode('standard')} disabled={busy}>← {uiText('Original test')}</button></div>:<div className="library-actions"><button type="button" className="primary" onClick={onPractice} disabled={busy||item.goldPending||(blocked&&!item.pending)||(!item.pending&&cycleStage(test).startsWith('waiting'))}>{uiText(practiceLabel(item))} →</button><button type="button" onClick={onReview} disabled={busy||blocked||!item.canReview}>{uiText('Review mistakes')}</button><button type="button" onClick={()=>setMetadata(!metadata)} disabled={busy}>{uiText('Rename / tags')}</button><button type="button" disabled={busy} onClick={()=>run(()=>mutate({kind:'archive',value:!test.archived}))}>{uiText(test.archived?'Unarchive':'Archive')}</button><button type="button" className="library-danger" disabled={busy||item.pending} onClick={()=>{if(confirm(uiText('Delete this test? Its previous attempts and mastered dictionary words will remain.')))run(()=>mutate({kind:'delete'}));}}>{uiText('Delete test')}</button></div>}
+      {mode==='gold'&&test.gold?<div className="library-actions"><button type="button" onClick={()=>onMode('standard')} disabled={busy}>← {uiText('Original test')}</button></div>:<div className="library-actions">{!item.pending&&<button type="button" className="primary" onClick={onPractice} disabled={busy||blocked||cycleStage(test).startsWith('waiting')}>{uiText(practiceLabel(item))} →</button>}<button type="button" onClick={onReview} disabled={busy||blocked||item.pending||!item.canReview}>{uiText('Review mistakes')}</button><button type="button" onClick={()=>setMetadata(!metadata)} disabled={busy}>{uiText('Rename / tags')}</button><button type="button" disabled={busy} onClick={()=>run(()=>mutate({kind:'archive',value:!test.archived}))}>{uiText(test.archived?'Unarchive':'Archive')}</button><button type="button" className="library-danger" disabled={busy||item.pending} onClick={()=>{if(confirm(uiText('Delete this test? Its previous attempts and mastered dictionary words will remain.')))run(()=>mutate({kind:'delete'}));}}>{uiText('Delete test')}</button></div>}
       {metadata&&<MetadataForm test={test} busy={busy} onCancel={()=>setMetadata(false)} onSave={action=>run(async()=>{await mutate(action);setMetadata(false);})}/>}</div>
     {mode==='gold'&&test.gold?<GoldChallenge key={`${test.id}-${test.revision}`} item={item} busy={busy} blocked={blocked} run={run} onPractice={onGoldPractice} onReview={onGoldReview} mutate={mutate}/>:<>
     <div className="library-detail-stats"><div className="card"><strong>{test.queue.length}</strong><span>{uiText('Questions')}</span></div><div className="card"><strong>{item.attempts.length}</strong><span>{uiText('Attempts')}</span></div><div className="card"><strong>{item.best===null?'—':item.best+'%'}</strong><span>{uiText('Best result')}</span></div></div>
@@ -128,23 +225,51 @@ export default function MyTests() {
       if (token === seq.current) setError(e.message);
     }
   }
-  useEffect(()=>{const tab=e=>{if(e.detail==='myTests')refresh();};const open=e=>{setSelected(typeof e.detail==='string'?e.detail:e.detail?.id);setMode(e.detail?.stage==='gold'?'gold':'standard');};const updated=()=>{if(!document.getElementById('myTests')?.hidden)refresh();};window.addEventListener('trainer:library-updated',updated);window.addEventListener('trainer:tab',tab);window.addEventListener('trainer:open-test',open);if(!document.getElementById('myTests')?.hidden)refresh();return()=>{seq.current++;window.removeEventListener('trainer:library-updated',updated);window.removeEventListener('trainer:tab',tab);window.removeEventListener('trainer:open-test',open);};},[]);
+  useEffect(() => {
+    const updated = () => { if (!document.getElementById('myTests')?.hidden) refresh(); };
+    const tab = event => { if (event.detail === 'myTests') refresh(); };
+    const open = event => {
+      setSelected(typeof event.detail === 'string' ? event.detail : event.detail?.id);
+      setMode(event.detail?.stage === 'gold' ? 'gold' : 'standard');
+    };
+    const saved = () => { setSelected(null); setMode('standard'); };
+    window.addEventListener('trainer:library-updated', updated);
+    window.addEventListener('trainer:tab', tab);
+    window.addEventListener('trainer:open-test', open);
+    window.addEventListener('trainer:round-saved', saved);
+    updated();
+    return () => {
+      seq.current++;
+      window.removeEventListener('trainer:library-updated', updated);
+      window.removeEventListener('trainer:tab', tab);
+      window.removeEventListener('trainer:open-test', open);
+      window.removeEventListener('trainer:round-saved', saved);
+    };
+  }, []);
   const [,setClock]=useState(0);
   useEffect(()=>{const timer=setInterval(()=>setClock(n=>n+1),1000);return ()=>clearInterval(timer);},[]);
   async function run(action) {if(busyRef.current)return;busyRef.current=true;setBusy(true);setError('');try{await action();}catch(e){setError(e.message);}finally{busyRef.current=false;setBusy(false);}}
   const selectedItem=data?.items.find(i=>i.test.id===selected);
   useEffect(()=>{if(selectedItem)document.getElementById('myTests')?.scrollIntoView?.({block:'start'});},[selectedItem?.test.id]);
   async function mutate(action) {const result=await window.languageTrainer.changeLibraryTest(selectedItem.test.id,selectedItem.test.change,action);seq.current++;setData(result);if(action.kind==='delete')setSelected(null);}
-  const practice=(item,stage='standard')=>run(async()=>{if(item.pending)await window.languageTrainer.resumeAI();else if(stage==='standard'&&cycleStage(item.test)==='gold'){setSelected(item.test.id);setMode('gold');}else await window.languageTrainer.practiceLibraryTest(item.test.id,stage);});
-  const blocked=!!(data?.paused||data?.active);
-  const items=(data?.items||[]).filter(i=>{const t=i.test;return (status==='all'||(status==='active'?!t.archived:status==='Archived'?t.archived:i.status===status))&&(type==='all'||(t.queue.every(w=>w.q.type==='photo') ? type==='illustration' : type==='mixed'?modes(t).length>1:modes(t).length===1&&modes(t)[0]===type))&&[t.title,...t.tags,...t.queue.map(w=>w.term)].join(' ').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase());}).sort((a,b)=>b.test.updatedAt.localeCompare(a.test.updatedAt));
+  const practice=(item,stage='standard')=>run(async()=>{if(stage==='standard'&&cycleStage(item.test)==='gold'){setSelected(item.test.id);setMode('gold');}else await window.languageTrainer.practiceLibraryTest(item.test.id,stage);});
+  const resume = id => run(async () => { if (!await window.languageTrainer.resumeAI(id)) await refresh(); });
+  const discard = id => run(async () => { if (window.languageTrainer.discardPausedAI(id)) await refresh(); });
+  const blocked=!!data?.active;
+  const standaloneRounds = data?.standaloneRounds ?? [];
+  const items=(data?.items||[]).filter(i=>{const t=i.test;return (status==='all'||(status==='active'?i.pending||!t.archived:status==='Archived'?t.archived:i.status===status))&&(type==='all'||(t.queue.every(w=>w.q.type==='photo') ? type==='illustration' : type==='mixed'?modes(t).length>1:modes(t).length===1&&modes(t)[0]===type))&&[t.title,...t.tags,...t.queue.map(w=>w.term)].join(' ').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase());}).sort((a,b)=>Number(b.pending)-Number(a.pending)||b.test.updatedAt.localeCompare(a.test.updatedAt));
   return <section id="myTests" role="tabpanel" aria-labelledby="myTestsTab" hidden className="test-library">
-    <PausedTraining prefix="library"/>
     {error&&<div role="alert" className="library-error">{error}<button type="button" onClick={()=>{setError('');refresh();}}>{uiText('Try again')}</button></div>}
     {selectedItem?<TestDetail key={selectedItem.test.id} item={selectedItem} mode={mode} onMode={setMode} back={()=>{setSelected(null);setMode('standard');setError('');}} onPractice={()=>practice(selectedItem)} onReview={()=>run(()=>window.languageTrainer.reviewLibraryMistakes(selectedItem.test.id))} onGoldPractice={()=>practice(selectedItem,'gold')} onGoldReview={()=>run(()=>window.languageTrainer.reviewLibraryMistakes(selectedItem.test.id,'gold'))} mutate={mutate} run={run} busy={busy} blocked={blocked}/>:<>
       <header className="library-hero"><div><h2 className="workspace-page-title">{uiText('My Tests')}</h2><p>{uiText('Manage and practice your saved tests.')}</p><button className="primary" type="button" disabled={busy} onClick={()=>window.languageTrainer.showTab('aiTraining')}>+ {uiText('Create AI test')}</button></div><LibraryArt/></header>
       <div className="library-filters"><input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={uiText('Search tests…')} aria-label={uiText('Search tests…')}/><select value={type} onChange={e=>setType(e.target.value)} aria-label={uiText('Test type')}>{[['all',uiText('All types')],['standard',AI_MODES.standard],['tiles',AI_MODES.tiles],['illustration',AI_TYPES.illustration],['mixed',uiText('Multiple choice + answer tiles')]].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select><select value={status} onChange={e=>setStatus(e.target.value)} aria-label={uiText('Test status')}>{[['active',uiText('Active tests')],['all',uiText('All statuses')],...['New','In progress','Needs practice','Archived'].map(s=>[s,uiText(s)])].map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></div>
-      {!data?(!error&&<p role="status" className="muted">{uiText('Loading tests…')}</p>):items.length?<div className="library-grid">{items.map(item=><TestCard key={item.test.id} item={item} onOpen={()=>{setSelected(item.test.id);setMode('standard');}} onGold={()=>{setSelected(item.test.id);setMode('gold');}} onPractice={()=>practice(item,item.goldPending?'gold':'standard')} disabled={blocked} busy={busy}/>)}</div>:<div className="card library-empty"><LibraryArt empty/><h2>{uiText(data.items.length?'No matching tests.':'Your test library is empty.')}</h2><p className="muted">{uiText(data.items.length?'Try changing your search or filters.':'Create an AI test to start building your library.')}</p><button type="button" onClick={()=>{if(data.items.length){setSearch('');setStatus('all');setType('all');}else window.languageTrainer.showTab('aiTraining');}}>{uiText(data.items.length?'Clear filters':'Create AI test')} →</button></div>}
+      {!data?(!error&&<p role="status" className="muted">{uiText('Loading tests…')}</p>):items.length||standaloneRounds.length?<div className="library-grid">
+        {standaloneRounds.map(round => <Card as="article" className="library-card lt-core-ui" key={round.id}>
+          <h3>{uiText(round.globalReview ? 'Review Mistakes' : 'Saved test')}</h3>
+          <SavedRoundActions round={round} label="Resume test" disabled={busy || blocked} onResume={resume} onDiscard={discard} />
+        </Card>)}
+        {items.map(item=><TestCard key={item.test.id} item={item} onOpen={()=>{setSelected(item.test.id);setMode('standard');}} onGold={()=>{setSelected(item.test.id);setMode('gold');}} onPractice={()=>practice(item)} onResume={resume} onDiscard={discard} disabled={blocked} busy={busy}/>)}
+      </div>:<div className="card library-empty"><LibraryArt empty/><h2>{uiText(data.items.length?'No matching tests.':'Your test library is empty.')}</h2><p className="muted">{uiText(data.items.length?'Try changing your search or filters.':'Create an AI test to start building your library.')}</p><button type="button" onClick={()=>{if(data.items.length){setSearch('');setStatus('all');setType('all');}else window.languageTrainer.showTab('aiTraining');}}>{uiText(data.items.length?'Clear filters':'Create AI test')} →</button></div>}
     </>}
   </section>;
 }

@@ -52,7 +52,7 @@
 
   :where(textarea, input:not([type]), input:is([type='text'], [type='search'],
     [type='password'], [type='email'], [type='url'], [type='tel'], [type='number']),
-    [contenteditable]:not([contenteditable='false']), .prompt-explorer-content) {
+    [contenteditable]:not([contenteditable='false'])) {
     cursor: text;
   }
 

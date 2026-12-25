@@ -14,6 +14,9 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const date = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const text = (value, limit) => typeof value === 'string' && !!value.trim() && value.length <= limit;
 const revision = test => test.revision || 1;
+const drafts = paused => Array.isArray(paused) ? paused : paused ? [paused] : [];
+const testDraft = (paused, id) => drafts(paused).find(draft => !draft.globalReview && (draft.testId || draft.id) === id);
+export const checkpointProgress = draft => ({id:draft.id, answered:draft.answers.length, total:draft.queue.length});
 export const testSnapshot = test => ({version:1,id:test.id,language:test.language,revision:revision(test),queue:clone(test.queue)});
 export function recallSnapshot(test) {
   return {...testSnapshot(test),stage:'recall',queue:recallQueue(test.queue)};
@@ -64,7 +67,9 @@ export function migrateLibrary(library, history, language, paused = null) {
     recovered.set(snapshot.id, {snapshot:chosen,createdAt});
   };
   for (const record of history.filter(r=>isHistoryAttempt(r) && replayable(r,language)).sort((a,b)=>a.startedAt.localeCompare(b.startedAt))) add(record.savedTest,record.startedAt);
-  if (paused && !paused.globalReview && !paused.testStage) add({version:1,id:paused.testId || paused.id,language,revision:paused.testRevision || 1,queue:paused.originalQueue},paused.startedAt);
+  for (const draft of drafts(paused)) {
+    if (!draft.globalReview && !draft.testStage) add({version:1,id:draft.testId || draft.id,language,revision:draft.testRevision || 1,queue:draft.originalQueue},draft.startedAt);
+  }
   for (const {snapshot,createdAt} of recovered.values()) next.push(newLibraryTest(snapshot, createdAt));
   // Older full perfect attempts unlock the current revision, but do not grant
   // retroactive medals or invent a new challenge. Keep deletion tombstones.
@@ -85,7 +90,7 @@ export function upgradeLearningCycles(library, paused) {
   return library.map(test => {
     if (test.deleted || test.cycle || isVisualClueQueue(test.queue)) return test;
     // Preserve an already-started legacy Gold attempt until it finishes.
-    if (paused?.testStage === 'gold' && (paused.testId || paused.id) === test.id) return test;
+    if (testDraft(paused, test.id)?.testStage === 'gold') return test;
     const {gold, ...original} = test;
     return {...original, cycle:gold ? {recallAt:nextMorning(gold.unlockedAt)} : {}, change:test.change+1};
   });
@@ -125,12 +130,21 @@ export function summarizeTest(test, history, paused) {
   const completed = current.filter(fullCompletion);
   const best = completed.length ? Math.max(...completed.map(r=>Math.round(r.correct/r.total*100))) : null;
   const goldCompleted = attempts.filter(r=>stageOf(r.savedTest)==='gold' && revision(r.savedTest)===test.revision && sameTestQueue(r.savedTest.queue,test.gold?.queue) && fullCompletion(r));
-  const pending = paused && (paused.testId || paused.id)===test.id;
-  return {test,attempts:attempts.map(r=>({...r,reviewRounds:reviewRoundsFor(r,history,test.language)})),completed:completed.length,best,pending:!!pending,goldPending:!!pending && paused.testStage==='gold',goldBest:goldCompleted.length ? Math.max(...goldCompleted.map(r=>Math.round(r.correct/r.total*100))) : null,goldAttempts:goldCompleted.length,canReviewGold:!!latestReviewableAttempt(test,history,'gold'),canReview:!!latestReviewableAttempt(test,history),status:test.archived?'Archived':pending?'In progress':attempts.length?'Needs practice':'New'};
+  const pending = testDraft(paused, test.id);
+  return {test,attempts:attempts.map(r=>({...r,reviewRounds:reviewRoundsFor(r,history,test.language)})),completed:completed.length,best,pending:!!pending,pausedRound:pending?.queue ? checkpointProgress(pending) : null,goldPending:pending?.testStage==='gold',goldBest:goldCompleted.length ? Math.max(...goldCompleted.map(r=>Math.round(r.correct/r.total*100))) : null,goldAttempts:goldCompleted.length,canReviewGold:!!latestReviewableAttempt(test,history,'gold'),canReview:!!latestReviewableAttempt(test,history),status:test.archived?'Archived':pending?'In progress':attempts.length?'Needs practice':'New'};
+}
+export function summarizeLibrary(library, history, paused) {
+  const activeTests = library.filter(test => !test.deleted);
+  const historyByTest = new Map(activeTests.map(test => [test.id, []]));
+  for (const record of history) {
+    historyByTest.get(record?.savedTest?.id)?.push(record);
+  }
+  return activeTests.map(test => summarizeTest(test, historyByTest.get(test.id), paused));
 }
 export function updateLibrary(library, id, change, action, paused, now = new Date().toISOString()) {
   const index = library.findIndex(t=>t.id===id && !t.deleted), test = library[index];
   if (!test || test.change!==change) fail('This test changed. Reopen it and try again.');
+  const pending = testDraft(paused, id);
   let next = {...test};
   switch(action.kind) {
     case 'metadata': {
@@ -142,13 +156,13 @@ export function updateLibrary(library, id, change, action, paused, now = new Dat
     }
     case 'archive': next.archived=!!action.value; break;
     case 'gold-queue': {
-      if (paused || !test.gold || (test.cycle && !due(test.gold.unlockedAt,now)) || test.gold.queue || test.archived) fail('Gold Challenge is not available. Reopen this test.');
+      if (pending || !test.gold || (test.cycle && !due(test.gold.unlockedAt,now)) || test.gold.queue || test.archived) fail('Gold Challenge is not available. Reopen this test.');
       if (test.cycle && !validCycleHints(action.queue)) fail('Every Gold question needs a hint that does not reveal the answer.');
       if (!validSavedTest({...testSnapshot(test),stage:'gold',queue:action.queue},test.language) || !freshGoldQueue(test.queue,action.queue,!!test.cycle)) fail('Gold questions must be new and use exactly the same vocabulary.');
       next.gold={...test.gold,queue:clone(action.queue)}; break;
     }
     case 'delete': case 'queue': {
-      if (paused && (paused.testId || paused.id)===id) fail('Resume or discard this unfinished test before editing or deleting it.');
+      if (pending) fail('Resume or discard this unfinished test before editing or deleting it.');
       if (action.kind==='delete') next.deleted=true;
       else {
         if (!validSavedTest({...test,queue:action.queue},test.language)) fail('Invalid saved test.');

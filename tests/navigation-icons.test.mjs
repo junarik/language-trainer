@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
-test('legacy navigation icons are scoped to the app rail, not prompt module buttons', () => {
+test('legacy navigation icons are scoped to the app rail', () => {
   const css = read('src/styles.css');
   const selectors = [...css.matchAll(/^\s*([^{}\r\n]*nav button::before)\s*\{/gm)]
     .map(match => match[1].trim());

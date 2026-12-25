@@ -1,13 +1,10 @@
 // AI Training prompt templates. Section numbers follow their order automatically.
 // Request creation and JSON validation live in aiTraining.js.
-// Each fragment belongs to a reusable module; both the actual prompt and the
-// architecture reader use this composition, never separate instruction copies.
+// Compose shared instructions with the selected question and answer modules.
 import { examples } from './trainingOutputExamples.js';
 import { formatNumberedPrompt } from './numberedPrompt.js';
 import { QUESTION_TYPES, ANSWER_MECHANICS, TEXT_QUESTION_TYPES } from './trainingPromptModules.js';
 export { QUESTION_TYPES } from './trainingPromptModules.js';
-const fragment = (module, text) => ({ module, text });
-const base = text => fragment('base', text);
 
 // [ROLE & LANGUAGE]
 const ROLE_AND_LANGUAGE = 'You are a vocabulary exercise author.';
@@ -79,16 +76,15 @@ function answerRequirements(request, types) {
     ? 'Respect German noun capitalization and articles as required by the selected exercise.'
     : '';
   return [
-    base('Provide only the complete target word or expression in the grammatical form required by the question. Use expectedAnswer for this answer.'),
-    ...types.map(type => fragment(type, QUESTION_TYPES[type].answerRequirements)),
-    base(languageSpecific)
+    'Provide only the complete target word or expression in the grammatical form required by the question. Use expectedAnswer for this answer.',
+    ...types.map(type => QUESTION_TYPES[type].answerRequirements),
+    languageSpecific
   ];
 }
 
 // [OUTPUT FORMAT] -- shared rules plus the configuration-specific response example.
-const responseContract = text => fragment('response-contract', text);
 // Use synthetic vocabulary, never actual input IDs or words, in the example.
-export function trainingOutputExample(request, types = allowedTrainingQuestionTypes(request), mechanics = allowedTrainingAnswers(request)) {
+function trainingOutputExample(request, types, mechanics) {
   const visual = request.type === 'illustration';
   const german = request.language === 'de';
   const visualSamples = german ? [
@@ -122,12 +118,12 @@ export function trainingOutputExample(request, types = allowedTrainingQuestionTy
 function outputFormat(request, types, mechanics) {
   const example = trainingOutputExample(request, types, mechanics);
   return [
-    responseContract("Return a JSON array containing all exercises of the test. Represent each exercise as a separate JSON object. Do not include additional text or Markdown fences.\n\nGenerate one exercise per input word and copy its id to wordId.\n\nEvery exercise must contain:\n- wordId\n- answerMechanic\n- questionType\n- prompt\n- expectedAnswer\n- explanation\n\nInclude additional properties only when required by the selected question type or answer mechanic.\n\nDo not include any other properties."),
-    ...types.map(type => fragment(type, QUESTION_TYPES[type].outputRequirements)),
-    ...mechanics.map(mechanic => fragment(mechanic, ANSWER_MECHANICS[mechanic].outputRequirements)),
-    responseContract('Return the JSON directly as response text, not as a file.'),
-    responseContract("The following JSON shows examples of generated test exercises. Use the actual input data, not the example words or IDs:"),
-    responseContract(JSON.stringify(example, null, 2)),
+    "Return a JSON array containing all exercises of the test. Represent each exercise as a separate JSON object. Do not include additional text or Markdown fences.\n\nGenerate one exercise per input word and copy its id to wordId.\n\nEvery exercise must contain:\n- wordId\n- answerMechanic\n- questionType\n- prompt\n- expectedAnswer\n- explanation\n\nInclude additional properties only when required by the selected question type or answer mechanic.\n\nDo not include any other properties.",
+    ...types.map(type => QUESTION_TYPES[type].outputRequirements),
+    ...mechanics.map(mechanic => ANSWER_MECHANICS[mechanic].outputRequirements),
+    'Return the JSON directly as response text, not as a file.',
+    'The following JSON shows examples of generated test exercises. Use the actual input data, not the example words or IDs:',
+    JSON.stringify(example, null, 2),
   ];
 }
 
@@ -149,36 +145,30 @@ function promptInput(request, types) {
   };
 }
 
-// Composition order separates general instructions, input interpretation,
-// specialized generation instructions and output requirements. Owners are stable module IDs,
-// not section numbers, so modules can be reviewed independently of a recipe.
-export function exercisePromptSections(request) {
+export function buildAIPrompt(request, additionalSections = []) {
   const mixed = request.type === 'mixed';
   const types = allowedTrainingQuestionTypes(request);
   const mechanics = allowedTrainingAnswers(request);
-  return [
-    ['ROLE & LANGUAGE', [base(ROLE_AND_LANGUAGE)]],
-    ['WORD MEANING & USAGE', [base(WORD_MEANING_USAGE)]],
-    ['INPUT PROCESSING', [base(INPUT_PROCESSING)]],
-    ['WORD PROPERTIES', [base(WORD_PROPERTIES)]],
-    ['QUESTION TYPE SELECTION', [base('Randomly choose a question type for each word from the allowedQuestionTypes array in the JSON input. Put the selected question type in questionType.')]],
-    ['ANSWER TYPE SELECTION', [base(legacyAnswerConfig(request)
+  const sections = [
+    ['ROLE & LANGUAGE', [ROLE_AND_LANGUAGE]],
+    ['WORD MEANING & USAGE', [WORD_MEANING_USAGE]],
+    ['INPUT PROCESSING', [INPUT_PROCESSING]],
+    ['WORD PROPERTIES', [WORD_PROPERTIES]],
+    ['QUESTION TYPE SELECTION', ['Randomly choose a question type for each word from the allowedQuestionTypes array in the JSON input. Put the selected question type in questionType.']],
+    ['ANSWER TYPE SELECTION', [legacyAnswerConfig(request)
       ? 'Randomly choose an answer mechanic for each word from the allowedAnswers array in the input JSON.'
-      : 'Randomly choose an answer mechanic for each word from the allowedAnswers array in the input JSON. Apply any conditions of the selected answer mechanic.'),
-      base('Put the selected answer mechanic in answerMechanic.'),
-      base(request.words.some(word => word.mechanic !== undefined) ? 'Preserve any assigned words[].answerMechanic values in answerMechanic.' : '')]],
-    [`QUESTION TYPE — ${mixed ? 'MIXED QUESTION TYPES' : QUESTION_TYPES[request.type].title}`, types.map(type => fragment(type, QUESTION_TYPES[type].instructions))],
-    ['ANSWER MECHANICS', mechanics.map(mode => fragment(mode, (legacyAnswerConfig(request) && ANSWER_MECHANICS[mode].legacyInstructions) || ANSWER_MECHANICS[mode].instructions))],
-    ['QUESTION REQUIREMENTS', [base(QUESTION_REQUIREMENTS)]],
+      : 'Randomly choose an answer mechanic for each word from the allowedAnswers array in the input JSON. Apply any conditions of the selected answer mechanic.',
+      'Put the selected answer mechanic in answerMechanic.',
+      request.words.some(word => word.mechanic !== undefined) ? 'Preserve any assigned words[].answerMechanic values in answerMechanic.' : '']],
+    [`QUESTION TYPE — ${mixed ? 'MIXED QUESTION TYPES' : QUESTION_TYPES[request.type].title}`, types.map(type => QUESTION_TYPES[type].instructions)],
+    ['ANSWER MECHANICS', mechanics.map(mode => (legacyAnswerConfig(request) && ANSWER_MECHANICS[mode].legacyInstructions) || ANSWER_MECHANICS[mode].instructions)],
+    ['QUESTION REQUIREMENTS', [QUESTION_REQUIREMENTS]],
     ['ANSWER REQUIREMENTS', answerRequirements(request, types)],
     ['OUTPUT FORMAT', outputFormat(request, types, mechanics)],
-    ['INPUT DATA', [base(JSON.stringify(promptInput(request, types), null, 2))]]
-  ].map(([title, fragments]) => ({ title, fragments: fragments.filter(item => item.text) }));
-}
-
-export function buildAIPrompt(request, additionalSections = []) {
+    ['INPUT DATA', [JSON.stringify(promptInput(request, types), null, 2)]]
+  ];
   return formatNumberedPrompt([
-    ...exercisePromptSections(request).map(({ title, fragments }) => [title, fragments.map(item => item.text).join('\n\n')]),
+    ...sections.map(([title, paragraphs]) => [title, paragraphs.filter(Boolean).join('\n\n')]),
     ...additionalSections
   ]);
 }

@@ -78,19 +78,16 @@ These are proposed milestones, not a commitment to rewrite every subsystem.
 Optional translation and appearance adaptations are separate user-requested work,
 not prerequisites for every core patch.
 
-## 04B: shared UI pilot
+## 04B: shared UI controls
 
-`src/components/ui/` contains the first opt-in shared React controls. AI Prompts
-is the first migrated page; its reader and category picker use those controls.
-Each control owns its styles and exposes ordinary native element props. The
-page owns prompt selection, the reader owns reading/copying, and the existing
-services own prompt creation. No learning or storage behavior is moved here.
+`src/components/ui/` contains opt-in shared React controls. Each control owns
+its styles and exposes ordinary native element props. Feature services own
+learning behavior, persistence and [prompt construction](training-prompts.md).
 
 Feature styles are scoped to the feature root; shared controls use `lt-` classes
 rather than changing the default styling of every HTML button or card. This is
 class-based scoping, not CSS Modules or complete cascade isolation. Existing
-legacy styling remains in place for unmigrated consumers. The existing AI
-Prompts palette inheritance is preserved; new features can opt into `.lt-core-ui`
-when their alternative appearances are not yet adapted.
+legacy styling remains in place for unmigrated consumers. New features can opt
+into `.lt-core-ui` when their alternative appearances are not yet adapted.
 
 See [code-map.md](code-map.md) for a practical guide to finding and changing UI.

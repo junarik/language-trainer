@@ -16,7 +16,6 @@ export const navigationGroups = [
   ] },
   { label: 'Preferences', pages: [
     { id: 'lessonSettings', label: 'Lesson settings', placeholder: true },
-    { id: 'aiPrompts', label: 'AI Prompts' },
   ] },
 ];
 export const settingsPage = { id: 'settings', label: 'Settings' };

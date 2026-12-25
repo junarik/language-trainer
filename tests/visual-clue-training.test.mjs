@@ -8,7 +8,7 @@ import { validIllustrationSvg, svgIllustrationPhoto } from '../src/services/svgI
 import { generateVisualClue,validateVisualRequest,VISUAL_BATCH_SIZE } from '../server/chatgpt/visualClue.js';
 import { validTestQueue,planSavedAttempt } from '../src/services/savedAITests.js';
 import { newLibraryTest,validLibrary,editQuestion,migrateLibrary,goldRequest } from '../src/services/aiTestLibrary.js';
-import { validCheckpoint,makeHistoryRecord,writeCheckpoint,readCheckpoint } from '../src/services/aiSessionProgress.js';
+import { validCheckpoint,makeHistoryRecord,writeCheckpoint,readCheckpoints } from '../src/services/aiSessionProgress.js';
 import { validateBackup } from '../src/services/backup.js';
 import { questionPhotos } from '../src/services/questionTypes.js';
 import { persistPendingGeneration,readPendingGeneration } from '../src/services/generationManager.js';
@@ -90,7 +90,7 @@ test('generated SVG is stored as a validated image, replayed, edited and include
   const edited=editQuestion(test,0,{prompt:'Which word fits?',expectedAnswer:queue[0].term,alternatives:[],distractors:queue[0].q.distractors,note:'Updated feedback.'});
   assert.equal(edited[0].q.photo,photo);assert.equal(edited[0].q.prompt,'Which word fits?');
   const cp={version:1,id:'attempt-1',testId:id,language:'en',startedAt:date,durationMs:1000,originalQueue:queue,queue,answers:[],delaySeconds:0};
-  assert.ok(validCheckpoint(cp,'en'));const storage=memory();writeCheckpoint(storage,'en',cp);assert.deepEqual(readCheckpoint(storage,'en'),cp);
+  assert.ok(validCheckpoint(cp,'en'));const storage=memory();writeCheckpoint(storage,'en',cp);assert.deepEqual(readCheckpoints(storage,'en'),[cp]);
   const answers=queue.map(w=>({term:w.term,type:'photo',prompt:w.q.prompt,accepted:w.q.answers,answer:w.q.answers[0],ok:true,verdict:'exact',photos:questionPhotos(w.q)}));
   const record=makeHistoryRecord({...cp,answers},date);
   assert.equal(planSavedAttempt([],[],record,'en',[test]).unlocked,false);assert.equal(migrateLibrary([test],[record],'en')[0].gold,undefined);assert.throws(()=>goldRequest({...test,gold:{unlockedAt:date}},id));

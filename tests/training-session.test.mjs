@@ -5,6 +5,8 @@ import { navigationPageIds } from '../src/services/navigationPages.js';
 import * as savedAITests from '../src/services/savedAITests.js';
 import * as aiTestLibrary from '../src/services/aiTestLibrary.js';
 import * as aiSessionProgress from '../src/services/aiSessionProgress.js';
+import { nextMorning } from '../src/services/learningCycle.js';
+import { MEDAL_TYPES } from '../src/services/goldMastery.js';
 import { validateBackup } from '../src/services/backup.js';
 import { uiText, uiLocale, partOfSpeechOptions, displayExercisePrompt } from "../src/i18n/index.js";
 import { test } from 'node:test';
@@ -37,19 +39,21 @@ function runtime(language = 'de', settings = {}) {
     'testRound', 'testResult', 'sessionName', 'sessionResultTitle', 'restartTest', 'perfectBanner', 'delayPanel',
     'delayProgress', 'delayMessage', 'revealChoices', 'resultSaveStatus',
     'resultGoldAction', 'goldReward', 'goldRewardTitle', 'goldRewardCount', 'rewardDictionary', 'rewardMedal', 'rewardMedalFace', 'resultMeta', 'score', 'mistakes', 'retryMistakes', 'backToSetup', 'answerForm',
-    'skipAnswer', 'nextAnswer', 'stopTest', 'pauseTest', 'roundSaveStatus', 'storageWarning', 'trainingPausedAI', 'trainingPausedProgress', 'historyPausedAI', 'historyPausedProgress', 'dictionaryTag', 'dictionarySearch', 'learnedSort', 'learnedSearch'];
+    'skipAnswer', 'nextAnswer', 'stopTest', 'pauseTest', 'roundSaveStatus', 'storageWarning', 'dictionaryTag', 'dictionarySearch'];
   const nodes = new Map(sharedIds.map(id => [id, node()]));
-  for (const id of ['dictionaryTag', 'learnedSort']) nodes.get(id).options = [];
+  nodes.get('dictionaryTag').options = [];
   const stored = new Map(Object.entries(settings).map(([k, v]) => [k, JSON.stringify(v)]));
-  const events = [], calls = { questions: 0, history: 0, writes: 0, records: [], alerts: [], fail: false, library: undefined, libraryFail: false };
-  const context = vm.createContext({ uiText, uiLocale, displayExercisePrompt,
+  const events = [], calls = { questions: 0, writes: 0, records: [], alerts: [], fail: false, library: undefined, libraryFail: false };
+  const context = vm.createContext({ Date, uiText, uiLocale, displayExercisePrompt,
     $: id => nodes.get(id) || null, LANGUAGE: language, TYPES: getQuestionTypes(language === 'en'),
     window: { languageTrainerTestLibrary: {...aiTestLibrary, async mutateLibrary(db,language,paused,transform=x=>x) {
       if(calls.libraryFail) throw Error('library write failed');
       const history=JSON.parse(run('JSON.stringify(testHistory)'));
-      calls.library=JSON.parse(JSON.stringify(transform(aiTestLibrary.migrateLibrary(calls.library,history,language,paused))));
+      const migrated = aiTestLibrary.migrateLibrary(calls.library, history, language, paused);
+      const upgraded = aiTestLibrary.upgradeLearningCycles(migrated, paused);
+      calls.library = JSON.parse(JSON.stringify(transform(upgraded)));
       return {library:calls.library,history};
-    }}, languageTrainerMistakes: mistakeReview, languageTrainerPageIds: navigationPageIds, languageTrainerAIProgress: aiSessionProgress, languageTrainerSavedTests: {...savedAITests, async commitSavedAttempt(db,record,language) {
+    }}, languageTrainerMistakes: mistakeReview, languageTrainerMedals: MEDAL_TYPES, languageTrainerPageIds: navigationPageIds, languageTrainerAIProgress: aiSessionProgress, languageTrainerSavedTests: {...savedAITests, async commitSavedAttempt(db,record,language) {
       calls.writes++; if (calls.fail) throw new Error('write failed');
       const history = JSON.parse(run('JSON.stringify(testHistory)')), words = JSON.parse(run('JSON.stringify(words)'));
       const {recordToWrite, libraryToWrite, ...result} = savedAITests.planSavedAttempt(history,words,record,language,calls.library);
@@ -57,10 +61,13 @@ function runtime(language = 'de', settings = {}) {
       if (recordToWrite) calls.records.push(JSON.parse(JSON.stringify(recordToWrite)));
       return result;
     }}, languageTrainerAI: { makeAIQueue }, dispatchEvent: event => events.push(event.detail) },
-    CustomEvent: class { constructor(type, { detail }) { this.type = type; this.detail = detail; } },
-    localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value), removeItem: key => stored.delete(key) },
+    CustomEvent: class { constructor(type, { detail } = {}) { this.type = type; this.detail = detail; } },
+    localStorage: { getItem: key => stored.get(key) ?? null, setItem(key, value) {
+      if (calls.checkpointFail) throw new Error('storage is full');
+      stored.set(key, value);
+    }, removeItem: key => stored.delete(key) },
     performance: { now: () => 100 }, languageKey: key => key, confirm: () => true,
-    renderDaily() {}, renderHistory() { calls.history++; }, render() {},
+    renderDaily() {}, render() {},
     normalizeHiddenTypes: ids => Array.isArray(ids) ? ids : [],
     primeCelebrationAudio() {}, playCelebration() {}, showPerfect() {}, dateText: String, durationText: String, accuracy: String,
     showQuestion() { calls.questions++; }, cancelDelay() { nodes.get('delayPanel').hidden = true; },
@@ -78,7 +85,7 @@ function runtime(language = 'de', settings = {}) {
     section('function showTab (', 'const DIFFICULTY_SETTINGS'),
     section('const DIFFICULTY_SETTINGS', 'function shuffled ('),
     section('function snapshotAIRound (', 'let delayTimer'),
-    section('async function finish (', '// Analytics are derived'),
+    section('async function finish (', 'const WORKSPACE_KEY'),
     section('const WORKSPACE_KEY', 'let switchingLanguage = false'),
     section('async function refreshDictionaryWords ()', 'function durationText ('),
     section('// Library persistence is separate from attempts;', '// Full backup import bridge:'),
@@ -106,10 +113,6 @@ for (const language of ['de', 'en']) {
       assert.equal(run('queue.length'), 2);
       assert.equal(run('roundDelaySeconds'), 0);
       assert.throws(() => run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`));
-      run("showTab('history')");
-      assert.equal(nodes.get('trainingSession').hidden, true);
-      run("showTab('aiTraining')");
-      assert.equal(nodes.get('trainingSession').hidden, false);
       // A completed AI round is persisted, including yellow verdicts.
       run("correct = 1; roundAnswers = [{term:queue[0].term,type:'definition',prompt:queue[0].q.prompt,answer:'alternative',accepted:queue[0].q.answers,ok:true,verdict:'alternative'}]");
       await run('finish()');
@@ -174,48 +177,36 @@ test('only AI Training can start a session; obsolete setup files and controls ar
   assert.doesNotMatch(source, /\$\('(?:testSetup|testWordCount|startTest|typeFilters|tagFilters)'\)/);
 });
 
-test('previously saved history remains available to vocabulary statistics', () => {
-  const history = [{ id: 'legacy', finishedAt: '2026-01-02T10:00:00Z', answers: [
-    { term: 'alpha', ok: true }, { term: 'alpha', ok: false }, { term: 'beta', ok: true }
-  ] }];
-  const original = JSON.stringify(history);
-  const ctx = vm.createContext({ savedTests:savedAITests, uiText, uiLocale,  testHistory: history, words: [{ term: 'alpha', tags: ['old-tag'] }], normalize: s => s.trim() });
-  vm.runInContext(section('function learningData ()', 'function renderLearnedList ('), ctx);
-  const result = JSON.parse(JSON.stringify(vm.runInContext('learningData()', ctx)));
-  assert.deepEqual(result.items.map(({term, total, right, tags}) => ({term, total, right, tags})), [
-    {term:'alpha', total:2, right:1, tags:['old-tag']}, {term:'beta', total:1, right:1, tags:[]}
-  ]);
-  assert.equal(JSON.stringify(history), original);
-});
-
 for (const language of ['de', 'en']) {
-  test(`remaining settings tabs in ${language} preserve an active AI session`, () => {
+  test(`leaving an AI session in ${language} saves it and opens the destination tab`, () => {
     const { run, nodes, events } = runtime(language);
     const { request, raw } = fixture(language);
     run(`startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
-    for (const tab of ['settings', 'dashboard', 'aiLessons', 'myTests', 'reviewMistakes', 'lessonSettings', 'aiPrompts']) {
+    for (const tab of ['settings', 'dashboard', 'aiLessons', 'myTests', 'reviewMistakes', 'lessonSettings']) {
       run(`showTab('${tab}')`);
       assert.equal(run('currentTab()'), tab);
       assert.equal(events.at(-1), tab);
       for (const id of [...navigationPageIds, 'trainingSession']) {
         assert.equal(nodes.get(id).hidden, id !== tab, id);
       }
-      assert.equal(run('queue.length'), 2);
-      assert.ok(run('aiSession'));
+      assert.equal(run('pausedRounds[0].queue.length'), 2);
+      assert.equal(run('aiSession'), null);
     }
     // A legacy link to the retired settings page returns to AI Training.
     run("showTab('trainingSettings')");
     assert.equal(run('currentTab()'), 'aiTraining');
-    assert.equal(nodes.get('trainingSession').hidden, false);
+    assert.equal(nodes.get('trainingSession').hidden, true);
     assert.equal(nodes.has('trainingSettings'), false);
     assert.equal(nodes.get('settings').hidden, true);
+    run("showTab('aiPrompts')");
+    assert.equal(run('currentTab()'), 'dictionary');
   });
 }
 
 function recordAnswer(run, verdict) {
   run(`{
     const w = queue[roundAnswers.length];
-    const answer = {term:w.term,type:'definition',prompt:w.q.prompt,answer:${JSON.stringify(verdict === 'wrong' ? 'wrong' : 'alternative')},accepted:w.q.answers,ok:${verdict !== 'wrong'},verdict:${JSON.stringify(verdict)}};
+    const answer = {term:w.term,type:w.q.type,prompt:w.q.prompt,answer:${verdict === 'exact' ? 'w.q.answers[0]' : JSON.stringify(verdict)},accepted:w.q.answers,ok:${verdict !== 'wrong'},verdict:${JSON.stringify(verdict)}};
     roundAnswers.push(answer);
     if (answer.ok) correct++; else errors.push({...w, answer:answer.answer});
     checked=true;
@@ -238,18 +229,15 @@ for (const language of ['de', 'en']) {
       assert.equal(first.run('pauseAIRound()'), true);
       assert.equal(first.calls.writes, 0);
       assert.equal(first.nodes.get('trainingSession').hidden, true);
-      assert.equal(first.nodes.get('trainingPausedAI').hidden, false);
-      assert.equal(first.nodes.get('trainingPausedProgress').textContent, '1 of 2 questions answered');
-      assert.throws(() => first.run(start), /unfinished test/);
+      assert.equal(first.run('currentTab()'), 'myTests');
       const second = reloadFrom(first, language);
       second.run('loadPausedAI()');
-      assert.equal(second.nodes.get('historyPausedAI').hidden, false);
-      await second.run('resumeAIRound()');
+      await second.run(`resumeAIRound(${JSON.stringify(id)})`);
       assert.equal(second.run('index'), 1);
       assert.equal(second.run('attemptId'), id);
       assert.equal(second.run('correct'), 1);
       assert.equal(second.run('roundAnswers[0].verdict'), 'alternative');
-      assert.equal(second.nodes.get('trainingPausedAI').hidden, true);
+      assert.equal(second.run('pausedRounds.length'), 0);
       recordAnswer(second.run, 'wrong');
       await second.run('finish()');
       const [saved] = second.calls.records;
@@ -278,7 +266,7 @@ test('all answers saved before exiting: resume commits once without re-answering
   first.run('pauseAIRound()');
   const next = reloadFrom(first, 'en');
   next.run('loadPausedAI()');
-  await next.run('resumeAIRound()');
+  await next.run('resumeAIRound(pausedRounds[0]?.id)');
   assert.equal(next.calls.questions, 0);
   assert.equal(next.calls.writes, 1);
   assert.equal(next.nodes.get('testResult').hidden, false);
@@ -310,9 +298,9 @@ test('paused attempts are isolated by study language and can be discarded withou
   german.run('pauseAIRound()');
   const english = reloadFrom(german, 'en');
   english.run('loadPausedAI()');
-  assert.equal(english.run('pausedAI'), null);
-  german.run('discardPausedAI()');
-  assert.equal(german.run('pausedAI'), null);
+  assert.equal(english.run('pausedRounds.length'), 0);
+  german.run('discardPausedAI(pausedRounds[0]?.id)');
+  assert.equal(german.run('pausedRounds.length'), 0);
   assert.equal(german.calls.writes, 0);
   assert.equal(german.stored.has('language-trainer-ai-checkpoint-v1'), false);
 });
@@ -326,7 +314,7 @@ test('committed history takes priority over a lingering checkpoint after reload'
   await r.run('finish()');
   next.run(`testHistory = ${JSON.stringify(r.calls.records)}`);
   next.run('loadPausedAI()');
-  assert.equal(next.run('pausedAI'), null);
+  assert.equal(next.run('pausedRounds.length'), 0);
   assert.equal(next.stored.has('language-trainer-ai-checkpoint-v1-en'), false);
 });
 
@@ -337,14 +325,10 @@ test('new AI history contributes to daily statistics without changing dictionary
   recordAnswer(r.run,'exact'); recordAnswer(r.run,'wrong');
   await r.run('finish()');
   const history = r.calls.records;
-  const dictionary = [{term:'unrelated',tags:[]}];
-  const ctx = vm.createContext({ savedTests:savedAITests, testHistory:history, words:dictionary, normalize: s => s.trim() });
-  vm.runInContext(section('function learningData ()', 'function renderLearnedList ('), ctx);
   const streak = summarizeStreak([history], new Date(history[0].finishedAt));
   assert.equal(streak.length,1);
   assert.equal(streak.days.at(-1).tests,1);
-  assert.equal(vm.runInContext('learningData().items.length',ctx),2);
-  assert.deepEqual(dictionary,[{term:'unrelated',tags:[]}]);
+  assert.equal(r.run('words.length'),0);
 });
 
 for (const language of ['de','en']) {
@@ -358,16 +342,16 @@ for (const language of ['de','en']) {
     assert.equal(original.fullAttempt,true);
     assert.equal(original.savedTest.queue.length,2);
     assert.equal(first.run('words.length'),0);
-    const second = reloadFrom(first,language);
+    const second = libraryBridgeRuntime(language);
     second.run(`testHistory = ${JSON.stringify([original])}`);
-    assert.equal(second.run(`retakeSavedTest(${JSON.stringify(original.id)})`),true);
+    assert.equal(await second.run(`window.languageTrainer.practiceLibraryTest(${JSON.stringify(original.savedTest.id)})`),true);
     assert.notEqual(second.run('attemptId'),original.id);
     assert.equal(second.run('aiSession.testId'),original.savedTest.id);
     assert.deepEqual(JSON.parse(second.run('JSON.stringify(queue)')),original.savedTest.queue);
     assert.equal(second.run('correct'),0);
     recordAnswer(second.run,'exact');
     second.run('pauseAIRound()');
-    await second.run('resumeAIRound()');
+    await second.run('resumeAIRound(pausedRounds[0]?.id)');
     assert.equal(second.run('aiSession.testId'),original.savedTest.id);
     recordAnswer(second.run,'exact');
     assert.equal(await second.run('finish()'),true);
@@ -382,14 +366,14 @@ for (const language of ['de','en']) {
 }
 
 test('ended-early attempt retains every original question, but does not count as a completed mastery attempt', async () => {
-  const r = runtime('en');
+  const r = libraryBridgeRuntime('en');
   const {request,raw}=fixture('en');
-  r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
+  await r.run(`window.languageTrainer.startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
   recordAnswer(r.run,'exact'); await r.run('finish()');
   assert.equal(r.calls.records[0].answered,1);
   assert.equal(r.calls.records[0].savedTest.queue.length,2);
   r.nodes.get('backToSetup').click();
-  assert.equal(r.run(`retakeSavedTest(${JSON.stringify(r.calls.records[0].id)})`),true);
+  assert.equal(await r.run(`window.languageTrainer.practiceLibraryTest(${JSON.stringify(r.calls.records[0].savedTest.id)})`),true);
   recordAnswer(r.run,'exact'); recordAnswer(r.run,'exact'); await r.run('finish()');
   assert.equal(r.run('words.length'),0);
   r.nodes.get('restartTest').click();
@@ -421,19 +405,6 @@ test('a yellow alternative is not mastery, even if the existing history accuracy
   assert.equal(r.run('words.length'),0);
 });
 
-test('retake is blocked while another test is paused and old records cannot be replayed', async () => {
-  const r=runtime('de'); const {request,raw}=fixture('de');
-  r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
-  recordAnswer(r.run,'exact'); await r.run('finish()');
-  r.nodes.get('backToSetup').click();
-  r.run('testHistory.push({id:"legacy",mode:"ai-training"})');
-  assert.equal(r.run('retakeSavedTest("legacy")'),false);
-  r.run(`startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
-  r.run('pauseAIRound()');
-  assert.equal(r.run(`retakeSavedTest(${JSON.stringify(r.calls.records[0].id)})`),false);
-  assert.ok(r.run('pausedAI'));
-});
-
 for (const language of ['de','en']) {
   test(`mistake review preserves original attempt across pause, reload and repeated rounds (${language})`, async () => {
     const r=runtime(language); const {request,raw}=fixture(language);
@@ -446,7 +417,7 @@ for (const language of ['de','en']) {
     r.run('pauseAIRound()');
     const resumed=reloadFrom(r,language);
     resumed.run(`testHistory = ${JSON.stringify([original])}`);
-    resumed.run('loadPausedAI()'); await resumed.run('resumeAIRound()');
+    resumed.run('loadPausedAI()'); await resumed.run('resumeAIRound(pausedRounds[0]?.id)');
     assert.equal(resumed.run('aiSession.reviewParentId'),original.id);
     recordAnswer(resumed.run,'wrong');
     await resumed.run('finish()');
@@ -477,11 +448,8 @@ test('legacy review rows are excluded from statistics and preserved with their o
   const history=[original,review];
   assert.deepEqual(history.filter(savedAITests.isHistoryAttempt),[original]);
   assert.deepEqual(savedAITests.reviewRoundsFor(original,history,'en'),[review]);
-  const ctx=vm.createContext({savedTests:savedAITests,testHistory:history,words:[],normalize:s=>s.trim()});
-  vm.runInContext(section('function learningData ()','function renderLearnedList ('),ctx);
   const streak = summarizeStreak([history], new Date(original.finishedAt));
   assert.equal(streak.days.at(-1).tests,1);
-  assert.equal(vm.runInContext('learningData().items.reduce((sum,w)=>sum+w.total,0)',ctx),2);
 });
 
 test('review write failure retains progress and committed review checkpoint cannot replay twice', async () => {
@@ -501,28 +469,12 @@ test('review write failure retains progress and committed review checkpoint cann
   assert.equal(r.run('testHistory[0].reviewRounds.length'),1);
   savedCheckpoint.run(`testHistory = ${r.run('JSON.stringify(testHistory)')}`);
   savedCheckpoint.run('loadPausedAI()');
-  assert.equal(savedCheckpoint.run('pausedAI'),null);
+  assert.equal(savedCheckpoint.run('pausedRounds.length'), 0);
   assert.equal(savedCheckpoint.stored.has('language-trainer-ai-checkpoint-v1-en'),false);
   assert.equal(savedCheckpoint.calls.writes,0);
 });
 
 
-test('new AI generation persists exactly one library test before launching a round', async()=>{
-  const r=runtime('en'); const {request,raw}=fixture('en');
-  await r.run(`startLibraryAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
-  assert.equal(r.calls.library.length,1);assert.equal(r.run('testHistory.length'),0);
-  assert.equal(r.run('aiSession.testId'),r.calls.library[0].id);assert.equal(r.run('aiSession.revision'),1);
-  recordAnswer(r.run,'wrong');recordAnswer(r.run,'exact');await r.run('finish()');
-  r.nodes.get('backToSetup').click();
-  assert.equal(r.calls.records[0].savedTest.revision,1);
-  await r.run(`reviewLibraryMistakes(${JSON.stringify(r.calls.library[0].id)})`);
-  assert.equal(r.run('queue.length'),1);assert.equal(r.run('fullAttempt'),false);
-  recordAnswer(r.run,'exact');await r.run('finish()');
-  assert.equal(r.run('testHistory.length'),1);assert.equal(r.run('testHistory[0].reviewRounds.length'),1);
-  r.nodes.get('backToSetup').click();
-  await r.run(`practiceLibraryTest(${JSON.stringify(r.calls.library[0].id)})`);
-  assert.equal(r.run('queue.length'),2);assert.equal(r.run('fullAttempt'),true);assert.equal(r.calls.library.length,1);
-});
 test('library write failure does not start a test or lose the original generated request',async()=>{
   const r=runtime('en');const {request,raw}=fixture('en');r.calls.libraryFail=true;
   await assert.rejects(r.run(`startLibraryAI(${JSON.stringify(request)},${JSON.stringify(raw)})`),/library write failed/);
@@ -537,6 +489,52 @@ function libraryBridgeRuntime(language) {
   r.run(readFileSync(new URL('../public/legacy/main.js', import.meta.url), 'utf8'));
   return r;
 }
+test('navigation saves separate rounds and the public bridge resumes only the selected My Tests card', async () => {
+  const r = libraryBridgeRuntime('en');
+  const {request, raw} = fixture('en');
+  const bridge = 'window.languageTrainer';
+  const start = `${bridge}.startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`;
+  await r.run(start);
+  const first = r.run('aiSession.testId');
+  recordAnswer(r.run, 'alternative');
+  r.run(`${bridge}.showTab('dictionary')`);
+  await r.run(start);
+  const second = r.run('aiSession.testId');
+  assert.notEqual(first, second);
+  r.run(`${bridge}.showTab('history')`);
+  assert.equal(r.run('aiSession'), null);
+  assert.equal(r.calls.records.length, 0);
+
+  const {items} = await r.run(`${bridge}.readTestLibrary()`);
+  const firstRound = items.find(item => item.test.id === first).pausedRound;
+  const secondRound = items.find(item => item.test.id === second).pausedRound;
+  assert.equal(firstRound.answered, 1);
+  assert.equal(secondRound.answered, 0);
+  const resume = `${bridge}.resumeAI(${JSON.stringify(firstRound.id)})`;
+  assert.equal(await r.run(resume), false);
+  r.run(`${bridge}.showTab('myTests')`);
+  assert.equal(await r.run(resume), true);
+  assert.equal(r.run('index'), 1);
+  assert.equal(r.run('roundAnswers[0].verdict'), 'alternative');
+  recordAnswer(r.run, 'exact');
+  await r.run('finish()');
+  r.run(`${bridge}.showTab('myTests')`);
+  const updated = (await r.run(`${bridge}.readTestLibrary()`)).items;
+  assert.equal(updated.find(item => item.test.id === first).pausedRound, null);
+  assert.equal(updated.find(item => item.test.id === second).pausedRound.id, secondRound.id);
+});
+
+test('navigation leaves an active round open when its checkpoint cannot be saved', async () => {
+  const r = libraryBridgeRuntime('en');
+  const {request, raw} = fixture('en');
+  await r.run(`window.languageTrainer.startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
+  r.calls.checkpointFail = true;
+  assert.equal(r.run("window.languageTrainer.showTab('dictionary')"), false);
+  assert.equal(r.run('currentTab()'), 'aiTraining');
+  assert.equal(r.nodes.get('trainingSession').hidden, false);
+  assert.match(r.nodes.get('roundSaveStatus').textContent, /Could not save your progress/);
+});
+
 test('detached result is saved once without navigating or replacing an active round', async () => {
   const r = libraryBridgeRuntime('en'); const {request,raw} = fixture('en');
   const args = `${JSON.stringify(request)},${JSON.stringify(raw)}`;
@@ -564,6 +562,7 @@ for (const language of ['en', 'de']) {
     assert.equal(empty.items.length, 0);
     await r.run(`${bridge}.startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
     assert.equal(r.calls.library.length, 1);
+    assert.equal(r.run('testHistory.length'), 0);
     const id = r.calls.library[0].id;
     assert.equal(r.run('aiSession.testId'), id);
     assert.equal(r.run('aiSession.revision'), 1);
@@ -573,6 +572,7 @@ for (const language of ['en', 'de']) {
     const saved = await r.run(`${bridge}.readTestLibrary()`);
     assert.equal(saved.items.length, 1);
     assert.equal(saved.items[0].attempts.length, 1);
+    assert.equal(saved.items[0].attempts[0].savedTest.revision, 1);
     assert.equal(saved.items[0].canReview, true);
     const action = {kind: 'metadata', title: 'Renamed test', tags: ['B2']};
     const changed = await r.run(`${bridge}.changeLibraryTest(${JSON.stringify(id)}, 1, ${JSON.stringify(action)})`);
@@ -584,46 +584,19 @@ for (const language of ['en', 'de']) {
     recordAnswer(r.run, 'exact'); await r.run('finish()');
     r.nodes.get('backToSetup').click();
     assert.equal(r.run('testHistory.length'), 1);
+    assert.equal(r.run('testHistory[0].reviewRounds.length'), 1);
     await r.run(`${bridge}.practiceLibraryTest(${JSON.stringify(id)})`);
     assert.equal(r.run('queue.length'), 2);
     assert.equal(r.run('fullAttempt'), true);
     assert.equal(r.run('aiSession.testId'), id);
     recordAnswer(r.run, 'exact'); recordAnswer(r.run, 'exact'); await r.run('finish()');
     r.nodes.get('backToSetup').click();
-    const mastered = await r.run(`${bridge}.readTestLibrary()`);
-    assert.equal(mastered.items.length, 1);
-    assert.equal(mastered.items[0].attempts.length, 2);
-    assert.equal(mastered.items[0].test.deleted, false);
-    assert.ok(mastered.items[0].test.gold);
-    assert.equal(r.run('words.length'),0);
-    const savedTest=mastered.items[0].test;
-    const goldQueue=savedTest.queue.map(w=>({...w,q:{...w.q,type:'gap',prompt:'A new sentence with ___.'}}));
-    const ready=await r.run(`${bridge}.changeLibraryTest(${JSON.stringify(id)}, ${savedTest.change}, ${JSON.stringify({kind:'gold-queue',queue:goldQueue})})`);
-    assert.equal(ready.items.length,1);
-    await r.run(`${bridge}.practiceLibraryTest(${JSON.stringify(id)}, 'gold')`);
-    assert.equal(r.run('aiSession.stage'),'gold');
-    assert.equal(r.run('aiSession.testId'),id);
-    recordAnswer(r.run,'exact');
-    assert.equal(r.run('pauseAIRound()'),true);
-    await r.run('resumeAIRound()');
-    assert.equal(r.run('aiSession.stage'),'gold');
-    recordAnswer(r.run,'exact'); await r.run('finish()');
-    assert.equal(r.run('words.length'),2);
-    assert.equal(r.run('testHistory.at(-1).savedTest.stage'),'gold');
-    assert.equal(r.nodes.get('goldReward').hidden,false);
-    assert.equal(r.nodes.get('restartTest').hidden,true);
-    assert.equal(r.nodes.get('retryMistakes').hidden,true);
-    r.nodes.get('restartTest').click();
-    assert.equal(r.run('startedAt'),null);
-    r.nodes.get('backToSetup').click();
-    assert.equal(r.run('selectedTab'),'myTests');
-    const earned=await r.run(`${bridge}.readTestLibrary()`);
-    assert.equal(earned.items.length,0);assert.equal(r.run('testHistory.length'),3);
-    assert.equal(r.run('testLibrary[0].deleted'),true);assert.equal(r.run('testLibrary[0].queue'),undefined);
-    assert.equal(r.run('retakeSavedTest(testHistory[0].id)'),false);
-    assert.equal(r.run('retakeSavedTest(testHistory.at(-1).id)'),false);
-    await assert.rejects(r.run(`${bridge}.practiceLibraryTest(${JSON.stringify(id)}, 'gold')`),/changed/);
-    assert.ok(JSON.parse(r.run('JSON.stringify(words)')).every(w=>w.medals[0].kind==='standard' && w.questions.length===0));
+    const recognized = await r.run(`${bridge}.readTestLibrary()`);
+    assert.equal(recognized.items.length, 1);
+    assert.equal(recognized.items[0].attempts.length, 2);
+    assert.ok(recognized.items[0].test.cycle.recallAt);
+    assert.equal(recognized.items[0].test.gold, undefined);
+    assert.equal(r.run('words.length'), 0);
   });
 }
 
@@ -644,9 +617,11 @@ for (const language of ['en','de']) {
     assert.equal(r.nodes.get('trainingSession').hidden,false);
     assert.equal(r.nodes.get('sessionName').textContent,'Review Mistakes');
     recordAnswer(r.run,'exact'); r.run('pauseAIRound()');
-    assert.equal(r.run('currentTab()'),'reviewMistakes');
+    assert.equal(r.run('currentTab()'),'myTests');
     assert.equal((await r.run(`${bridge}.readMistakeReview()`)).items.length,1);
-    await r.run(`${bridge}.resumeAI()`);
+    const [review] = (await r.run(`${bridge}.readTestLibrary()`)).standaloneRounds;
+    assert.equal(review.globalReview, true);
+    await r.run(`${bridge}.resumeAI(${JSON.stringify(review.id)})`);
     recordAnswer(r.run,'wrong'); await r.run('finish()');
     assert.equal(r.run('testHistory.filter(savedTests.isHistoryAttempt).length'),1);
     assert.equal(r.run('words.length'),0);
@@ -673,11 +648,11 @@ test('leaving a completed result for History or My Tests releases the session fo
   recordAnswer(r.run,'wrong');recordAnswer(r.run,'exact');await r.run('finish()');
   r.run("showTab('history')");
   assert.equal(r.run('aiSession'),null);
-  assert.equal(r.run(`retakeSavedTest(${JSON.stringify(r.calls.records[0].id)})`),true);
+  const id=r.calls.library[0].id;
+  assert.equal(await r.run(`window.languageTrainer.practiceLibraryTest(${JSON.stringify(id)})`),true);
   recordAnswer(r.run,'wrong');recordAnswer(r.run,'exact');await r.run('finish()');
   r.run("showTab('myTests')");
   assert.equal(r.run('aiSession'),null);
-  const id=r.calls.library[0].id;
   await r.run(`reviewLibraryMistakes(${JSON.stringify(id)})`);
   assert.equal(r.run('queue.length'),1);
   recordAnswer(r.run,'exact');await r.run('finish()');
@@ -688,23 +663,66 @@ test('leaving a completed result for History or My Tests releases the session fo
   assert.equal(data.items.length,1);
 });
 
-test('a stale checkpoint cannot revive a Gold-completed test', async()=>{
-  const r=libraryBridgeRuntime('en'); const {request,raw}=fixture('en');
-  const bridge='window.languageTrainer';
-  await r.run(`${bridge}.startAI(${JSON.stringify(request)},${JSON.stringify(raw)})`);
-  const id=r.run('aiSession.testId');
-  recordAnswer(r.run,'exact');recordAnswer(r.run,'exact');await r.run('finish()');
+test('the public bridge completes the learning cycle and drops stale Gold checkpoints', async t => {
+  const firstDay = new Date(2026, 11, 21, 19).toISOString();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(firstDay) });
+  const r = libraryBridgeRuntime('en');
+  const {request, raw} = fixture('en');
+  const bridge = 'window.languageTrainer';
+  const readTest = async () => (await r.run(`${bridge}.readTestLibrary()`)).items[0].test;
+  const finishPerfectly = async () => {
+    recordAnswer(r.run, 'exact');
+    recordAnswer(r.run, 'exact');
+    await r.run('finish()');
+    r.nodes.get('backToSetup').click();
+  };
+
+  await r.run(`${bridge}.startAI(${JSON.stringify(request)}, ${JSON.stringify(raw)})`);
+  const id = JSON.stringify(r.run('aiSession.testId'));
+  await finishPerfectly();
+
+  const recallAt = nextMorning(firstDay);
+  assert.equal((await readTest()).cycle.recallAt, recallAt);
+  assert.equal(await r.run(`${bridge}.practiceLibraryTest(${id})`), false);
+  t.mock.timers.setTime(Date.parse(recallAt));
+  assert.equal(await r.run(`${bridge}.practiceLibraryTest(${id})`), true);
+  assert.equal(r.run('aiSession.stage'), 'recall');
+  assert.equal(r.run("queue.every(word => word.q.autoMechanic === 'typed')"), true);
+  await finishPerfectly();
+
+  const test = await readTest();
+  const goldAt = nextMorning(recallAt);
+  assert.equal(test.gold.unlockedAt, goldAt);
+  await assert.rejects(r.run(`${bridge}.practiceLibraryTest(${id}, 'gold')`), /not available yet/);
+  t.mock.timers.setTime(Date.parse(goldAt));
+  const queue = aiTestLibrary.recallSnapshot(test).queue.map(word => ({
+    ...word, q: {...word.q, type: 'gap', prompt: 'A new sentence with ___.', hint: 'Think of the original definition.'}
+  }));
+  const action = JSON.stringify({kind: 'gold-queue', queue});
+  await r.run(`${bridge}.changeLibraryTest(${id}, ${test.change}, ${action})`);
+  assert.equal(await r.run(`${bridge}.practiceLibraryTest(${id}, 'gold')`), true);
+  assert.equal(r.run('aiSession.stage'), 'gold');
+  recordAnswer(r.run, 'exact');
+  assert.equal(r.run('pauseAIRound()'), true);
+  const stale = r.run('JSON.stringify(pausedRounds[0])');
+  await r.run(`${bridge}.resumeAI(${JSON.stringify(JSON.parse(stale).id)})`);
+  assert.equal(r.run('aiSession.stage'), 'gold');
+  recordAnswer(r.run, 'exact');
+  await r.run('finish()');
+  assert.equal(r.nodes.get('goldReward').hidden, false);
+  assert.equal(r.nodes.get('restartTest').hidden, true);
+  assert.equal(r.nodes.get('retryMistakes').hidden, true);
   r.nodes.get('backToSetup').click();
-  const {test}= (await r.run(`${bridge}.readTestLibrary()`)).items[0];
-  const queue=test.queue.map(w=>({...w,q:{...w.q,type:'gap',prompt:'A fresh ___.'}}));
-  await r.run(`${bridge}.changeLibraryTest(${JSON.stringify(id)},${test.change},${JSON.stringify({kind:'gold-queue',queue})})`);
-  await r.run(`${bridge}.practiceLibraryTest(${JSON.stringify(id)},'gold')`);
-  recordAnswer(r.run,'exact');assert.equal(r.run('pauseAIRound()'),true);
-  const stale=JSON.parse(r.run('JSON.stringify(pausedAI)'));
-  await r.run('resumeAIRound()');recordAnswer(r.run,'exact');await r.run('finish()');
-  r.nodes.get('backToSetup').click();
-  r.run(`pausedAI=${JSON.stringify(stale)}`);
-  const result=await r.run(`${bridge}.readTestLibrary()`);
-  assert.equal(result.items.length,0);assert.equal(result.paused,null);
-  assert.equal(r.run('pausedAI'),null);
+
+  r.stored.set('language-trainer-ai-checkpoint-v1-en', stale);
+  const result = await r.run(`${bridge}.readTestLibrary()`);
+  assert.equal(result.items.length, 0);
+  assert.equal(result.standaloneRounds.length, 0);
+  assert.equal(r.run('testLibrary[0].queue'), undefined);
+  assert.equal(r.run('testHistory.length'), 3);
+  assert.equal(r.run('testHistory.at(-1).savedTest.stage'), 'gold');
+  await assert.rejects(r.run(`${bridge}.practiceLibraryTest(${id}, 'gold')`), /changed/);
+  const words = JSON.parse(r.run('JSON.stringify(words)'));
+  assert.equal(words.length, 2);
+  assert.ok(words.every(word => word.medals[0].kind === 'standard' && word.questions.length === 0));
 });

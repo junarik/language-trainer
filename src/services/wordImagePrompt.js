@@ -28,7 +28,7 @@ export const WORD_IMAGE_ISSUES = Object.freeze({
   }
 });
 
-// Shared text for the server image request and the read-only prompt explorer.
+// Instructions for the server's vocabulary extraction request.
 export function buildWordImagePrompt(language) {
   if (!['de', 'en'].includes(language)) throw new RangeError('Unsupported study language');
   const target = language === 'de' ? 'German' : 'English';

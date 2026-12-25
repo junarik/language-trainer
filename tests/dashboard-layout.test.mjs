@@ -11,29 +11,53 @@ const legacy = read('public/legacy/script.js').replace(/\r\n/g, '\n');
 const session = read('src/components/TrainingSession.jsx');
 const css = read('src/dashboard.css');
 
+test('each learning stage has a floating tooltip even while the stage is locked', () => {
+  const page = read('src/pages/MyTests.jsx');
+  const stages = page.slice(page.indexOf('function StageInfo('), page.indexOf('function practiceLabel('));
+  for (const [label, purpose] of [
+    ['Recognition Test', 'recognizing the target words'],
+    ['Recall Test', 'from memory'],
+    ['Golden Test', 'earn a medal for each word']
+  ]) {
+    assert.match(stages, new RegExp(`label: '${label}'[^\\n]*\\n\\s+description: '[^']*${purpose}`));
+  }
+  const control = stages.match(/<Button ref=\{trigger\} size="small" className="cycle-stage-info"[\s\S]*?<\/Button>/)?.[0];
+  assert.ok(control);
+  assert.match(control, /aria-label=\{uiText\('About \{0\}', uiText\(label\)\)\}/);
+  assert.match(control, /aria-describedby=\{id\}/);
+  assert.match(control, /onPointerEnter=/);
+  assert.match(control, /onFocus=/);
+  assert.match(control, /onClick=/);
+  assert.doesNotMatch(control, /disabled=/);
+  assert.match(stages, /createPortal\([\s\S]*?role="tooltip"[\s\S]*?document\.body/);
+  assert.match(stages, /event.key === 'Escape'/);
+  assert.match(stages, /<StageInfo label=\{label\} description=\{description\} \/>/);
+  assert.match(read('src/pages/my-tests.css'), /\.library-stage-tooltip\s*\{[^}]*position:fixed/);
+});
+
 test('dashboard keeps all twelve tabs in the sidebar and mounts a single round', () => {
   const app = read('src/App.jsx');
   const nav = read('src/components/Navigation.jsx');
   assert.match(app, /<aside className="app-rail"[^>]*>\s*<Header \/>\s*<Navigation \/>\s*<\/aside>/);
-  assert.deepEqual(navigationPageIds, ['dashboard','achievements','aiTraining','myTests','aiAssessments','aiLessons','reviewMistakes','dictionary','history','lessonSettings','aiPrompts','settings']);
+  assert.deepEqual(navigationPageIds, ['dashboard','achievements','aiTraining','myTests','aiAssessments','aiLessons','reviewMistakes','dictionary','history','lessonSettings','settings']);
   assert.deepEqual(navigationGroups.map(g => g.label), ['Overview','Learn','Review','Analytics','Preferences']);
   assert.match(nav, /navigationGroups.map/);
   assert.match(app, /navigationPages.filter\(page => page.placeholder\)/);
   assert.deepEqual(navigationPages.filter(p=>p.placeholder).map(p=>p.id), ['dashboard','lessonSettings']);
   assert.match(app, /<MyTests \/>/);
   assert.match(app, /<Achievements \/>/);
-  assert.match(app, /<AIPrompts \/>/);
+  assert.doesNotMatch(app, /AIPrompts/);
   assert.match(read('src/components/DevelopmentPage.jsx'), /uiText\("Under development"\)/);
   assert.equal((app.match(/<TrainingSession\s*\/>/g) || []).length, 1);
   assert.match(css, /:has\(#trainingSession:not\(\[hidden\]\) #testRound:not\(\[hidden\]\)\)/);
 });
 
-test('round layout retains submit, feedback, answer modes and save and exit', () => {
+test('round layout retains submit, feedback, answer modes and the return to My Tests', () => {
   for (const id of ['answerForm', 'answer', 'gapChoices', 'tilePanel', 'checkAnswer', 'skipAnswer', 'retryAlternative', 'acceptAlternative', 'nextAnswer', 'feedback', 'review', 'stopTest', 'ltAnswerFormHint']) {
     assert.equal((session.match(new RegExp(`id="${id}"`, 'g')) || []).length, 1, id);
   }
   assert.match(session, /<form id="answerForm">[\s\S]*<footer className="session-feedback-bar">[\s\S]*id="checkAnswer"[^>]*type="submit"[\s\S]*<\/footer>\s*<\/form>/);
-  assert.match(session, /id="pauseTest"[^>]*>[\s\S]*?\{uiText\("Save and exit"\)\}/);
+  assert.match(session, /id="pauseTest"[^>]*>[\s\S]*?\{uiText\("My Tests"\)\}/);
   for (const verdict of ['good', 'bad', 'lt-alternative-feedback']) assert.ok(css.includes(`#feedback.${verdict}`));
 });
 

@@ -1,6 +1,5 @@
-// A module owns its instructions and any specialized
-// answer/output rules. The composer only selects modules; the explorer reads
-// the same modules through the composer. No separate UI example registry.
+// Each question type and answer mechanic owns its generation and output rules.
+// The prompt composer selects the modules allowed by the request.
 function questionModule(id, { label, title, name, task, answerRequirements, outputRequirements }) {
   return [id, Object.freeze({
     label, title,

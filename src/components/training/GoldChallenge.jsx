@@ -50,14 +50,13 @@ export default function GoldChallenge({item,blocked,busy,run,onPractice,onReview
     setManual(null);setRaw('');await window.languageTrainer.practiceLibraryTest(test.id,'gold');
   });}
   const locked=!!test.cycle && cycleStage(test)!=='gold';
-  const disabled=busy||blocked||test.archived||locked;
-  const resume=item.goldPending;
+  const disabled=busy||blocked||item.pending||test.archived||locked;
   return <section className="gold-challenge-panel library-enter">
     <div className="gold-challenge-hero"><div><p className="gold-kicker">{uiText('Gold Challenge')}</p><h3>{uiText('Prove your knowledge')}</h3><p>{uiText('Same words. New questions. Earn a medal for every word with a perfect result.')}</p></div><GoldMedal/></div>
     <div className="gold-challenge-stats"><div><strong>{test.queue.length}</strong><span>{uiText('Questions')}</span></div><div><strong>{item.goldAttempts}</strong><span>{uiText('Full attempts')}</span></div><div><strong>{item.goldBest===null?'—':`${item.goldBest}%`}</strong><span>{uiText('Best result')}</span></div></div>
     <p className="gold-reward-note">{uiText('Reward: {0}',uiText(medalLabel(medalKind(test.queue, test.gold?.queue, !!test.cycle && !!test.gold))))}<br/>{uiText('After a perfect Gold Challenge, this test is removed from My Tests. Your medals and history remain.')}</p>
     <div className="library-actions">
-      <button type="button" className="gold-primary" disabled={locked||busy||test.archived||(blocked&&!resume)} onClick={test.gold.queue?onPractice:()=>{generate().catch(error=>run(()=>{throw error;}));}}>{uiText(generating?'Generating new questions…':resume?'Resume Gold Challenge':test.gold.queue?'Practice Gold Challenge':'Start Gold Challenge')} →</button>
+      {!item.pending&&<button type="button" className="gold-primary" disabled={disabled} onClick={test.gold.queue?onPractice:()=>{generate().catch(error=>run(()=>{throw error;}));}}>{uiText(generating?'Generating new questions…':test.gold.queue?'Practice Gold Challenge':'Start Gold Challenge')} →</button>}
       {generating&&<button type="button" onClick={()=>controller.current?.abort()}>{uiText('Cancel')}</button>}
       {test.gold.queue&&<button type="button" disabled={disabled||!item.canReviewGold} onClick={onReview}>{uiText('Review mistakes')}</button>}
       {!test.gold.queue&&!manual&&!generating&&<button type="button" disabled={disabled} onClick={()=>run(()=>{const request=createRequest();setManual({request,prompt:goldPrompt(test,request)});})}>{uiText('Use manual generation')}</button>}

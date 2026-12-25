@@ -256,16 +256,50 @@ export function mergeBackupWords(existing, incoming) {
   }
   return {words,added,skipped};
 }
-function writeDictionary(db,value) {
+function updateImportDictionary(db, update) {
   checkSchema(db);
-  return new Promise((resolve,reject)=>{
-    const tx=db.transaction(['dictionary'],'readwrite');
-    tx.oncomplete=()=>resolve();
-    tx.onabort=()=>reject(tx.error || new Error(uiText("Write to {0} cancelled.",db.name)));
-    try {
-      const store=tx.objectStore('dictionary');
-      if(value===undefined)store.delete('current');else store.put(value,'current');
-    } catch(error) { tx.abort();reject(error); }
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['dictionary'], 'readwrite');
+    const store = tx.objectStore('dictionary');
+    const request = store.get('current');
+    let result, failure;
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(failure || tx.error || new Error(uiText("Write to {0} cancelled.",db.name)));
+    request.onsuccess = () => {
+      try {
+        const current = request.result;
+        assert(current === undefined || (obj(current) && Array.isArray(current.words)), uiText("Invalid dictionary {0}.", db.name));
+        const change = update(current);
+        result = change.result;
+        if (change.dictionary === current) return;
+        if (change.dictionary === undefined) store.delete('current');
+        else store.put(change.dictionary, 'current');
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
+    };
+  });
+}
+function appendDictionaryWords(db, incoming) {
+  return updateImportDictionary(db, current => {
+    const existing = current?.words ?? [];
+    const {words, added, skipped} = mergeBackupWords(existing, incoming);
+    return {
+      dictionary: added ? {...current, words} : current,
+      result: {added, skipped, imported:words.slice(existing.length), created:current === undefined}
+    };
+  });
+}
+function undoDictionaryAppend(db, {imported, created}) {
+  const savedWords = new Map(imported.map(word => [word.id, JSON.stringify(word)]));
+  return updateImportDictionary(db, current => {
+    if (!current) return {dictionary:current};
+    // Another tab may have edited an imported entry or added its own words.
+    const words = current.words.filter(word => !savedWords.has(word.id) || savedWords.get(word.id) !== JSON.stringify(word));
+    if (words.length === current.words.length) return {dictionary:current};
+    if (created && words.length === 0 && Object.keys(current).length === 1) return {dictionary:undefined};
+    return {dictionary:{...current, words}};
   });
 }
 export async function appendBackupWords(data,selection,schemaVersion,beforeWrite=downloadBackup) {
@@ -273,7 +307,7 @@ export async function appendBackupWords(data,selection,schemaVersion,beforeWrite
   const selected=languages(selection);
   assertNoPendingGeneration();
   assert([1,3].includes(schemaVersion),uiText("Unknown app schema version."));
-  const handles=new Map(),previous=new Map(),committed=[];
+  const handles=new Map(),committed=[];
   let added=0,skipped=0;
   try {
     const snapshot={};
@@ -281,23 +315,23 @@ export async function appendBackupWords(data,selection,schemaVersion,beforeWrite
       const db=await openDatabase(DATABASES[lang]);
       handles.set(lang,db);
       const state=await readDatabase(db);
-      snapshot[lang]=snapshotLanguage(lang,state);previous.set(lang,state.dictionary);
+      snapshot[lang]=snapshotLanguage(lang,state);
     }
     await beforeWrite(validateBackup(envelope(FORMAT,snapshot.de,snapshot.en)),'language-trainer-data-before-import');
     for(const lang of selected) {
-      const dictionary=previous.get(lang);
-      const merged=mergeBackupWords(dictionary?.words??[],data.languages[lang].words);
-      added+=merged.added;skipped+=merged.skipped;
-      if(!merged.added)continue;
+      const incoming = data.languages[lang].words;
+      if (!incoming.length) continue;
       if(!handles.get(lang))handles.set(lang,await openDatabase(DATABASES[lang],schemaVersion));
-      await writeDictionary(handles.get(lang),{...dictionary,words:merged.words});
-      committed.push(lang);
+      const result = await appendDictionaryWords(handles.get(lang), incoming);
+      added += result.added;
+      skipped += result.skipped;
+      if (result.added) committed.push({lang, result});
     }
     return {added,skipped};
   } catch(error) {
     const failures=[];
-    for(const lang of committed.reverse()) {
-      try { await writeDictionary(handles.get(lang),previous.get(lang)); }
+    for (const {lang, result} of committed.reverse()) {
+      try { await undoDictionaryAppend(handles.get(lang), result); }
       catch { failures.push(lang); }
     }
     if(failures.length) {

@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { uiText } from '../i18n/index.js';
 import TrainingArtwork from '../components/training/TrainingArtwork.jsx';
-import PausedTraining from '../components/training/PausedTraining.jsx';
 import './review-mistakes.css';
 
 export default function ReviewMistakes() {
@@ -39,7 +38,6 @@ export default function ReviewMistakes() {
       <div><h2 className="workspace-page-title">{uiText('Review Mistakes')}</h2><p>{uiText('Turn your mistakes into knowledge, one word at a time.')}</p></div>
       <TrainingArtwork kind="mistakes" className="mistake-art" />
     </header>
-    <PausedTraining prefix="mistakeReview" />
     {error && <div role="alert" className="library-error">{error}<button type="button" onClick={refresh}>{uiText('Try again')}</button></div>}
     {!data && !error && <p role="status" className="muted">{uiText('Loading mistakes…')}</p>}
     {data && <>

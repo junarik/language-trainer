@@ -24,8 +24,8 @@ to the same sample. Only then is the assessment saved and its sections generated
 The selected topic is visible in the assessment summary before starting the timer.
 A failed or cancelled planning request creates no saved assessment; retrying it
 starts a new sample. Once saved, continuing preparation never calls topic planning
-again. Manual topic selection makes no additional AI request. The actual planning
-prompt is also available on AI Prompts, using demonstration vocabulary.
+again. Manual topic selection makes no additional AI request. The planning
+instructions are defined in `src/services/assessments/prompts.js`.
 
 Every new assessment requires at least **60 distinct eligible words** in the
 selected period, independently of its duration or topic. The threshold is for

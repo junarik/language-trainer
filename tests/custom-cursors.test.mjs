@@ -23,7 +23,7 @@ test('custom cursors are local, small and have explicit native fallbacks', () =>
 });
 
 test('cursor styling preserves editing and disabled control states', () => {
-  assert.match(css, /textarea[\s\S]*?\.prompt-explorer-content\)\s*\{\s*cursor: text;/);
+  assert.match(css, /:where\(textarea[^{}]*\[contenteditable\]:not\(\[contenteditable='false'\]\)\)\s*\{\s*cursor: text;/);
   assert.match(css, /:where\(:disabled, \[aria-disabled='true'\]\)\s*\{\s*--lt-cursor-pointer: not-allowed;/);
   for (const path of ['src/styles.css', 'src/pages/AITraining.css', 'src/pages/my-tests.css', 'src/components/DataManagement.css', 'src/components/training/gold-challenge.css']) {
     assert.match(read(path), /cursor: var\(--lt-cursor-pointer, pointer\)/, path);

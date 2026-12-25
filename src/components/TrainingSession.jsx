@@ -11,9 +11,9 @@ export default function TrainingSession() {
       <div id="testRound" hidden>
         <header className="session-topbar">
           <div className="session-heading">
-            <button id="pauseTest" type="button" title={uiText("Save and exit")}>
+            <button id="pauseTest" type="button" title={uiText("Back to My Tests")}>
               <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-              {uiText("Save and exit")}
+              {uiText("My Tests")}
             </button>
             <span id="sessionName" className="session-name">{uiText("AI Training")}</span>
           </div>
